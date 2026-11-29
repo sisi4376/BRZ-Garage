@@ -150,8 +150,8 @@ static void update_inferred_gear_locked(TickType_t now_tick)
 
     uint8_t kmh = s_speed_smooth;
     uint16_t rpm = s_rpm_smooth;
-    // Retain the existing standstill display convention; it is not a measured
-    // neutral switch. RPM alone must not keep a stale zero-speed sample alive.
+    // A fresh low-speed sample clears ratio inference even without a new RPM
+    // sample. RPM and speed alone cannot establish neutral at a standstill.
     bool stopped = s_speed_pair_pending && kmh < 3;
     if (!stopped) {
         if (!s_rpm_pair_pending || !s_speed_pair_pending) return;
@@ -166,10 +166,8 @@ static void update_inferred_gear_locked(TickType_t now_tick)
     s_rpm_pair_pending = false;
     s_speed_pair_pending = false;
 
-    int8_t candidate = 127;
-    if (stopped) {
-        candidate = GEAR_NEUTRAL;
-    } else if (rpm > 0) {
+    int8_t candidate = GEAR_UNKNOWN;
+    if (!stopped && rpm > 0) {
         const vehicle_profile_t *profile = vehicle_profile_get_active();
         float calc_const = vehicle_profile_calc_constant(profile);
         if (profile && calc_const > 0.0f && profile->gear_count > 0) {
@@ -194,13 +192,7 @@ static void update_inferred_gear_locked(TickType_t now_tick)
         }
     }
 
-    if (candidate == GEAR_NEUTRAL) {
-        s_inferred_gear = GEAR_NEUTRAL;
-        s_inferred_gear_seen = true;
-        s_inferred_gear_last_tick = now_tick;
-        s_infer_candidate = 127;
-        s_infer_candidate_count = 0;
-    } else if (candidate >= GEAR_1 && candidate <= GEAR_8) {
+    if (candidate >= GEAR_1 && candidate <= GEAR_8) {
         if (candidate == s_inferred_gear) {
             s_inferred_gear_last_tick = now_tick;
             s_infer_candidate = 127;
@@ -227,7 +219,7 @@ static void update_inferred_gear_locked(TickType_t now_tick)
     } else {
         s_infer_candidate = 127;
         s_infer_candidate_count = 0;
-        // A fresh pair outside every ratio window is genuinely untrustworthy.
+        // Standstill and unmatched ratios both clear the inferred gear.
         s_inferred_gear = 127;
         s_inferred_gear_seen = false;
     }

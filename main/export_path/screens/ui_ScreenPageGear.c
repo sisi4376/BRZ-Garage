@@ -8,6 +8,7 @@
 #include "app_obd_dsp/vehicle_profiles.h"
 
 #include <math.h>
+#include <string.h>
 
 #define GEAR_RPM_MARKER_COUNT 5
 #define GEAR_RPM_CENTER        233
@@ -19,6 +20,14 @@ static lv_obj_t * s_lower_gear_markers[GEAR_RPM_MARKER_COUNT];
 static lv_obj_t * s_lower_gear_labels[GEAR_RPM_MARKER_COUNT];
 static lv_point_t s_lower_gear_marker_points[GEAR_RPM_MARKER_COUNT][2];
 static const vehicle_profile_t *s_marker_profile;
+
+void ui_gear_page_set_gear(int8_t gear)
+{
+    static const char * const gears[] = {"N", "1", "2", "3", "4", "5", "6", "7", "8"};
+    const char *text = gear >= GEAR_NEUTRAL && gear <= GEAR_8 ? gears[gear] : "";
+    if (strcmp(lv_label_get_text(ui_GearPageArcLabelGearNumText), text) != 0)
+        lv_label_set_text(ui_GearPageArcLabelGearNumText, text);
+}
 
 static void ui_gear_hide_unused_markers(uint8_t first)
 {
@@ -146,7 +155,7 @@ void ui_ScreenPageGear_screen_init(void)
     lv_obj_set_height(ui_GearPageArcLabelGearNumText, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_align(ui_GearPageArcLabelGearNumText, LV_ALIGN_CENTER);
     lv_obj_set_y(ui_GearPageArcLabelGearNumText, 55);
-    lv_label_set_text(ui_GearPageArcLabelGearNumText, "N");
+    lv_label_set_text(ui_GearPageArcLabelGearNumText, "");
     lv_obj_set_style_text_color(ui_GearPageArcLabelGearNumText, ui_theme_color_lv(UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_GearPageArcLabelGearNumText, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_font(ui_GearPageArcLabelGearNumText, &ui_font_FontTypoderSize44, LV_PART_MAIN | LV_STATE_DEFAULT);

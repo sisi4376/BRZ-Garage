@@ -17,6 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 # Derived from v4.0.0 by removing only `if (v <= 2) v = 0;`.
 # Keep the historical manifest intact and guard the rest of this callback.
 SPEED_WITHOUT_CRAWL_CLAMP_SHA256 = 'f0274e1d33371b69be5b9cc5e841ae70f9eb0795edeafe9e1f52fbcc1933d84a'
+# Low-speed ratio inference now clears the gear so an unconfirmed MT readout is
+# blank. The source priority, ratio windows and confirmation timing still use
+# the released behavior.
+GEAR_WITHOUT_ASSUMED_NEUTRAL_SHA256 = '340ae3a603fdbf1ea709bb6e83d1e2235af705ddb934a922222603d6bf4e5beb'
+UPDATED_METHOD_SHA256 = {
+    'default_on_parsed_speed': SPEED_WITHOUT_CRAWL_CLAMP_SHA256,
+    'update_inferred_gear_locked': GEAR_WITHOUT_ASSUMED_NEUTRAL_SHA256,
+}
 # Mileage/fuel separation is now explicitly authorized. The estimator step is
 # covered by executable tests; retain v4.0.0 fingerprints for fuel-cut logic.
 FUEL_CUT_SHA256 = {
@@ -81,9 +89,7 @@ class Zd8ReleaseContractTest(unittest.TestCase):
                     for name, expected in FUEL_CUT_SHA256.items():
                         self.assertEqual(digest(function(source, name)), expected)
                     continue
-                expected = (SPEED_WITHOUT_CRAWL_CLAMP_SHA256
-                            if item['selector'] == 'default_on_parsed_speed'
-                            else item['sha256'])
+                expected = UPDATED_METHOD_SHA256.get(item['selector'], item['sha256'])
                 self.assertEqual(digest(extract(source, item['selector'])), expected,
                                  'ZC6 work must not change this released ZD8 method')
 

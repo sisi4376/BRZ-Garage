@@ -10,7 +10,7 @@ extern "C" {
 
 // Gear enum
 typedef enum {
-    GEAR_NEUTRAL, // Neutral or unrecognized
+    GEAR_NEUTRAL,
     GEAR_1,
     GEAR_2,
     GEAR_3,
@@ -19,6 +19,7 @@ typedef enum {
     GEAR_6,
     GEAR_7,   // 7-speed such as Porsche 997.2 PDK
     GEAR_8,   // 8-speed such as BMW ZF 8HP
+    GEAR_UNKNOWN = 127,
 } enGear;
 
 // Direct-gear sources are prioritized so a slower diagnostic reply cannot

@@ -84,9 +84,15 @@ int main(void)
     pair(3, 60, 250, false); expect(127);
     test_now += 400; pair(3, 60, 250, false); expect(127);
     test_now += 400; pair(3, 60, 250, false); expect(3);
+    obd_data_set_speed(0); expect(GEAR_UNKNOWN);
+    for (uint8_t speed = 0; speed < 3; ++speed) {
+        obd_data_set_rpm(1200); obd_data_set_speed(speed); expect(GEAR_UNKNOWN);
+    }
+    test_now += 3001; obd_data_set_rpm(900); expect(GEAR_UNKNOWN);
+    obd_data_set_gear_source(GEAR_NEUTRAL, OBD_GEAR_SOURCE_CAN);
     obd_data_set_speed(0); expect(GEAR_NEUTRAL);
-    test_now += 3001; obd_data_set_rpm(900); expect(127);
-    puts("PASS: clutch mismatch, shift recovery and stale standstill");
+    test_now += 2501; expect(GEAR_UNKNOWN);
+    puts("PASS: clutch mismatch, shift recovery, standstill and confirmed neutral");
 
     reset(); pair(2, 30, 751, true); expect(127);
     pair(2, 30, 751, true); expect(127);

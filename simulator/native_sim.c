@@ -48,7 +48,7 @@ static int16_t g_demo_fuel_level_x100 = 6380;
 static char g_elm_host[64] = "127.0.0.1";
 static int g_elm_port = 35000;
 static DWORD g_last_elm_retry;
-static gauge_data_t g_data = { 900, 0, 82, 31, 74, 18, 4, 0, 165, 320 };
+static gauge_data_t g_data = { 900, 0, 82, 31, 74, 18, 4, GEAR_UNKNOWN, 165, 320 };
 
 static void show_page(int page)
 {
@@ -367,10 +367,10 @@ static float rpm_for_gear(const vehicle_profile_t *profile, int speed, int gear)
 
 static int estimate_gear(int rpm, int speed)
 {
-    if (speed < 3 || rpm < 500) return 0;
+    if (speed < 3 || rpm < 500) return GEAR_UNKNOWN;
 
     const vehicle_profile_t *profile = vehicle_profile_get_active();
-    int best = 0;
+    int best = GEAR_UNKNOWN;
     float best_error = profile->gear_tolerance;
     for (int gear = 1; gear <= profile->gear_count; ++gear) {
         float expected = rpm_for_gear(profile, speed, gear);
@@ -441,8 +441,7 @@ static void update_ui(uint32_t fuel_dt_ms)
     lv_label_set_text(ui_SpeedPageArcLabelSpeedText, text);
     lv_arc_set_value(ui_SpeedPageArcSpeedBack, (uint32_t)g_data.speed * 100 / SPEED_DIAL_MAX);
 
-    snprintf(text, sizeof(text), "%d", g_data.gear);
-    lv_label_set_text(ui_GearPageArcLabelGearNumText, g_data.gear ? text : "N");
+    ui_gear_page_set_gear((int8_t)g_data.gear);
 
     const nvs_user_cfg_t *cfg = nvs_cfg_get();
     const int raw[] = {g_data.coolant, g_data.intake, g_data.oil, g_data.load, g_data.throttle,
@@ -646,6 +645,22 @@ static bool check_speed_and_rpm_readouts(void)
     return true;
 }
 
+static bool check_gear_readout(void)
+{
+    const int gears[] = {GEAR_UNKNOWN, GEAR_1, GEAR_UNKNOWN, GEAR_NEUTRAL};
+    const char *expected[] = {"", "1", "", "N"};
+    sim_ui_show_page(SIM_PAGE_GEAR);
+    for (unsigned i = 0; i < sizeof(gears) / sizeof(gears[0]); ++i) {
+        g_data.gear = gears[i];
+        update_ui(0);
+        if (strcmp(lv_label_get_text(ui_GearPageArcLabelGearNumText), expected[i]) != 0) {
+            fprintf(stderr, "Unexpected gear readout for %d\n", gears[i]);
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool export_fixed_editor_frames(void)
 {
     // Derive the displayed RPM and the lower-gear marks from the same drivetrain.
@@ -770,7 +785,7 @@ static int export_editor_frames(void)
     nvs_cfg_set(&cfg);
     update_ui(0);
     return check_three_slot_readouts() && check_five_slot_readouts() &&
-           check_single_signal_readouts() && check_speed_and_rpm_readouts() &&
+           check_single_signal_readouts() && check_speed_and_rpm_readouts() && check_gear_readout() &&
            export_fixed_editor_frames() && check_fuel_readout_layout() ? 0 : 1;
 }
 

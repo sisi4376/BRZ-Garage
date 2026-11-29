@@ -729,8 +729,7 @@ static void my_timerMain_impl(lv_timer_t * timer)
     static uint16_t rawSpeed = 0;
     static ui_motion_filter_t rpmDisplayFilter = {0};
     static ui_motion_filter_t speedDisplayFilter = {0};
-    static enGear eGear = GEAR_NEUTRAL;
-    static bool  s_gear_unknown = false;
+    static int8_t gear = GEAR_UNKNOWN;
     // rpm flash state (red/black toggle, strobing flag, linked ramp) moved to ui_ext.c
     // Sweep animation detection (excludes showroom sync values 200+); sweep state lives in ui_ext.c now
     #define IN_SWEEP (ui_ext_sweep_active())
@@ -795,17 +794,7 @@ static void my_timerMain_impl(lv_timer_t * timer)
         afr_x100  = obd.afr_x100;   // air-fuel ratio ×100, -1=invalid
         rawRpm    = obd.rpm;
         rawSpeed  = obd.speed;
-        int8_t decoded_gear = obd.gear;
-        if (decoded_gear >= 0 && decoded_gear <= GEAR_8) {
-            eGear = (enGear)decoded_gear;
-            s_gear_unknown = false;
-        } else {
-            // Direct and inferred sources are both validated in the data cache.
-            // During clutch-in/asynchronous samples, show an honest unknown
-            // marker instead of holding or inventing a forward gear.
-            eGear = GEAR_NEUTRAL;
-            s_gear_unknown = true;
-        }
+        gear      = obd.gear;
     }
 
     /* ---- Data source: sweep or real OBD (sweep state machine moved to ui_ext.c) ---- */
@@ -815,8 +804,7 @@ static void my_timerMain_impl(lv_timer_t * timer)
         ui_motion_filter_reset(&speedDisplayFilter);
         usRpm   = (uint16_t)(SWEEP_RPM_PEAK * sweep_ratio);
         ucSpeed = (uint16_t)(SWEEP_SPEED_PEAK * sweep_ratio); // uint16_t so it can hold 999
-        eGear   = (enGear)((int)(6.0f * sweep_ratio + 0.5f)); // up to 6th gear
-        s_gear_unknown = false;
+        gear    = (int8_t)(6.0f * sweep_ratio + 0.5f); // up to 6th gear
     } else if (live_data_screen || rpm_warn_possible ||
                ui_ext_rpm_is_flashing() || ui_ext_rpm_link_ramp_active()) {
         /* About 55 ms for RPM and 90 ms for speed removes the staircase look
@@ -831,26 +819,12 @@ static void my_timerMain_impl(lv_timer_t * timer)
         if (hide_gear) { lv_obj_add_flag(ui_GearPageArcLabelGearNumText, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(ui_GearPageGearUnit, LV_OBJ_FLAG_HIDDEN); }
         else { lv_obj_clear_flag(ui_GearPageArcLabelGearNumText, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(ui_GearPageGearUnit, LV_OBJ_FLAG_HIDDEN); }
     }
-    if (hide_gear) { eGear = GEAR_NEUTRAL; s_gear_unknown = true; }
     /*Gear page: refresh only while this page is actually shown, no idle background updates*/
     if (scr == ui_ScreenPageGear) {
-        static const char *pGearNum[] = {"N","1","2","3","4","5","6","7","8"};
-        static enGear s_last_gear_disp = GEAR_NEUTRAL;
-        static bool s_last_gear_unknown = false;
         static int32_t s_last_combined_rpm = -1;
-        enGear g = (eGear <= GEAR_8) ? eGear : GEAR_8;
-        if (s_gear_unknown != s_last_gear_unknown || g != s_last_gear_disp || IN_SWEEP) {
-            s_last_gear_unknown = s_gear_unknown;
-            s_last_gear_disp = g;
-            if (s_gear_unknown) {
-                lv_label_set_text(ui_GearPageArcLabelGearNumText, "--");
-            } else {
-                lv_label_set_text(ui_GearPageArcLabelGearNumText, pGearNum[g]);
-            }
-        }
-        ui_gear_page_update_visuals(usRpm, rawRpm, ucSpeed,
-                                    s_gear_unknown ? 0U : (uint8_t)g,
-                                    user_cfg->rpm_warn_threshold);
+        ui_gear_page_set_gear(hide_gear ? GEAR_UNKNOWN : gear);
+        uint8_t forward_gear = !hide_gear && gear >= GEAR_1 && gear <= GEAR_8 ? (uint8_t)gear : 0;
+        ui_gear_page_update_visuals(usRpm, rawRpm, ucSpeed, forward_gear, user_cfg->rpm_warn_threshold);
         if ((int32_t)usRpm != s_last_combined_rpm) {
             s_last_combined_rpm = (int32_t)usRpm;
             lv_label_set_text_fmt(ui_GearPageRpmText, "%d", (int)usRpm);
