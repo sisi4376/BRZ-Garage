@@ -1,5 +1,6 @@
 #include "../ui.h"
 #include "../ui_rounding.h"
+#include <stdio.h>
 #include <string.h>
 #include "bsp_obd_dsp/nvs_storage.h"
 
@@ -27,18 +28,18 @@ static lv_obj_t *fuel_label(lv_obj_t *parent, const char *text,
 static void fuel_set_x100(lv_obj_t *label, bool valid, uint16_t value, bool is_average)
 {
     if (!label) return;
-    if (!valid) lv_label_set_text(label, "--.-");
-    else {
+    char text[12] = "--.-";
+    if (valid) {
         uint32_t tenths = (uint32_t)ui_round_div_u64(value, 10U);
-        lv_label_set_text_fmt(label, "%lu.%lu",
-                              (unsigned long)(tenths / 10U),
-                              (unsigned long)(tenths % 10U));
+        snprintf(text, sizeof(text), "%lu.%lu", (unsigned long)(tenths / 10U),
+                 (unsigned long)(tenths % 10U));
     }
+    if (strcmp(lv_label_get_text(label), text) == 0) return;
+    lv_label_set_text(label, text);
 
     // Widen the two averages while keeping their longest readings in their columns.
     if (is_average) {
         const lv_font_t *font = &ui_font_FontTypoderSize56;
-        const char *text = lv_label_get_text(label);
         lv_coord_t spacing = lv_obj_get_style_text_letter_space(label, LV_PART_MAIN);
         if (lv_txt_get_width(text, strlen(text), font, spacing, LV_TEXT_FLAG_NONE) > 166)
             font = &ui_font_FontTypoderSize44;

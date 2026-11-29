@@ -36,9 +36,6 @@ typedef enum {
     DISP_ITEM_COUNT
 } disp_item_t;
 
-// Invalid-sample sentinel for the generic chart page (distinct from legit negative values like coolant temp -10)
-#define CHART_INVALID (-32768)
-
 typedef struct {
     int32_t nmin;
     int32_t nmax;

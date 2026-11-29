@@ -205,8 +205,7 @@ static uint16_t usSaveProtTimeCnt = 0; //OBD protocol save timer
 /* ---- Gauge sweep animation ----
    Moved to ui_ext.c; the SWEEP_* constants live in ui_ext.h and the sweep state
    machine is driven via ui_ext_sweep_active()/ui_ext_sweep_get_step()/ui_ext_sweep_tick(). */
-#define OIL_PRESS_TREND_POINTS 30
-#define OIL_PRESS_TREND_SAMPLE_MS 1000
+#define CHART_SAMPLE_MS 1000U
 
 /* ---- Digit-ramp animation thresholds (used by disp_item_update) ---- */
 #define ANIM_THRESH_RPM   50   // RPM diff ≤50 steps by ±1
@@ -242,13 +241,12 @@ TaskHandle_t g_lvgl_task_handle = NULL;
 // (showroom_load_slot / boot_video_timer_cb moved to ui_ext.c)
 
 // (ui_sweep_get_step / ui_showroom_* / ui_intro_* accessors moved to ui_ext.c)
-static int16_t s_oil_pressure_trend[OIL_PRESS_TREND_POINTS];
-static bool s_oil_pressure_trend_ready = false;
-static uint32_t s_oil_pressure_trend_tick = 0;
-// Generic chart page: invalid-sample sentinel (distinct from legit negative values like coolant temp -10) + raw-value range of the current data item (clamping/Y-axis on refresh)
-// CHART_INVALID has moved to ui_disp_item.h
-static int32_t s_chart_ymin = 0;
-static int32_t s_chart_ymax = 100;
+static lv_coord_t s_chart_history[UI_CHART_POINTS][DISP_ITEM_COUNT];
+static uint8_t s_chart_count;
+static uint8_t s_chart_next;
+static uint32_t s_chart_tick;
+static uint8_t s_chart_source = DISP_ITEM_COUNT;
+static lv_timer_t *s_ui_timer;
 
 // The disp_item system has moved to ui_disp_item.c/h
 
@@ -332,55 +330,62 @@ void ui_needle_page_update(float sweep_ratio, int16_t clt, int16_t iat, int16_t 
     }
 }
 
-static void oil_pressure_trend_init(void)
+static unsigned chart_history_append(void)
 {
-    if (s_oil_pressure_trend_ready) return;
-
-    for (uint32_t i = 0; i < OIL_PRESS_TREND_POINTS; ++i) {
-        s_oil_pressure_trend[i] = CHART_INVALID;
-    }
-
-    s_oil_pressure_trend_ready = true;
+    unsigned slot = s_chart_next;
+    s_chart_next = (s_chart_next + 1) % UI_CHART_POINTS;
+    if (s_chart_count < UI_CHART_POINTS) ++s_chart_count;
+    return slot;
 }
 
-static void oil_pressure_trend_push(int16_t sample_x10)
+static void chart_history_sample(const obd_data_snapshot_t *obd, uint32_t now, bool connected)
 {
-    oil_pressure_trend_init();
-
-    for (uint32_t i = 0; i < OIL_PRESS_TREND_POINTS - 1; ++i) {
-        s_oil_pressure_trend[i] = s_oil_pressure_trend[i + 1];
-    }
-    s_oil_pressure_trend[OIL_PRESS_TREND_POINTS - 1] = sample_x10;
-}
-
-// Generic chart refresh: Y range = s_chart_ymin..s_chart_ymax (set per data item by ui_chart_apply_source);
-// invalid samples (CHART_INVALID) keep the last valid value; legit negative values (e.g. coolant temp) are supported.
-static void oil_pressure_chart_refresh(void)
-{
-    if (!ui_ChartOilPressure || !ui_OilPressureChartSeries) return;
-
-    int32_t last_valid = s_chart_ymin;
-    bool has_last = false;
-
-    lv_chart_set_range(ui_ChartOilPressure, LV_CHART_AXIS_PRIMARY_Y, s_chart_ymin, s_chart_ymax);
-
-    for (uint32_t i = 0; i < OIL_PRESS_TREND_POINTS; ++i) {
-        int16_t sample = s_oil_pressure_trend[i];
-        int32_t v;
-
-        if (sample != CHART_INVALID) {
-            last_valid = sample;
-            has_last = true;
+    uint32_t intervals = s_chart_count ? (now - s_chart_tick) / CHART_SAMPLE_MS : 1;
+    if (intervals >= UI_CHART_POINTS) {
+        s_chart_count = 0;
+    } else {
+        // A delayed UI tick or a sweep can leave gaps in the one-second timeline.
+        for (uint32_t i = 1; i < intervals; ++i) {
+            lv_coord_t *gap = s_chart_history[chart_history_append()];
+            for (int source = 0; source < DISP_ITEM_COUNT; ++source) gap[source] = LV_CHART_POINT_NONE;
         }
-
-        v = has_last ? last_valid : s_chart_ymin;
-        if (v < s_chart_ymin) v = s_chart_ymin;
-        if (v > s_chart_ymax) v = s_chart_ymax;
-
-        lv_chart_set_value_by_id(ui_ChartOilPressure, ui_OilPressureChartSeries, i, v);
     }
+    s_chart_tick = s_chart_count ? s_chart_tick + intervals * CHART_SAMPLE_MS : now;
 
-    lv_chart_refresh(ui_ChartOilPressure);
+    fuel_sample_t motion = {0};
+    if (connected) obd_data_get_fuel_sample(&motion);
+    lv_coord_t *samples = s_chart_history[chart_history_append()];
+    for (disp_item_t source = 0; source < DISP_ITEM_COUNT; ++source) {
+        samples[source] = LV_CHART_POINT_NONE;
+        // The two local sensors can provide samples independently of the OBD link.
+        if (!connected && source != DISP_ITEM_OILP && source != DISP_ITEM_BKT) continue;
+        if ((source == DISP_ITEM_RPM && !motion.rpm_valid) ||
+            (source == DISP_ITEM_SPEED && !motion.speed_valid)) continue;
+        int32_t raw;
+        if (disp_item_read_value(source, obd->coolant_temp, obd->intake_temp, obd->oil_temp,
+                                obd->load_pct, obd->tps, obd->bat_mv, obd->oil_pressure_x10,
+                                obd->brake_temp_x10, obd->rpm, obd->speed, obd->boost_x10,
+                                obd->afr_x100, obd->ignition_x2, &raw)) {
+            const needle_scale_meta_t *scale = &s_needle_scale_meta[source];
+            samples[source] = LV_CLAMP(scale->nmin * scale->div, raw, scale->nmax * scale->div);
+        }
+    }
+}
+
+static void chart_history_render(void)
+{
+    if (!ui_OilPressureChartSeries || s_chart_source >= DISP_ITEM_COUNT) return;
+    lv_coord_t *points = lv_chart_get_y_array(ui_ChartOilPressure, ui_OilPressureChartSeries);
+    unsigned first = UI_CHART_POINTS - s_chart_count;
+    bool changed = false;
+    for (unsigned i = 0; i < UI_CHART_POINTS; ++i) {
+        lv_coord_t point = i < first ? LV_CHART_POINT_NONE
+            : s_chart_history[(s_chart_next + i) % UI_CHART_POINTS][s_chart_source];
+        if (points[i] == point) continue;
+        points[i] = point;
+        changed = true;
+    }
+    if (changed) lv_chart_refresh(ui_ChartOilPressure);
 }
 
 // Apply the chart page title/dot/unit/color/Y-range per chart_source_idx (call after the data source changes)
@@ -388,26 +393,28 @@ void ui_chart_apply_source(void)
 {
     uint8_t src = ui_page_item(nvs_cfg_get(), 2, 0);
     if (src >= DISP_ITEM_COUNT) src = DISP_ITEM_OILP;
+    if (!ui_OilPressureChartSeries || src == s_chart_source) return;
+    s_chart_source = src;
     const disp_item_meta_t *m = &s_disp_meta[src];
     const needle_scale_meta_t *ns = &s_needle_scale_meta[src];
-    s_chart_ymin = ns->nmin * ns->div;   // raw-value range (matches the raw values fed to the chart)
-    s_chart_ymax = ns->nmax * ns->div;
-    if (ui_LabelChartTitle) {
-        lv_label_set_text(ui_LabelChartTitle, m->name);
-        lv_obj_set_style_text_color(ui_LabelChartTitle, lv_color_hex(m->color), LV_PART_MAIN);
-    }
-    if (ui_ChartDot) lv_obj_set_style_bg_color(ui_ChartDot, lv_color_hex(m->color), LV_PART_MAIN);
-    if (ui_LabelChartUnit) lv_label_set_text(ui_LabelChartUnit, ui_info_slot_unit(src));
-    if (ui_ChartOilPressure) {
-        lv_obj_set_style_line_color(ui_ChartOilPressure, lv_color_hex(m->color), LV_PART_ITEMS);
-        // the line actually uses the series' own color (overrides the ITEMS style); the series color must be changed directly for it to take effect
-        if (ui_OilPressureChartSeries) ui_OilPressureChartSeries->color = lv_color_hex(m->color);
-        lv_chart_set_range(ui_ChartOilPressure, LV_CHART_AXIS_PRIMARY_Y, s_chart_ymin, s_chart_ymax);
-        lv_chart_refresh(ui_ChartOilPressure);
-    }
-    // reset the trend buffer so no stale curve remains after switching data source
-    s_oil_pressure_trend_ready = false;
-    s_oil_pressure_trend_tick = 0;
+    lv_color_t color = lv_color_hex(m->color);
+    lv_label_set_text(ui_LabelChartTitle, m->name);
+    lv_obj_set_style_text_color(ui_LabelChartTitle, color, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(ui_ChartDot, color, LV_PART_MAIN);
+    lv_label_set_text(ui_LabelChartUnit, ui_info_slot_unit(src));
+    disp_item_set_text(ui_LabelOilPressureText, src, 0, false);
+    disp_item_set_value_color(ui_LabelOilPressureText, src, 0, false);
+    lv_chart_set_series_color(ui_ChartOilPressure, ui_OilPressureChartSeries, color);
+    lv_chart_set_range(ui_ChartOilPressure, LV_CHART_AXIS_PRIMARY_Y, ns->nmin * ns->div, ns->nmax * ns->div);
+    chart_history_render();
+}
+
+static void chart_screen_loaded(lv_event_t *event)
+{
+    LV_UNUSED(event);
+    ui_chart_apply_source();
+    chart_history_render();
+    if (s_ui_timer) lv_timer_ready(s_ui_timer);
 }
 
 // ===== Boot flow state / "NO SIGNAL" overlay =====
@@ -756,11 +763,25 @@ static void my_timerMain_impl(lv_timer_t * timer)
     lv_obj_t *scr = lv_scr_act();
     bool live_data_screen = ui_screen_updates_live_data(scr);
     bool rpm_warn_possible = ui_ext_rpm_warn_possible();
+    bool showroom = ui_ext_showroom_is_active();
+    static bool chart_showroom;
+    if (chart_showroom != showroom) {
+        chart_showroom = showroom;
+        s_chart_count = 0;
+        if (scr == ui_ScreenPageOilPressure) chart_history_render();
+    }
+    uint32_t now = lv_tick_get();
+    bool chart_sample_due = !s_chart_count || now - s_chart_tick >= CHART_SAMPLE_MS;
 
-    if (!IN_SWEEP && (live_data_screen || rpm_warn_possible || ui_ext_rpm_is_flashing() || ui_ext_rpm_link_ramp_active())) {
+    if (!IN_SWEEP && (chart_sample_due || live_data_screen || rpm_warn_possible ||
+                      ui_ext_rpm_is_flashing() || ui_ext_rpm_link_ramp_active())) {
         obd_data_snapshot_t obd;
 
         obd_data_get_snapshot(&obd);
+        if (chart_sample_due) {
+            chart_history_sample(&obd, now, ble_now || showroom);
+            if (scr == ui_ScreenPageOilPressure) chart_history_render();
+        }
         clt       = obd.coolant_temp;
         iat       = obd.intake_temp;
         oil       = obd.oil_temp;      // real oil temperature °C (SSM 22 10 17), -100=invalid
@@ -805,7 +826,8 @@ static void my_timerMain_impl(lv_timer_t * timer)
     }
     bool hide_gear = is_slave ? espnow_link_slave_is_automatic() :
         vehicle_profile_is_automatic(vehicle_profile_get_active());
-    if (ui_GearPageArcLabelGearNumText) {
+    if (scr == ui_ScreenPageGear && ui_GearPageArcLabelGearNumText &&
+        lv_obj_has_flag(ui_GearPageArcLabelGearNumText, LV_OBJ_FLAG_HIDDEN) != hide_gear) {
         if (hide_gear) { lv_obj_add_flag(ui_GearPageArcLabelGearNumText, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(ui_GearPageGearUnit, LV_OBJ_FLAG_HIDDEN); }
         else { lv_obj_clear_flag(ui_GearPageArcLabelGearNumText, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(ui_GearPageGearUnit, LV_OBJ_FLAG_HIDDEN); }
     }
@@ -816,7 +838,6 @@ static void my_timerMain_impl(lv_timer_t * timer)
         static enGear s_last_gear_disp = GEAR_NEUTRAL;
         static bool s_last_gear_unknown = false;
         static int32_t s_last_combined_rpm = -1;
-        static uint8_t s_last_rpm_zone = 0xFF; // 0=normal, 1=yellow, 2=red
         enGear g = (eGear <= GEAR_8) ? eGear : GEAR_8;
         if (s_gear_unknown != s_last_gear_unknown || g != s_last_gear_disp || IN_SWEEP) {
             s_last_gear_unknown = s_gear_unknown;
@@ -827,14 +848,11 @@ static void my_timerMain_impl(lv_timer_t * timer)
                 lv_label_set_text(ui_GearPageArcLabelGearNumText, pGearNum[g]);
             }
         }
-        uint8_t rpm_zone = rawRpm >= RPM_REDLINE ? 2U :
-                           (rawRpm >= user_cfg->rpm_warn_threshold ? 1U : 0U);
         ui_gear_page_update_visuals(usRpm, rawRpm, ucSpeed,
                                     s_gear_unknown ? 0U : (uint8_t)g,
                                     user_cfg->rpm_warn_threshold);
-        if ((int32_t)usRpm != s_last_combined_rpm || rpm_zone != s_last_rpm_zone || IN_SWEEP) {
+        if ((int32_t)usRpm != s_last_combined_rpm) {
             s_last_combined_rpm = (int32_t)usRpm;
-            s_last_rpm_zone = rpm_zone;
             lv_label_set_text_fmt(ui_GearPageRpmText, "%d", (int)usRpm);
         }
     }
@@ -925,44 +943,25 @@ static void my_timerMain_impl(lv_timer_t * timer)
     if (scr == ui_ScreenPageOilPressure && ui_LabelOilPressureText) {
         static int32_t s_disp_chart = 0;
         static uint8_t s_last_chart_src = 0xFF;
-        disp_item_t citem = (disp_item_t)(ui_page_item(user_cfg, 2, 0) % DISP_ITEM_COUNT);
-        if (s_last_chart_src != ui_page_item(user_cfg, 2, 0)) {
-            s_last_chart_src = ui_page_item(user_cfg, 2, 0);
-            s_disp_chart = 0;  // reset on source switch, avoiding a ramp from the old source's value
-        }
+        disp_item_t citem = (disp_item_t)s_chart_source;
         int32_t cval = 0;
-        bool cvalid;
         if (IN_SWEEP) {
             int step = ui_ext_sweep_get_step() - 1;
             float r;
             if (step <= SWEEP_STEPS_UP) r = (float)step / (float)SWEEP_STEPS_UP;
             else r = 1.0f;   // hold at max (hold phase)
             cval = disp_item_sweep_value(citem, r);
-            cvalid = true;
             s_disp_chart = cval;
-            disp_item_set_text(ui_LabelOilPressureText, citem, s_disp_chart, cvalid);
-            disp_item_set_value_color(ui_LabelOilPressureText, citem, s_disp_chart, cvalid);
+            disp_item_set_text(ui_LabelOilPressureText, citem, s_disp_chart, true);
+            disp_item_set_value_color(ui_LabelOilPressureText, citem, s_disp_chart, true);
         } else {
-            cvalid = disp_item_read_value(citem, clt, iat, oil, load_pct, tps, bat_mv,
-                                          oilp_x10, brake_x10, usRpm, ucSpeed, boost_x10, afr_x100, ignition_x2, &cval);
+            bool cvalid = disp_item_read_value(citem, clt, iat, oil, load_pct, tps, bat_mv,
+                                               oilp_x10, brake_x10, usRpm, ucSpeed, boost_x10, afr_x100, ignition_x2, &cval);
+            if (s_last_chart_src != citem && cvalid) {
+                s_last_chart_src = citem;
+                s_disp_chart = cval;
+            }
             disp_item_update(&s_disp_chart, ui_LabelOilPressureText, citem, cval, cvalid, ANIM_THRESH_TEMP);
-        }
-
-        // Feed the chart and refresh only when not sweeping: during the boot sweep the chart stays put (the sweep is for needles/digits; the trend chart does not take part)
-        if (!IN_SWEEP) {
-            uint32_t now = lv_tick_get();
-            if (s_oil_pressure_trend_tick == 0) {
-                oil_pressure_trend_init();
-                s_oil_pressure_trend_tick = now;
-            }
-            bool trend_updated = false;
-            while ((now - s_oil_pressure_trend_tick) >= OIL_PRESS_TREND_SAMPLE_MS) {
-                oil_pressure_trend_push(cvalid ? (int16_t)s_disp_chart : CHART_INVALID);
-                s_oil_pressure_trend_tick += OIL_PRESS_TREND_SAMPLE_MS;
-                trend_updated = true;
-            }
-            // the trend buffer only changes on an actual sample (~once per second), so no need to redraw the whole chart every timer tick
-            if (trend_updated) oil_pressure_chart_refresh();
         }
     }
 
@@ -1191,10 +1190,13 @@ static const struct {
 
 static void gauge_show_page(int page)
 {
+    int previous_page = s_active_page;
     ui_select_gauge_page(page);
     int screen = page == GAUGE_PAGE_SYSTEM ? GAUGE_TYPE_QUAD + 1 : gauge_page_type(page);
-    if (*gauge_screens[screen].screen != lv_scr_act())
-        _ui_screen_change(gauge_screens[screen].screen, LV_SCR_LOAD_ANIM_FADE_ON, 5, 0, gauge_screens[screen].init);
+    bool screen_changed = *gauge_screens[screen].screen != lv_scr_act();
+    if (screen_changed)
+        _ui_screen_change(gauge_screens[screen].screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, gauge_screens[screen].init);
+    if ((screen_changed || previous_page != page) && s_ui_timer) lv_timer_ready(s_ui_timer);
 }
 
 static void refresh_gauge_layout(void)
@@ -1295,13 +1297,13 @@ void ui_event_oil_pressure_background(lv_event_t * e)
             // swipe down → chart data-source selection page (delete the old instance to force a rebuild, reflecting the current data item/selection)
             lv_indev_wait_release(lv_indev_get_act());
             if (ui_ScreenPageChartConfig) { lv_obj_del(ui_ScreenPageChartConfig); ui_ScreenPageChartConfig = NULL; }
-            _ui_screen_change(&ui_ScreenPageChartConfig, LV_SCR_LOAD_ANIM_FADE_ON, 5, 0, &ui_ScreenPageChartConfig_screen_init);
+            _ui_screen_change(&ui_ScreenPageChartConfig, LV_SCR_LOAD_ANIM_NONE, 0, 0, &ui_ScreenPageChartConfig_screen_init);
         }
         else if(dir == LV_DIR_TOP) {
             // swipe up → alarm threshold settings page (delete the old instance to force a rebuild, per the current data item)
             lv_indev_wait_release(lv_indev_get_act());
             if (ui_ScreenPageChartAlarm) { lv_obj_del(ui_ScreenPageChartAlarm); ui_ScreenPageChartAlarm = NULL; }
-            _ui_screen_change(&ui_ScreenPageChartAlarm, LV_SCR_LOAD_ANIM_FADE_ON, 5, 0, &ui_ScreenPageChartAlarm_screen_init);
+            _ui_screen_change(&ui_ScreenPageChartAlarm, LV_SCR_LOAD_ANIM_NONE, 0, 0, &ui_ScreenPageChartAlarm_screen_init);
         }
     }
 }
@@ -1355,7 +1357,7 @@ void ui_event_chart_config_background(lv_event_t * e)
     lv_event_code_t code = lv_event_get_code(e);
     if(code == LV_EVENT_GESTURE){
         lv_indev_wait_release(lv_indev_get_act());
-        _ui_screen_change(&ui_ScreenPageOilPressure, LV_SCR_LOAD_ANIM_FADE_ON, 5, 0, &ui_ScreenPageOilPressure_screen_init);
+        _ui_screen_change(&ui_ScreenPageOilPressure, LV_SCR_LOAD_ANIM_NONE, 0, 0, &ui_ScreenPageOilPressure_screen_init);
     }
 }
 
@@ -1365,7 +1367,7 @@ void ui_event_chart_alarm_background(lv_event_t * e)
     lv_event_code_t code = lv_event_get_code(e);
     if(code == LV_EVENT_GESTURE){
         lv_indev_wait_release(lv_indev_get_act());
-        _ui_screen_change(&ui_ScreenPageOilPressure, LV_SCR_LOAD_ANIM_FADE_ON, 5, 0, &ui_ScreenPageOilPressure_screen_init);
+        _ui_screen_change(&ui_ScreenPageOilPressure, LV_SCR_LOAD_ANIM_NONE, 0, 0, &ui_ScreenPageOilPressure_screen_init);
     }
 }
 
@@ -1376,7 +1378,7 @@ void ui_event_oil_warn_background(lv_event_t * e)
         lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_get_act());
         if(dir == LV_DIR_TOP || dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT){
             lv_indev_wait_release(lv_indev_get_act());
-            _ui_screen_change(&ui_ScreenPageOilPressure, LV_SCR_LOAD_ANIM_FADE_ON, 5, 0, &ui_ScreenPageOilPressure_screen_init);
+            _ui_screen_change(&ui_ScreenPageOilPressure, LV_SCR_LOAD_ANIM_NONE, 0, 0, &ui_ScreenPageOilPressure_screen_init);
         }
     }
 }
@@ -1522,6 +1524,7 @@ void ui_init(void)
     ui_ScreenPageTemp_screen_init();
     // The standalone brake-temp page was merged into the generic chart page and is no longer created (its data can be selected on the chart page)
     ui_ScreenPageOilPressure_screen_init();   // generic chart page (configured internally via chart_source_idx)
+    lv_obj_add_event_cb(ui_ScreenPageOilPressure, chart_screen_loaded, LV_EVENT_SCREEN_LOADED, NULL);
     ui_ScreenPageFuel_screen_init();
     ui_ScreenPageTripOverview_screen_init();
     ui_ScreenPageOilWarn_screen_init();
@@ -1552,9 +1555,9 @@ void ui_init(void)
 
     lv_disp_load_scr(ui_ScreenPageLogo);
 
-    lv_timer_create(my_timerMain,
-                    ui_refresh_period_ms_for_screen(lv_scr_act(), false, false, false),
-                    NULL);
+    s_ui_timer = lv_timer_create(my_timerMain,
+                                 ui_refresh_period_ms_for_screen(lv_scr_act(), false, false, false),
+                                 NULL);
 }
 
 /* OBD protocol page events */

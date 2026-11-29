@@ -9,6 +9,105 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class GaugeLayoutTest(unittest.TestCase):
+    def test_chart_history_survives_hidden_screen_and_keeps_gaps(self):
+        ui = (ROOT / "main/export_path/ui.c").read_text(encoding="utf8")
+        items = (ROOT / "main/export_path/ui_disp_item.c").read_text(encoding="utf8")
+        host.StartupTest().run_c(r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include "app_obd_dsp/obd_data_cache.h"
+enum {
+    DISP_ITEM_CLT, DISP_ITEM_IAT, DISP_ITEM_OIL, DISP_ITEM_LOAD, DISP_ITEM_TPS,
+    DISP_ITEM_RPM, DISP_ITEM_SPEED, DISP_ITEM_BAT, DISP_ITEM_OILP, DISP_ITEM_BKT,
+    DISP_ITEM_BOOST, DISP_ITEM_AFR, DISP_ITEM_IGN, DISP_ITEM_COUNT
+};
+typedef int disp_item_t;
+typedef struct { int nmin, nmax, div; } needle_scale_meta_t;
+typedef int16_t lv_coord_t;
+#define LV_CHART_POINT_NONE INT16_MAX
+#define LV_CLAMP(min, value, max) ((value) < (min) ? (min) : (value) > (max) ? (max) : (value))
+static const needle_scale_meta_t s_needle_scale_meta[DISP_ITEM_COUNT] = {
+    [DISP_ITEM_CLT] = {-20, 130, 1},
+    [DISP_ITEM_RPM] = {0, 8000, 1},
+    [DISP_ITEM_OILP] = {0, 10, 10},
+};
+static bool motion_valid;
+void obd_data_get_fuel_sample(fuel_sample_t *out) {
+    out->rpm_valid = motion_valid;
+    out->speed_valid = motion_valid;
+}
+static void *ui_ChartOilPressure, *ui_OilPressureChartSeries = (void *)1;
+static unsigned refreshes;
+static void lv_chart_refresh(void *chart) { (void)chart; ++refreshes; }
+''' + next(
+            line for line in (ROOT / "main/export_path/ui.h").read_text(encoding="utf8").splitlines()
+            if line.startswith("#define UI_CHART_POINTS")
+        ) + "\n" + "\n".join(
+            line for line in ui.splitlines()
+            if line.startswith("#define CHART_SAMPLE_MS") or (
+                line.startswith("static ") and any(name in line for name in
+                    ("s_chart_history[", "s_chart_count;", "s_chart_next;",
+                     "s_chart_tick;", "s_chart_source ="))
+            )
+        ) + r'''
+static lv_coord_t plotted[UI_CHART_POINTS];
+static lv_coord_t *lv_chart_get_y_array(void *chart, void *series) {
+    (void)chart; (void)series; return plotted;
+}
+''' + host.function(items, "disp_item_read_value") + "\n" + "\n".join(
+            host.function(ui, name) for name in
+            ("chart_history_append", "chart_history_sample", "chart_history_render")
+        ) + r'''
+int main(void) {
+    const unsigned last = UI_CHART_POINTS - 1;
+    obd_data_snapshot_t obd = {.coolant_temp = -8, .oil_pressure_x10 = 0};
+    s_chart_source = DISP_ITEM_RPM;
+    chart_history_sample(&obd, 0, true);
+    chart_history_render();
+    for (unsigned i = 0; i <= last; ++i) assert(plotted[i] == LV_CHART_POINT_NONE);
+
+    motion_valid = true;
+    obd.rpm = 1000;
+    chart_history_sample(&obd, CHART_SAMPLE_MS, true);
+    obd.rpm = 0;
+    chart_history_sample(&obd, 2 * CHART_SAMPLE_MS, true);
+    assert(refreshes == 1);
+    chart_history_render();
+    assert(plotted[last - 2] == LV_CHART_POINT_NONE);
+    assert(plotted[last - 1] == 1000 && plotted[last] == 0);
+    chart_history_render();
+    assert(refreshes == 2);
+
+    chart_history_sample(&obd, 3 * CHART_SAMPLE_MS, false);
+    chart_history_sample(&obd, 5 * CHART_SAMPLE_MS, true);
+    chart_history_render();
+    assert(plotted[last - 3] == 0);
+    assert(plotted[last - 2] == LV_CHART_POINT_NONE);
+    assert(plotted[last - 1] == LV_CHART_POINT_NONE && plotted[last] == 0);
+
+    s_chart_source = DISP_ITEM_CLT;
+    chart_history_render();
+    assert(plotted[last] == -8 && plotted[last - 2] == LV_CHART_POINT_NONE);
+    s_chart_source = DISP_ITEM_OILP;
+    chart_history_render();
+    assert(plotted[last - 2] == 0 && plotted[last - 1] == LV_CHART_POINT_NONE);
+
+    s_chart_source = DISP_ITEM_RPM;
+    for (unsigned i = 6; i < 42; ++i) {
+        obd.rpm = i;
+        chart_history_sample(&obd, i * CHART_SAMPLE_MS, true);
+    }
+    chart_history_render();
+    assert(plotted[0] == 42 - UI_CHART_POINTS && plotted[last] == 41);
+    chart_history_sample(&obd, 80 * CHART_SAMPLE_MS, true);
+    chart_history_render();
+    assert(plotted[0] == LV_CHART_POINT_NONE && plotted[last - 1] == LV_CHART_POINT_NONE);
+    assert(plotted[last] == 41);
+    return 0;
+}
+''')
+
     def test_gps_readout_recovers_from_missing_fix(self):
         source = (ROOT / "main/export_path/screens/ui_ScreenPageInfo.c").read_text(encoding="utf8")
         host.StartupTest().run_c(r'''

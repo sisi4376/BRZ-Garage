@@ -18,12 +18,14 @@
 static lv_obj_t * s_lower_gear_markers[GEAR_RPM_MARKER_COUNT];
 static lv_obj_t * s_lower_gear_labels[GEAR_RPM_MARKER_COUNT];
 static lv_point_t s_lower_gear_marker_points[GEAR_RPM_MARKER_COUNT][2];
+static const vehicle_profile_t *s_marker_profile;
 
-static void ui_gear_hide_lower_markers(void)
+static void ui_gear_hide_unused_markers(uint8_t first)
 {
-    for (uint8_t i = 0; i < GEAR_RPM_MARKER_COUNT; ++i) {
-        if (s_lower_gear_markers[i]) lv_obj_add_flag(s_lower_gear_markers[i], LV_OBJ_FLAG_HIDDEN);
-        if (s_lower_gear_labels[i]) lv_obj_add_flag(s_lower_gear_labels[i], LV_OBJ_FLAG_HIDDEN);
+    for (uint8_t i = first; i < GEAR_RPM_MARKER_COUNT; ++i) {
+        if (lv_obj_has_flag(s_lower_gear_markers[i], LV_OBJ_FLAG_HIDDEN)) continue;
+        lv_obj_add_flag(s_lower_gear_markers[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_lower_gear_labels[i], LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -38,19 +40,29 @@ void ui_gear_page_update_visuals(uint16_t rpm, uint16_t warning_rpm, uint16_t sp
     lv_color_t rpm_color = warning_rpm >= RPM_REDLINE ? lv_color_hex(0xFF2020) :
                            warning_rpm >= yellowline_rpm ? lv_color_hex(0xFFD21F) :
                                                    ui_theme_color_lv(UI_COLOR_ARC_INDICATOR);
-    lv_obj_set_style_arc_color(ui_GearPageArcGearNumBack, rpm_color,
-                               LV_PART_INDICATOR | LV_STATE_DEFAULT);
+    if (lv_obj_get_style_arc_color(ui_GearPageArcGearNumBack, LV_PART_INDICATOR).full != rpm_color.full)
+        lv_obj_set_style_arc_color(ui_GearPageArcGearNumBack, rpm_color, LV_PART_INDICATOR);
     const lv_font_t *rpm_font = rpm >= 10000 ? &ui_font_FontTypoderSize44 : &ui_font_FontTypoderSize64;
     if (lv_obj_get_style_text_font(ui_GearPageRpmText, LV_PART_MAIN) != rpm_font)
         lv_obj_set_style_text_font(ui_GearPageRpmText, rpm_font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(ui_GearPageRpmText, rpm_color,
-                                LV_PART_MAIN | LV_STATE_DEFAULT);
+    if (lv_obj_get_style_text_color(ui_GearPageRpmText, LV_PART_MAIN).full != rpm_color.full)
+        lv_obj_set_style_text_color(ui_GearPageRpmText, rpm_color, LV_PART_MAIN);
 
-    ui_gear_hide_lower_markers();
+    static uint16_t last_speed_kmh;
+    static uint16_t last_yellowline_rpm;
+    static uint8_t last_gear;
     const vehicle_profile_t * profile = vehicle_profile_get_active();
+    if (s_marker_profile == profile && last_speed_kmh == speed_kmh &&
+        last_gear == current_gear && last_yellowline_rpm == yellowline_rpm) return;
+    s_marker_profile = profile;
+    last_speed_kmh = speed_kmh;
+    last_yellowline_rpm = yellowline_rpm;
+    last_gear = current_gear;
+
     if (!profile || speed_kmh == 0 || current_gear < 2 ||
         current_gear > profile->gear_count || profile->final_drive_ratio <= 0.0f ||
         profile->tire_rolling_radius_m <= 0.0f) {
+        ui_gear_hide_unused_markers(0);
         return;
     }
 
@@ -90,10 +102,12 @@ void ui_gear_page_update_visuals(uint16_t rpm, uint16_t warning_rpm, uint16_t sp
         lv_obj_clear_flag(s_lower_gear_labels[slot], LV_OBJ_FLAG_HIDDEN);
         ++slot;
     }
+    ui_gear_hide_unused_markers(slot);
 }
 
 void ui_ScreenPageGear_screen_init(void)
 {
+    s_marker_profile = NULL;
     ui_ScreenPageGear = lv_obj_create(NULL);
     lv_obj_clear_flag(ui_ScreenPageGear, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_radius(ui_ScreenPageGear, 360, LV_PART_MAIN | LV_STATE_DEFAULT);

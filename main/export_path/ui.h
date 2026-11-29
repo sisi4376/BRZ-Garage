@@ -148,6 +148,7 @@ extern lv_obj_t * ui_ScreenPageOilPressure;
 extern lv_obj_t * ui_LabelOilPressureText;   // value
 extern lv_obj_t * ui_ChartOilPressure;       // trend chart
 extern lv_chart_series_t * ui_OilPressureChartSeries;
+#define UI_CHART_POINTS 30
 extern lv_obj_t * ui_LabelChartTitle;        // title (data-item name, follows the data source)
 extern lv_obj_t * ui_ChartDot;               // colored dot at the line start
 extern lv_obj_t * ui_LabelChartUnit;         // unit
