@@ -46,6 +46,25 @@ class StudioBleConnectionTest(unittest.TestCase):
             self.assertEqual(result['tested'], 256)
             self.assertEqual(result['valid'], ['010C', '016D', '01FF'])
             self.assertEqual(next(r for r in rows if r['kind']=='poll_plan')['commands'], result['valid'])
+            rows=[json.loads(s) for s in (folder/'manual-probe-all.jsonl').read_text(encoding='utf-8').splitlines()]
+            probe=[r for r in rows if r['kind']=='reply' and r['phase'] in ('probe','discovery')]
+            self.assertEqual([r['command'] for r in probe], [f'01{pid:02X}' for pid in range(256)])
+            self.assertEqual(bytes.fromhex(probe[0x23]['hex']), b'7F 01 12\r>')
+            result=next(r for r in rows if r['kind']=='pid_probe_end')
+            self.assertEqual(result['valid'], ['010C', '019D', '01A6'])
+            self.assertEqual(next(r for r in rows if r['kind']=='poll_plan')['commands'], ['010C', '019D', '01A6', '2210E7'])
+            polled=[r for r in rows if r['kind']=='reply' and r['phase']=='poll']
+            self.assertTrue(polled)
+            self.assertTrue(all(r['command'] in ['010C', '019D', '01A6', '2210E7'] for r in polled))
+            for name in ('empty-probe-all','cancel-probe-all'):
+                rows=[json.loads(s) for s in (folder/(name+'.jsonl')).read_text(encoding='utf-8').splitlines()]
+                self.assertFalse(any(r['kind']=='poll_plan' for r in rows))
+                self.assertFalse(any(r['kind']=='reply' and r['phase']=='poll' for r in rows))
+            self.assertFalse(any(r['kind']=='pid_probe_end' for r in rows))
+            rows=[json.loads(s) for s in (folder/'extra-only-probe-all.jsonl').read_text(encoding='utf-8').splitlines()]
+            self.assertEqual(next(r for r in rows if r['kind']=='pid_probe_end')['valid'], [])
+            self.assertEqual(next(r for r in rows if r['kind']=='poll_plan')['commands'], ['2210E7'])
+            self.assertTrue(any(r['kind']=='reply' and r['command']=='2210E7' and r['phase']=='poll' for r in rows))
             rows=[json.loads(s) for s in (folder/'crashes/last-app-crash.jsonl').read_text(encoding='utf-8').splitlines()]
             self.assertEqual([r['kind'] for r in rows],['session','app_crash','end'])
             self.assertIn('IllegalArgumentException',rows[1]['stack'])

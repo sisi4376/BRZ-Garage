@@ -199,8 +199,8 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
             while(duration==0.0||journal.time()-started<duration){check();val slot=poll.slot;val commands=poll.commands(journal.time());journal.emit("poll_slot",mapOf("slot" to slot,"commands" to org.json.JSONArray(commands)))
                 for(c in commands){if(duration>0&&journal.time()-started>=duration)return;poll.observe(c,query(c,if(c=="0140")"discovery" else "poll"))};Thread.sleep(1)}
         } else {
-            val commands = if (probeAllStandardPids) {
-                probeStandardPids(interval)
+            val commands = if (probeAllStandardPids || mode == "all") {
+                (probeStandardPids(interval) + extra).distinct()
             } else {
                 val pids=mutableSetOf<Int>()
                 for(base in 0..224 step 32){var block:Set<Int>?=null;repeat(if(base==0)3 else 1){if(block==null){block=supportedBlock(query("01%02X".format(base),"discovery"),base);if(block==null)Thread.sleep(150)}}
@@ -227,7 +227,6 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
             Thread.sleep(interval)
         }
         journal.emit("pid_probe_end", mapOf("tested" to 256, "valid" to org.json.JSONArray(valid)))
-        check(valid.isNotEmpty()) { "已探测 256 项，ECU 未返回有效实时数据" }
         return valid
     }
     private fun releaseLink(){generation++;connected=false;try{gatt?.disconnect()}finally{gatt?.close();gatt=null;events.clear();rx.clear()}}

@@ -94,6 +94,7 @@ class StudioActivity:Activity(){
                 if(advancedCapture){
                 field("手动蓝牙地址（填写后优先于扫描选择）",manualAddress){manualAddress=it}
                 spinner("采集范围",Modes.labels,modeIndex){modeIndex=it}
+                content.addView(text("全部标准 PID 会先逐条询问 0100–01FF，包括位图未声明支持的项目，再采集有有效回包的项目；探测耗时不计入采集时长。"))
                 field("额外只读请求（非仪表模式，可用逗号分隔，如 221017,2101）",extra){extra=it}
                 field("采集时长 / 秒（0 = 手动停止）",duration){duration=it}
                 field("普通轮询请求间隔 / 毫秒（仪表模式固定 1 ms 时隙间隔）",interval){interval=it}

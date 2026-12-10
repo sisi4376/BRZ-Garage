@@ -202,7 +202,7 @@ def panel():
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('BRZ OBD Studio · 数据采集与回放')
+        self.setWindowTitle('BRZ OBD Studio 1.7 · 数据采集与回放')
         available = QApplication.primaryScreen().availableGeometry()
         self.setMinimumSize(min(640, available.width()), min(420, available.height()))
         self.resize(min(1220, available.width() - 32), min(860, available.height() - 64))
@@ -417,7 +417,7 @@ class Window(QMainWindow):
         box.addWidget(self.address)
         box.addWidget(label('采集范围', 'muted'))
         self.profile = QComboBox()
-        for name, value in [(profile.label + ' · 仪表轮询', key) for key, profile in GAUGE_PROFILES.items() if key != 'zd8'] + [ ('全部标准 PID · 保留最近值', 'all'), ('仪表常用 PID · 更快更新', 'gauge'), ('ZC6 · 原有精简采集', 'zc6')]:
+        for name, value in [(profile.label + ' · 仪表轮询', key) for key, profile in GAUGE_PROFILES.items() if key != 'zd8'] + [ ('全部标准 PID · 逐项探测', 'all'), ('仪表常用 PID · 更快更新', 'gauge'), ('ZC6 · 原有精简采集', 'zc6')]:
             self.profile.addItem(name, value)
         box.addWidget(self.profile)
         self.folder_label = label('保存至：' + self.folder.name, 'muted')
@@ -431,7 +431,7 @@ class Window(QMainWindow):
         self.record_button.setObjectName('primary')
         self.record_button.clicked.connect(self.record)
         box.addWidget(self.record_button)
-        note = label('记录全部收到的原始字节。标准 PID 轮询不等于整车 CAN 抓包。', 'muted')
+        note = label('全量模式先逐项询问 0100–01FF，再采集有效 PID；未声明支持也会询问。保留最近值及原始回包。标准 PID 轮询不等于整车 CAN 抓包。', 'muted')
         note.setWordWrap(True)
         box.addWidget(note)
         return tab
@@ -591,6 +591,16 @@ class Window(QMainWindow):
             if not event['devices']:
                 self.device.addItem('未发现设备，请重试', None)
             self.write_log(f"扫描完成，发现 {len(event['devices'])} 个 BLE 设备。")
+        elif kind == 'pid_probe_start':
+            self.badge.setText('●  正在探测')
+            self.state_detail.setText('逐条探测 0100–01FF · 0/256；不按支持位图跳过。')
+            self.write_log('开始逐项探测全部 256 个标准 PID，原始回包写入 JSONL。')
+        elif kind == 'pid_probe_progress':
+            detail = f"PID 探测 {event['tested']}/{event['total']} · 有效 {event['valid_count']} 项"
+            self.state_detail.setText(detail)
+            self.write_log(detail)
+        elif kind == 'pid_probe_end':
+            self.write_log(f"探测完成：{event['tested']} 项，{len(event['valid'])} 项有效。")
         elif kind == 'poll_plan':
             self.badge.setText('●  正在录制')
             slots = {'brz-ab-v1': 2, 'brz-6slot-v6': 6, 'brz-8slot-v5': 8, 'brz-9slot-v4': 9, 'brz-10slot-v3': 10}.get(event.get('schedule'), 14)

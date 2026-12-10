@@ -4,6 +4,8 @@
 
 安装 [1.0.0-beta.13 APK](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-Android-v1.0.0-beta.13.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-Android-v1.0.0-beta.13.apk.sha256)），可使用原签名覆盖安装。上一公开版为 [1.0.0-beta.12 APK](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.7/BRZ-OBD-Studio-Android-v1.0.0-beta.12.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.7/BRZ-OBD-Studio-Android-v1.0.0-beta.12.apk.sha256)）。首次操作按系统提示授予蓝牙／附近设备权限；Android 11 及以下扫描还需要定位权限与系统定位开关。通知权限用于显示后台任务和停止入口。
 
+本地测试版 [1.0.0-beta.14 APK](../../BRZ-OBD-Studio-Android-v1.0.0-beta.14.apk)（[SHA-256](../../BRZ-OBD-Studio-Android-v1.0.0-beta.14.apk.sha256)）可原签名覆盖安装。高级手动采集选择“全部标准 PID · 逐项探测”时，现在也会逐条询问 `0100–01FF`，不会因支持位图未声明而跳过 `019D`、`01A6` 等项目。依据有效正响应建立持续采集清单，保留额外只读请求；`NO DATA` 和否定回复保留原文后继续探测，断线或等待超时则保留片段并停止。探测时间不计入采集时长。一键双阶段采集原已采用逐项探测，四车型固定仪表轮询保持原调度。此修复尚未完成新版实车验证。
+
 beta.12 修复实时页显示百分比读数时的闪退，包括发动机负荷、节气门和燃油余量。
 
 ## beta.13 逐项探测与采集

@@ -13,6 +13,22 @@ APP = QApplication.instance() or QApplication([])
 
 
 class StudioTests(unittest.TestCase):
+    def test_probe_progress_precedes_polling_state(self):
+        window = Window()
+        try:
+            window.on_event(dict(kind='pid_probe_start', first='0100', last='01FF', total=256))
+            self.assertIn('正在探测', window.badge.text())
+            self.assertIn('0/256', window.state_detail.text())
+            window.on_event(dict(kind='pid_probe_progress', tested=160, total=256, valid_count=3))
+            self.assertIn('160/256', window.state_detail.text())
+            self.assertIn('有效 3 项', window.state_detail.text())
+            window.on_event(dict(kind='pid_probe_end', tested=256, valid=['010C', '019D']))
+            window.on_event(dict(kind='poll_plan', commands=['010C', '019D']))
+            self.assertIn('正在录制', window.badge.text())
+            self.assertIn('2 类请求', window.state_detail.text())
+        finally:
+            window.close()
+
     def test_zc6_oil_card_rejects_incomplete_reply(self):
         window = Window()
         try:

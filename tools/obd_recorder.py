@@ -10,7 +10,7 @@ import sys
 import time
 
 from obd_ble_simulator import StaticElm
-from obd_gauge_poll import GAUGE_PROFILES, capture_gauge, split_group
+from obd_gauge_poll import GAUGE_PROFILES, GROUP_WIDTH, capture_gauge, split_group
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE_PIDS = (3, 4, 5, 11, 12, 13, 14, 15, 16, 17, 31, 47, 51, 66, 68, 92, 94, 164, 166)
@@ -38,6 +38,69 @@ def bitmap_pids(response, base):
             mask = int(compact[4:], 16)
             found.update(base + i for i in range(1, 33) if mask & (1 << (32 - i)))
     return found
+
+
+def has_mode01_data(pid, command, response):
+    """Validate one complete ATH0 reply, including numbered CAF1 multi-frames.
+
+    A support bitmap is evidence to keep, not permission to skip a request.
+    Unknown PID layouts are retained raw; a positive reply does not validate
+    every subfield or provide a decoder for that PID.
+    """
+    lines = [line.strip() for line in body(response, command).splitlines() if line.strip()]
+
+    def matches(data):
+        if len(data) < 3 or data[:2] != bytes((0x41, pid)):
+            return False
+        width = 4 if pid % 32 == 0 else GROUP_WIDTH.get(pid)
+        if width is not None and len(data) != width + 2:
+            return False
+        return pid != 0xA6 or (len(data) == 6 and data[2:] != b'\xff' * 4)
+
+    for index, line in enumerate(lines):
+        try:
+            if re.fullmatch(r'[0-9A-Fa-f]{3}', line):
+                length = int(line, 16)
+                if not 3 <= length <= 0xFFF:
+                    continue
+                count = 1 + length // 7
+                frames = lines[index + 1:index + 1 + count]
+                if len(frames) != count:
+                    continue
+                data = bytearray()
+                for row, frame in enumerate(frames):
+                    if not frame.upper().startswith(f'{row:X}:'):
+                        raise ValueError('Out-of-order frame')
+                    chunk = bytes.fromhex(frame.split(':', 1)[1])
+                    capacity = 6 if row == 0 else 7
+                    used = min(length - len(data), capacity)
+                    if not used <= len(chunk) <= capacity:
+                        raise ValueError('Incomplete frame')
+                    data.extend(chunk[:used])
+                if len(data) == length and matches(data):
+                    return True
+            elif matches(bytes.fromhex(line)):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+async def probe_standard_pids(elm, recording, interval):
+    """Ask all 256 Mode 01 IDs once, independently of advertised support."""
+    valid = []
+    recording.emit('pid_probe_start', first='0100', last='01FF', total=256)
+    for pid in range(256):
+        command = f'01{pid:02X}'
+        bitmap = pid % 32 == 0
+        response = await elm.query(command, 'discovery' if bitmap else 'probe')
+        if not bitmap and has_mode01_data(pid, command, response):
+            valid.append(command)
+        if (pid + 1) % 16 == 0:
+            recording.emit('pid_probe_progress', tested=pid + 1, total=256, valid_count=len(valid))
+        await asyncio.sleep(interval)
+    recording.emit('pid_probe_end', tested=256, valid=valid)
+    return valid
 
 
 class Recording:
@@ -164,22 +227,24 @@ async def capture(args, on_event=None):
             if args.profile in GAUGE_PROFILES:
                 await capture_gauge(elm, args, recording)
                 return
-            supported = set()
-            for base in range(0, 0xE1, 32):
-                pids = set()
-                for attempt in range(3 if base == 0 else 1):
-                    pids = bitmap_pids(await elm.query(f'01{base:02X}', 'discovery'), base)
-                    if pids:
+            if args.profile == 'all':
+                commands = await probe_standard_pids(elm, recording, args.interval)
+            else:
+                supported = set()
+                for base in range(0, 0xE1, 32):
+                    pids = set()
+                    for attempt in range(3 if base == 0 else 1):
+                        pids = bitmap_pids(await elm.query(f'01{base:02X}', 'discovery'), base)
+                        if pids:
+                            break
+                        await asyncio.sleep(.15)
+                    supported.update(p for p in pids if p <= 255 and p % 32)
+                    if base + 32 not in pids:
                         break
-                    await asyncio.sleep(.15)
-                supported.update(p for p in pids if p <= 255 and p % 32)
-                if base + 32 not in pids:
-                    break
-            if not supported:
-                print('No support bitmap; trying the gauge standard PID set.', flush=True)
-                supported.update(CORE_PIDS)
-            pids = sorted(supported if args.profile == 'all' else supported.intersection(CORE_PIDS))
-            commands = [f'01{pid:02X}' for pid in pids]
+                if not supported:
+                    print('No support bitmap; trying the gauge standard PID set.', flush=True)
+                    supported.update(CORE_PIDS)
+                commands = [f'01{pid:02X}' for pid in sorted(supported.intersection(CORE_PIDS))]
             if args.profile == 'zc6':
                 commands.append('2101')
             commands += args.extra

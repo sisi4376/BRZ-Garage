@@ -2,11 +2,15 @@
 
 ## Android 版
 
+本地测试版：[Android beta.14](../BRZ-OBD-Studio-Android-v1.0.0-beta.14.apk)（[SHA-256](../BRZ-OBD-Studio-Android-v1.0.0-beta.14.apk.sha256)）。一键采集与高级手动“全部标准 PID · 逐项探测”均逐条询问 `0100–01FF`，包括支持位图未声明的项目；之后按有效回包建立持续采集清单。探测时间另计，原始探测回包及清单写入 JSONL。可原签名覆盖安装，新版尚待实车验证。
+
 安装 [OBD Studio Android 1.0.0-beta.13](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-Android-v1.0.0-beta.13.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-Android-v1.0.0-beta.13.apk.sha256)）。点击“扫描并选择 OBD”，点选适配器并选择车型，再点击“一键探测并采集”。逐条探测 `0100` 至 `01FF` 后，采集有有效回包的 PID 和所选车型轮询，各 5 分钟。两段分别保存 JSONL 和摘要，第一段还保留探测回包和有效 PID 清单。连接、初始化和探测时间另计。中途停止或连接失败时保留已采片段；设备和车型会记住。
 
 独立包名，可与 BRZ Garage 同时安装，支持四车型轮询、全量保留采集、实时数据与曲线、JSONL/摘要导出、电脑版文件导入、倍速循环及 BLE 仪表回放；后台任务通过前台服务运行。功能对应、安装和手机限制见 [Android OBD Studio 使用说明](../android_app/obd_studio/README.md)。手机蓝牙与实车联调尚未完成。
 
 ## Windows 图形版（推荐）
+
+本地测试版：[Windows 1.7](../BRZ-OBD-Studio-v1.7.exe)（[SHA-256](../BRZ-OBD-Studio-v1.7.exe.sha256)）。选择“全部标准 PID · 逐项探测”后先逐条询问全部 256 项，不按支持位图排除候选；有效正响应决定后续轮询清单。适用于 ZD8 MT/AT，也可用于 ZC6。已发布版入口如下。
 
 直接双击 [BRZ-OBD-Studio-v1.6.exe](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-v1.6.exe)（支持 ZC6/ZD8 的 6MT、6AT 四车型仪表轮询），无需安装 Python 或联网下载依赖。旧版文件保留，已有录制文件兼容。
 
@@ -33,7 +37,7 @@ ECU 总里程来自 `01A6`（0.1 km/count），不支持或返回不可用值时
 ## 采集模式选择
 
 - **四车型仪表轮询**　四车型模式与仪表固件 4.1.6-beta.1 共用 A/B 排布。两组都查转速、车速和 MAF。A 组另查节气门、负荷、燃油系统状态（已知不支持时改查指令 λ）。B 组另查指令 λ、点火提前角和一项慢数据。慢项依次为进气温度、水温、油温、电压、油箱液位、直接燃油流量和支持位。ZC6 油温 `2101` 和支持位 `0140` 在对应 B 组后单发。同一组连续两次收到不合格回包，该组改为单项查询，另一组独立运行。
-- **全部标准 PID · 保留最近值**：继续发现并查询 ECU 声明支持的所有标准实时 PID，不限定为固定 47 个。没有总录制时长限制；不设样本年龄有效期，也不因界面超时清空数值。原始响应表保留每个请求最近一次响应和更新时间。统计摘要标记为 `last_sample_hold`。旧的全量录制文件回放也采用该规则。
+- **全部标准 PID · 逐项探测**（Windows 1.7 / Android beta.14）：先发送 `0100–01FF` 全部 256 项，再持续查询返回有效实时数据的非位图 PID；位图仅作为探测记录，不限制请求范围。`NO DATA`、否定响应不会加入持续清单，也不会中断整轮探测；真正的链路超时仍停止以避免回包错配。JSONL 的 `pid_probe_end.valid` 保存有效清单，`poll_plan.commands` 保存实际轮询计划。手动额外只读请求仍会加入计划，探测耗时不计入指定采集时长。Windows 1.6 和 Android beta.13 的高级全量入口仍按支持位图筛选；beta.13 的一键入口已逐项探测。全量显示仍保留最近值，统计摘要标记为 `last_sample_hold`，旧录制文件兼容。
 - **仪表常用 PID**：保留原来的精简 PID 循环方式；它与“仪表同款轮询”是不同选项。
 
 四车型模式均沿用 ATSP6 / ATSH7E0 / ATST0A，初始化后进行三次 0100 总线预热。直接燃油流量与支持位都随慢项轮转。生产模式不查询 A4/A6，不进入 ATMA，也不加入额外私有 PID。录制新增 `poll_slot` 事件，便于检查时隙与发出的命令。

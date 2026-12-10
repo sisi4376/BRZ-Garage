@@ -4,7 +4,7 @@ import kotlin.math.*
 
 object Modes {
     val ids = listOf("zd8-mt", "zd8-at", "zc6-mt", "zc6-at", "all", "gauge", "zc6")
-    val labels = listOf("ZD8 6MT · 仪表轮询", "ZD8 6AT · 仪表轮询", "ZC6 6MT · 仪表轮询", "ZC6 6AT · 仪表轮询", "全部标准 PID · 保留最近值", "仪表常用 PID", "ZC6 · 原有精简采集")
+    val labels = listOf("ZD8 6MT · 仪表轮询", "ZD8 6AT · 仪表轮询", "ZC6 6MT · 仪表轮询", "ZC6 6AT · 仪表轮询", "全部标准 PID · 逐项探测", "仪表常用 PID", "ZC6 · 原有精简采集")
     fun gauge(id: String) = id in ids.take(4) || id == "zd8"
     val core = listOf(3,4,5,11,12,13,14,15,16,17,31,47,51,66,68,92,94,164,166)
 }

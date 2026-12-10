@@ -156,6 +156,56 @@ fun main(args:Array<String>){
             }
         }
     }
+    // The advanced all-mode entry must probe even when no quick-capture flag is supplied.
+    FakeBle.reset()
+    StudioState.reset("all")
+    FakeBle.mode01Replies = mapOf(
+        "0100" to "41 00 00 10 00 00\r>", // only RPM, no continuation page
+        "010C" to "41 0C 00 00\r>",
+        "0123" to "7F 01 12\r>",
+        "019D" to "41 9D 00 01 00 02\r>",
+        "01A6" to "41 A6 00 01 86 A0\r>",
+    )
+    Journal(File(dir, "manual-probe-all.jsonl"), "all", FakeBle.target.address).use { journal ->
+        BleCapture(Context(), journal) { false }.use { capture ->
+            capture.connect(FakeBle.target.address)
+            capture.run("all", listOf("019D", "2210E7"), 0.02, 0) {
+                check(FakeBle.commands.filter { it.startsWith("01") } == (0..255).map { "01%02X".format(it) })
+                checks++
+            }
+        }
+    }
+    FakeBle.reset()
+    FakeBle.mode01Replies = emptyMap()
+    Journal(File(dir, "empty-probe-all.jsonl"), "all", FakeBle.target.address).use { journal ->
+        BleCapture(Context(), journal) { false }.use { capture ->
+            capture.connect(FakeBle.target.address)
+            check(runCatching { capture.run("all", emptyList(), 0.02, 0) }.isFailure)
+            check(FakeBle.commands.filter { it.startsWith("01") }.size == 256)
+            checks++
+        }
+    }
+    FakeBle.reset()
+    StudioState.reset("all")
+    FakeBle.mode01Replies = emptyMap()
+    Journal(File(dir, "extra-only-probe-all.jsonl"), "all", FakeBle.target.address).use { journal ->
+        BleCapture(Context(), journal) { false }.use { capture ->
+            capture.connect(FakeBle.target.address)
+            capture.run("all", listOf("2210E7"), 0.02, 0)
+            check("2210E7" in FakeBle.commands)
+            checks++
+        }
+    }
+    FakeBle.reset()
+    FakeBle.mode01Replies = emptyMap()
+    Journal(File(dir, "cancel-probe-all.jsonl"), "all", FakeBle.target.address).use { journal ->
+        BleCapture(Context(), journal) { "0120" in FakeBle.commands }.use { capture ->
+            capture.connect(FakeBle.target.address)
+            check(runCatching { capture.run("all", emptyList(), 0.02, 0) }.exceptionOrNull() is InterruptedException)
+            check("0121" !in FakeBle.commands)
+            checks++
+        }
+    }
     val previous=Thread.getDefaultUncaughtExceptionHandler();var forwarded:Throwable?=null
     Thread.setDefaultUncaughtExceptionHandler{_,error->forwarded=error}
     try {
