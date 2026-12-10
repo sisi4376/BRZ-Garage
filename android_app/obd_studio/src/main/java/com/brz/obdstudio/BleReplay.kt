@@ -72,7 +72,7 @@ class BleReplay(val context: Context,val tape: Tape,val speed: Double,val loop: 
             try {
                 for(reply in engine.feed(bytes)){
                     StudioState.bytes(reply.bytes.size)
-                    if(!norm(reply.command).startsWith("AT")&&reply.t!=null)StudioState.reply(reply.command,reply.bytes.toString(Charsets.US_ASCII),reply.t,sampled=reply.sampled?:Double.NEGATIVE_INFINITY,clientEpoch=device.address+"/"+System.identityHashCode(engine)+"/"+reply.cycle)
+                    if(!norm(reply.command).startsWith("AT")&&reply.t!=null)StudioState.reply(reply.command,reply.bytes.toString(Charsets.US_ASCII),reply.t,sampled=reply.sampled?:Double.NEGATIVE_INFINITY,clientEpoch=device.address+"/"+System.identityHashCode(engine)+"/"+reply.cycle,header=reply.header)
                     for(part in reply.bytes.toList().chunked(20)){
                         if(cancelled())throw InterruptedException();check(device.address in subscribed){"仪表断开"}
                         notifications.clear();tx.value=part.toByteArray()

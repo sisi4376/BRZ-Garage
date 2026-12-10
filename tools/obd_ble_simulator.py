@@ -80,7 +80,7 @@ class StaticElm:
             self.header = raw[4:]
             response = "OK\r"
         elif (raw in ("ATSP0", "ATSP6", "ATSPA6", "ATTP6", "ATAL", "ATPC", "ATAR", "ATCRA")
-              or re.fullmatch(r"AT(?:AT[012]|ST[0-9A-F]{2}|CAF[01]|CFC[01]|CRA[0-9A-F]{3})", raw)):
+              or re.fullmatch(r"AT(?:AT[012]|ST[0-9A-F]{2}|CAF[01]|CFC[01]|CRA[0-9A-F]{3}|FCSM[012]|FCSH[0-9A-F]{3}|FCSD[0-9A-F]{6})", raw)):
             response = "OK\r"
         elif not raw.startswith("AT"):
             # ELM permits a trailing response-count nibble: 010C1 / 01 0C 1.
@@ -262,6 +262,8 @@ async def serve(args, elm_factory=StaticElm, on_event=None):
                     count += 1
                     if on_event:
                         on_event(dict(kind='replay_reply', command=command, hex=reply.hex(), complete=True,
+                                      header=(elm.reply_headers[reply_index]
+                                              if hasattr(elm, 'reply_headers') else elm.header),
                                       timeline=(elm.reply_telemetry[reply_index]
                                                 if hasattr(elm, 'reply_telemetry') else None), client=key))
                     if args.verbose or count <= 12:

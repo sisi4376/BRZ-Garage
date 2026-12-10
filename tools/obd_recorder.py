@@ -11,6 +11,7 @@ import time
 
 from obd_ble_simulator import StaticElm
 from obd_gauge_poll import GAUGE_PROFILES, GROUP_WIDTH, capture_gauge, split_group
+from obd_enhanced import DiagnosticRequest, ENHANCED_REQUESTS, has_enhanced_data, module_commands
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE_PIDS = (3, 4, 5, 11, 12, 13, 14, 15, 16, 17, 31, 47, 51, 66, 68, 92, 94, 164, 166)
@@ -103,6 +104,31 @@ async def probe_standard_pids(elm, recording, interval):
     return valid
 
 
+async def configure_module(elm, header, response_header):
+    if elm.module == (header, response_header):
+        return
+    for command in module_commands(header, response_header):
+        response = await elm.query(command, 'module')
+        if body(response, command).strip() != 'OK':
+            raise RuntimeError(f'ELM module configuration rejected {command}: {response!r}')
+    elm.module = (header, response_header)
+
+
+async def probe_enhanced_requests(elm, recording, interval):
+    valid = []
+    recording.emit('enhanced_probe_start', total=len(ENHANCED_REQUESTS))
+    for index, request in enumerate(ENHANCED_REQUESTS, 1):
+        await configure_module(elm, request.header, request.response_header)
+        response = await elm.query(request.command, 'enhanced_probe')
+        if has_enhanced_data(request, response):
+            valid.append(request)
+        recording.emit('enhanced_probe_progress', tested=index, total=len(ENHANCED_REQUESTS),
+                       valid_count=len(valid), header=request.header, command=request.command)
+        await asyncio.sleep(interval)
+    recording.emit('enhanced_probe_end', tested=len(ENHANCED_REQUESTS), valid=[r.fields() for r in valid])
+    return valid
+
+
 class Recording:
     def __init__(self, path, on_event=None, **metadata):
         path = Path(path)
@@ -150,6 +176,8 @@ class ElmConnection:
         self.timeout = timeout
         self.queue = asyncio.Queue()
         self.header = '7E0'
+        self.response_filter = None
+        self.module = None
 
     def notify(self, sender, data):
         data = bytes(data)
@@ -162,7 +190,8 @@ class ElmConnection:
             raise RuntimeError('Unexpected data between commands; stopping to avoid mismatched responses.')
         packet = (command + '\r').encode('ascii')
         started = time.monotonic() - self.recording.start
-        self.recording.emit('tx', command=command, hex=packet.hex(), header=self.header)
+        self.recording.emit('tx', command=command, hex=packet.hex(), header=self.header,
+                            response_filter=self.response_filter)
         received = bytearray()
         try:
             async with asyncio.timeout(self.timeout):
@@ -174,13 +203,18 @@ class ElmConnection:
                         raise RuntimeError('ELM reply exceeds 1 MiB without a prompt.')
         except BaseException:
             self.recording.emit('reply', command=command, header=self.header, phase=phase,
-                                started=started, hex=received.hex(), complete=False)
+                                response_filter=self.response_filter, started=started, hex=received.hex(), complete=False)
             # Never send another PID after timeout: a late reply would corrupt pairing.
             raise
         self.recording.emit('reply', command=command, header=self.header, phase=phase,
-                            started=started, hex=received.hex(), complete=True)
-        if command.startswith('ATSH') and b'OK' in received:
-            self.header = command[4:]
+                            response_filter=self.response_filter, started=started, hex=received.hex(), complete=True)
+        if body(bytes(received), command).strip() == 'OK':
+            if command.startswith('ATSH'):
+                self.header = command[4:]
+                self.module = None
+            elif command.startswith('ATCRA'):
+                self.response_filter = command[5:] or None
+                self.module = None
         return bytes(received)
 
 
@@ -219,7 +253,7 @@ async def capture(args, on_event=None):
             elm = ElmConnection(client, write_char, recording)
             await client.start_notify(notify_char, elm.notify)
             for command in ('ATZ', 'ATE0', 'ATL0', 'ATS1', 'ATH0', 'ATAT1',
-                            'ATST0A' if args.profile in GAUGE_PROFILES else 'ATST19', 'ATSP6', 'ATSH7E0'):
+                            'ATST0A' if args.profile in GAUGE_PROFILES else 'ATST64' if args.profile == 'all' else 'ATST19', 'ATSP6', 'ATSH7E0'):
                 response = await elm.query(command, 'init')
                 if command != 'ATZ' and 'OK' not in body(response, command):
                     raise RuntimeError(f'ELM initialization rejected {command}: {response!r}')
@@ -228,7 +262,13 @@ async def capture(args, on_event=None):
                 await capture_gauge(elm, args, recording)
                 return
             if args.profile == 'all':
+                for command in ('ATCAF1', 'ATCFC1'):
+                    response = await elm.query(command, 'init')
+                    if body(response, command).strip() != 'OK':
+                        raise RuntimeError(f'ELM initialization rejected {command}: {response!r}')
+                await configure_module(elm, '7E0', '7E8')
                 commands = await probe_standard_pids(elm, recording, args.interval)
+                enhanced = await probe_enhanced_requests(elm, recording, args.interval)
             else:
                 supported = set()
                 for base in range(0, 0xE1, 32):
@@ -249,17 +289,25 @@ async def capture(args, on_event=None):
                 commands.append('2101')
             commands += args.extra
             commands = list(dict.fromkeys(commands))
-            if not commands:
+            requests = [DiagnosticRequest('7E0', '7E8', command) for command in commands]
+            if args.profile == 'all':
+                requests += enhanced
+            if not requests:
                 raise RuntimeError('No PIDs available for this profile.')
-            recording.emit('poll_plan', commands=commands)
-            print(f'Polling {len(commands)} requests. Ctrl+C saves and stops.', flush=True)
+            recording.emit('poll_plan', commands=[r.command for r in requests], requests=[r.fields() for r in requests])
+            print(f'Polling {len(requests)} requests. Ctrl+C saves and stops.', flush=True)
             start, count = time.monotonic(), 0
             while not args.duration or time.monotonic() - start < args.duration:
-                for command in commands:
+                for request in requests:
                     if args.duration and time.monotonic() - start >= args.duration:
                         break
                     if not client.is_connected:
                         raise RuntimeError('ELM disconnected. Partial recording is saved.')
+                    if args.profile == 'all':
+                        await configure_module(elm, request.header, request.response_header)
+                        if args.duration and time.monotonic() - start >= args.duration:
+                            break
+                    command = request.command
                     response = await elm.query(command)
                     count += 1
                     if args.verbose or count % 50 == 0:
@@ -327,11 +375,14 @@ class ReplayElm(StaticElm):
         # Preserve per-command source timestamps when a BLE write batches requests.
         replies = []
         self.reply_telemetry = []
+        self.reply_headers = []
         for value in data:
+            header = self.header
             completed = super().feed(bytes([value]))
             for pair in completed:
                 replies.append(pair)
                 self.reply_telemetry.append(self.telemetry)
+                self.reply_headers.append(header)
         return replies
 
     def command(self, command):

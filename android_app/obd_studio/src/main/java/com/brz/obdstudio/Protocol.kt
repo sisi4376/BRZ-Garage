@@ -4,9 +4,21 @@ import kotlin.math.*
 
 object Modes {
     val ids = listOf("zd8-mt", "zd8-at", "zc6-mt", "zc6-at", "all", "gauge", "zc6")
-    val labels = listOf("ZD8 6MT · 仪表轮询", "ZD8 6AT · 仪表轮询", "ZC6 6MT · 仪表轮询", "ZC6 6AT · 仪表轮询", "全部标准 PID · 逐项探测", "仪表常用 PID", "ZC6 · 原有精简采集")
+    val labels = listOf("ZD8 6MT · 仪表轮询", "ZD8 6AT · 仪表轮询", "ZC6 6MT · 仪表轮询", "ZC6 6AT · 仪表轮询", "全量 PID + 7A 增强", "仪表常用 PID", "ZC6 · 原有精简采集")
     fun gauge(id: String) = id in ids.take(4) || id == "zd8"
     val core = listOf(3,4,5,11,12,13,14,15,16,17,31,47,51,66,68,92,94,164,166)
+}
+data class DiagnosticRequest(val header: String, val responseHeader: String, val command: String, val minDataBytes: Int = 1) {
+    fun fields(): Map<String, String> = linkedMapOf("header" to header, "response_header" to responseHeader, "command" to command)
+}
+object EnhancedProbes {
+    // Candidate definitions, not a claim of support on a particular vehicle.
+    // OBDb/Subaru-BRZ, CC BY-SA 4.0, snapshot supplied in BRZ_enhanced_commands_122.csv:
+    // https://github.com/OBDb/Subaru-BRZ/blob/8f1616c0cd2e4f7955d9fa169dcc499755716962/signalsets/v3/default.json
+    private val wide = "0023 10A5 10E5 10E6 1121 129C 12ED 1314 1315 1316 1317 1321 1323 1324".split(" ").toSet()
+    val requests = ("0005 0023 10A1 10A4 10A5 10A6 10AB 10AE 10B1 10B2 10B3 10B4 10B5 10B6 10B7 10BE 10DE 10E3 10E5 10E6 10E8 10E9 10EE 10EF 110B 110C 110D 110E 1118 111B 111C 111F 1121 112C 1135 1136 114B 1155 11D0 122F 1230 1231 1232 1233 1234 124A 124C 1251 129C 12ED 1314 1315 1316 1317 1321 1322 1323 1324 307A".split(" ").map {
+        DiagnosticRequest("7A2", "7AA", "22$it", if (it == "1322") 4 else if (it in wide) 2 else 1)
+    } + listOf("10C8", "10CB", "10D2").map { DiagnosticRequest("7A3", "7AB", "22$it") })
 }
 fun norm(s: String): String {
     val v = s.uppercase().filterNot(Char::isWhitespace)
@@ -78,6 +90,22 @@ fun hasMode01Data(pid: Int, command: String, response: String): Boolean {
             }
         }.getOrDefault(false)
     }
+}
+
+fun hasEnhancedData(request: DiagnosticRequest, response: String): Boolean {
+    val prefix = unhex("62" + request.command.drop(2))
+    val lines = body(response, request.command).lines().map(String::trim).filter(String::isNotEmpty)
+    return lines.indices.any { index -> runCatching {
+        val line = lines[index]
+        val data = if (line.length == 3) {
+            val length = line.toInt(16)
+            require(length in 4..0xFFF)
+            val end = index + 2 + length / 7
+            require(end <= lines.size)
+            numberedPayload(lines.subList(index, end), length)
+        } else unhex(line)
+        data.size >= prefix.size + request.minDataBytes && data.take(prefix.size).toByteArray().contentEquals(prefix)
+    }.getOrDefault(false) }
 }
 
 fun splitGroup(command: String, response: String): Map<String,String> {
@@ -247,7 +275,7 @@ class Trip(val full: Boolean) {
 }
 data class Sample(val t: Double,val text: String)
 data class Tape(val profile: String,val samples: Map<String,List<Sample>>,val discovery: Map<String,String>,val origin: Double,val duration: Double,val vehicle:String=profile)
-data class Reply(val command: String,val bytes: ByteArray,val t: Double?=null,val sampled: Double?=null,val cycle: Int=0)
+data class Reply(val command: String,val bytes: ByteArray,val t: Double?=null,val sampled: Double?=null,val cycle: Int=0,val header:String="7E0")
 class ReplayElm(val tape: Tape,val speed: Double,val loop: Boolean,val clock: ()->Double) {
     var echo=true;var spaces=true;var headers=false;var lf=false;var header="7E0"
     var started: Double?=null
@@ -261,7 +289,7 @@ class ReplayElm(val tape: Tape,val speed: Double,val loop: Boolean,val clock: ()
             c=="ATI"->"ELM327 v1.5\r";c=="ATRV"->"NO DATA\r";c=="ATDPN"->"6\r";c=="ATDP"->"ISO 15765-4 (CAN 11/500)\r"
             c.matches(Regex("AT[EHSL][01]"))->{val on=c.last()=='1';when(c[2]){'E'->echo=on;'H'->headers=on;'S'->spaces=on;'L'->lf=on};"OK\r"}
             c.matches(Regex("ATSH[0-9A-F]{3}"))->{header=c.drop(4);"OK\r"}
-            c in listOf("ATSP0","ATSP6","ATSPA6","ATTP6","ATAL","ATPC","ATAR","ATCRA")||c.matches(Regex("AT(?:AT[012]|ST[0-9A-F]{2}|CAF[01]|CFC[01]|CRA[0-9A-F]{3})"))->"OK\r"
+            c in listOf("ATSP0","ATSP6","ATSPA6","ATTP6","ATAL","ATPC","ATAR","ATCRA")||c.matches(Regex("AT(?:AT[012]|ST[0-9A-F]{2}|CAF[01]|CFC[01]|CRA[0-9A-F]{3}|FCSM[012]|FCSH[0-9A-F]{3}|FCSD[0-9A-F]{6})"))->"OK\r"
             else->"?\r"
         } else {
             val key="$header/$c"
@@ -283,7 +311,7 @@ class ReplayElm(val tape: Tape,val speed: Double,val loop: Boolean,val clock: ()
         val formatted=if(spaces)response else response.split('\r').joinToString("\r"){if(it.matches(Regex("[0-9a-fA-F :]+")))it.replace(" ","") else it}
         var out=(if(oldEcho)input+"\r" else "")+formatted
         if(lf)out=out.replace("\r","\r\n")
-        return Reply(input,(out+">").toByteArray(Charsets.US_ASCII),stamp,sampled,cycle)
+        return Reply(input,(out+">").toByteArray(Charsets.US_ASCII),stamp,sampled,cycle,header)
     }
     fun feed(bytes: ByteArray): List<Reply> {
         val out=mutableListOf<Reply>()

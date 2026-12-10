@@ -89,13 +89,13 @@ class StudioActivity:Activity(){
                 content.addView(text(if(address.isBlank())"尚未选择 OBD，请先扫描并选择设备"else "已选 OBD：${obdName.ifBlank{"未命名设备"}}\n$address"))
                 content.addView(button(if(scanning)"结束扫描并选择 OBD"else "扫描并选择 OBD"){if(scanning)finishScan()else permissions{scan()}}.apply{isEnabled=!StudioState.active})
                 spinner("车型",Modes.labels.take(4).map{it.substringBefore(" ·")},vehicleIndex){vehicleIndex=it;capturePrefs.edit().putInt("vehicle",it).apply()}
-                content.addView(text("一键流程：逐条探测 0100–01FF → 采集有有效回包的 PID 5 分钟 → 车型轮询 5 分钟。每段保存 JSONL 和摘要，探测不占用采集时间。"))
+                content.addView(text("一键流程：探测全部标准 PID 和 7A2 / 7A3 增强数据 → 采集有有效回包的项目 5 分钟 → 车型轮询 5 分钟。每段保存 JSONL 和摘要，探测不占用采集时间。"))
                 content.addView(CheckBox(this).apply{text="高级手动采集";setTextColor(Color.WHITE);isChecked=advancedCapture;isEnabled=!StudioState.active;setOnCheckedChangeListener{_,v->advancedCapture=v;capturePrefs.edit().putBoolean("advanced",v).apply();render()}})
                 if(advancedCapture){
                 field("手动蓝牙地址（填写后优先于扫描选择）",manualAddress){manualAddress=it}
                 spinner("采集范围",Modes.labels,modeIndex){modeIndex=it}
-                content.addView(text("全部标准 PID 会先逐条询问 0100–01FF，包括位图未声明支持的项目，再采集有有效回包的项目；探测耗时不计入采集时长。"))
-                field("额外只读请求（非仪表模式，可用逗号分隔，如 221017,2101）",extra){extra=it}
+                content.addView(text("全量先询问 0100–01FF 全部标准 PID，再探测 62 条 7A2 / 7A3 增强请求；按实际回复建立轮询清单。探测耗时另计，增强数据按模块保留原始响应，尚待实车核验含义。"))
+                field("额外只读请求（发送到 7E0；非仪表模式，如 221017,2101）",extra){extra=it}
                 field("采集时长 / 秒（0 = 手动停止）",duration){duration=it}
                 field("普通轮询请求间隔 / 毫秒（仪表模式固定 1 ms 时隙间隔）",interval){interval=it}
                 }
@@ -137,7 +137,7 @@ class StudioActivity:Activity(){
         stats.text="${seconds/3600}:${(seconds/60%60).toString().padStart(2,'0')}:${(seconds%60).toString().padStart(2,'0')} · ${s.count} 条响应 · %.1f KB".format(s.bytes/1024.0)
         start.isEnabled=!s.active&&!scanning;stop.isEnabled=s.active||scanning
         logs?.text=s.log.takeLast(12).joinToString("\n")
-        val latest=s.rows.associateBy{if(it.command=="2101")"015C"else it.command};val now=System.currentTimeMillis()
+        val latest=s.rows.filter{it.header=="7E0"}.associateBy{if(it.command=="2101")"015C"else it.command};val now=System.currentTimeMillis()
         shownValues.forEach{(key,v)->
             val row=latest[key]
             val number=if(row!=null)row.decoded?.value?.takeIf{s.full||now-row.wall<=15000}else s.metrics[key] as? Double

@@ -66,14 +66,36 @@ class BluetoothGatt(val callback:BluetoothGattCallback){
         callback.onCharacteristicWrite(this,c,if(FakeBle.writeError)3 else 0)
         val command=c.value.toString(Charsets.US_ASCII).trim()
         FakeBle.commands.add(command)
+        val route = "${FakeBle.header}/$command"
+        if (!command.startsWith("AT")) {
+            FakeBle.routed.add(route)
+            if (FakeBle.strictRouting) {
+                val response = (FakeBle.header.toInt(16) + 8).toString(16).uppercase()
+                check(FakeBle.filter == response) { "Wrong receive filter for $route: ${FakeBle.filter}" }
+                check(FakeBle.fcHeader == FakeBle.header && FakeBle.fcMode == "1" && FakeBle.fcData == "300000") { "Wrong flow control for $route" }
+                check(FakeBle.caf && FakeBle.cfc) { "CAN formatting/flow control disabled for $route" }
+            }
+        }
         val target=if(FakeBle.uartOnFirst)0 else 1
-        if(!FakeBle.writeError && subscribed==services[0].characteristics[target].uuid && (FakeBle.requiredType==0||c.writeType==FakeBle.requiredType) && !(FakeBle.silentPoll&&command=="010C")){
+        if(!FakeBle.writeError && subscribed==services[0].characteristics[target].uuid && (FakeBle.requiredType==0||c.writeType==FakeBle.requiredType) && !(FakeBle.silentPoll&&command=="010C") && route != FakeBle.silentCommand){
             val bytes = when {
                 command == "ATZ" -> "ELM327 v2.1\r" + if (FakeBle.partial) "" else ">"
                 FakeBle.rejectEcho -> "?\r>"
+                command == FakeBle.rejectCommand -> "?\r>"
+                route in FakeBle.moduleReplies -> FakeBle.moduleReplies.getValue(route)
                 command.startsWith("01") && FakeBle.mode01Replies != null ->
                     FakeBle.mode01Replies?.get(command) ?: "NO DATA\r>"
+                command.startsWith("22") -> "NO DATA\r>"
                 else -> "OK\r>"
+            }
+            if (bytes == "OK\r>") when {
+                command.startsWith("ATSH") -> FakeBle.header=command.drop(4)
+                command.startsWith("ATCRA") -> FakeBle.filter=command.drop(5)
+                command.startsWith("ATFCSH") -> FakeBle.fcHeader=command.drop(6)
+                command.startsWith("ATFCSM") -> FakeBle.fcMode=command.drop(6)
+                command.startsWith("ATFCSD") -> FakeBle.fcData=command.drop(6)
+                command=="ATCAF1" -> FakeBle.caf=true
+                command=="ATCFC1" -> FakeBle.cfc=true
             }
             callback.onCharacteristicChanged(this,services[0].characteristics[target],bytes.toByteArray())};return true
     }
@@ -86,7 +108,11 @@ object FakeBle {
     var multiNotify=false;var uartOnFirst=false;var requiredType=0;var writeProperties=12;var partial=false;var rejectEcho=false;var silentPoll=false
     var mode01Replies: Map<String, String>? = null
     val commands=mutableListOf<String>()
-    fun reset(){connections=0;closed=0;failFirst=false;indicate=false;writeError=false;cccd=true;old=null;multiNotify=false;uartOnFirst=false;requiredType=0;writeProperties=12;partial=false;rejectEcho=false;silentPoll=false;mode01Replies=null;commands.clear()}
+    val routed=mutableListOf<String>()
+    var moduleReplies=emptyMap<String,String>()
+    var header="7E0";var filter="";var fcHeader="";var fcMode="0";var fcData=""
+    var caf=false;var cfc=false;var strictRouting=false;var rejectCommand="";var silentCommand=""
+    fun reset(){connections=0;closed=0;failFirst=false;indicate=false;writeError=false;cccd=true;old=null;multiNotify=false;uartOnFirst=false;requiredType=0;writeProperties=12;partial=false;rejectEcho=false;silentPoll=false;mode01Replies=null;commands.clear();routed.clear();moduleReplies=emptyMap();header="7E0";filter="";fcHeader="";fcMode="0";fcData="";caf=false;cfc=false;strictRouting=false;rejectCommand="";silentCommand=""}
 }
 fun main(args:Array<String>){
     val dir=File(args[0]);var checks=0
@@ -204,6 +230,76 @@ fun main(args:Array<String>){
             check(runCatching { capture.run("all", emptyList(), 0.02, 0) }.exceptionOrNull() is InterruptedException)
             check("0121" !in FakeBle.commands)
             checks++
+        }
+    }
+    // Exercise the actual capture loop with different modules answering the same DID.
+    FakeBle.reset();StudioState.reset("all");FakeBle.strictRouting=true
+    FakeBle.mode01Replies=mapOf("010C" to "41 0C 1F 40\r>")
+    FakeBle.moduleReplies=mapOf(
+        "7E0/22122F" to "62 12 2F 11\r>",
+        "7A2/22122F" to "62 12 2F FF\r>",
+        "7A2/2210A6" to "62 10 A6 80\r>",
+        "7A2/221321" to "62 13 21 01\r>", // incomplete 2-byte field
+        "7A2/221322" to "00A\r0: 62 13 22 00 00 00\r1: 00 01 02 03\r>",
+        "7A2/221323" to "62 13 24 00 80\r>", // wrong DID
+        "7A3/2210C8" to "7F 22 31\r>",
+        "7A3/2210CB" to "62 10 CB 20\r>",
+        "7A3/2210D2" to "NO DATA\r>"
+    )
+    Journal(File(dir,"enhanced-all.jsonl"),"all",FakeBle.target.address).use { journal ->
+        BleCapture(Context(),journal){false}.use { capture ->
+            capture.connect(FakeBle.target.address)
+            capture.run("all",listOf("22122F","22122F"),1.0,0) {
+                check(FakeBle.routed.count { it.startsWith("7E0/01") }==256)
+                check(FakeBle.routed.count { it.startsWith("7A2/") }==59)
+                check(FakeBle.routed.count { it.startsWith("7A3/") }==3)
+                checks++
+            }
+        }
+    }
+    check(StudioState.snapshot().rows.count { it.command.contains("22122F") }==2);checks++
+    val tape=loadTape(File(dir,"enhanced-all.jsonl"))
+    check(tape.samples.getValue("7E0/22122F").first().text.contains("11"))
+    check(tape.samples.getValue("7A2/22122F").first().text.contains("FF"));checks++
+    val replay=ReplayElm(tape,1.0,false){0.0}
+    replay.command("ATE0");replay.command("010C")
+    // Advance to the first complete enhanced cycle, keeping the replay clock deterministic.
+    var replayClock=0.0
+    val timedReplay=ReplayElm(tape,1.0,false){replayClock}
+    timedReplay.command("ATE0");timedReplay.command("010C")
+    replayClock=tape.samples.getValue("7A3/2210CB").first().t-tape.origin
+    timedReplay.command("ATSH7E0")
+    check(timedReplay.command("22122F").bytes.toString(Charsets.US_ASCII).contains("11"))
+    timedReplay.command("ATSH7A2")
+    check(timedReplay.command("22122F").bytes.toString(Charsets.US_ASCII).contains("FF"));checks++
+    FakeBle.reset();StudioState.reset("all");FakeBle.strictRouting=true
+    FakeBle.mode01Replies=emptyMap();FakeBle.moduleReplies=mapOf("7A2/22122F" to "62 12 2F 00\r>")
+    Journal(File(dir,"enhanced-only.jsonl"),"all",FakeBle.target.address).use { journal ->
+        BleCapture(Context(),journal){false}.use { capture ->
+            capture.connect(FakeBle.target.address);capture.run("all",emptyList(),0.03,0)
+        }
+    };checks++
+    for(rejected in listOf("ATCRA7AA","ATFCSH7A2","ATFCSD300000","ATFCSM1")) {
+        FakeBle.reset();FakeBle.mode01Replies=emptyMap();FakeBle.rejectCommand=rejected
+        Journal(File(dir,"rejected-${rejected}.jsonl"),"all",FakeBle.target.address).use { journal ->
+            BleCapture(Context(),journal){false}.use { capture ->
+                capture.connect(FakeBle.target.address)
+                check(runCatching{capture.run("all",emptyList(),0.03,0)}.isFailure)
+                check(FakeBle.commands.last()==rejected)
+                check(FakeBle.routed.none{it.startsWith("7A2/")||it.startsWith("7A3/")});checks++
+            }
+        }
+    }
+    for(timeout in listOf(false,true)) {
+        FakeBle.reset();FakeBle.mode01Replies=emptyMap()
+        if(timeout)FakeBle.silentCommand="7A2/220005"
+        Journal(File(dir,if(timeout)"enhanced-timeout.jsonl" else "enhanced-cancel.jsonl"),"all",FakeBle.target.address).use { journal ->
+            BleCapture(Context(),journal){!timeout&&"7A2/220005" in FakeBle.routed}.use { capture ->
+                capture.connect(FakeBle.target.address)
+                val error=runCatching{capture.run("all",emptyList(),0.03,0)}.exceptionOrNull()
+                check(if(timeout)error?.message?.contains("超时")==true else error is InterruptedException)
+                check(FakeBle.routed.last()=="7A2/220005");checks++
+            }
         }
     }
     val previous=Thread.getDefaultUncaughtExceptionHandler();var forwarded:Throwable?=null

@@ -12,6 +12,18 @@ fun main(args:Array<String>){
     runStudioDeviceSelectionTests()
     equal(supportedBlock("41 00 00 00 00 00\r>",0),emptySet<Int>())
     equal(supportedBlock("NO DATA\r>",0),null)
+    equal(EnhancedProbes.requests.size,62)
+    equal(EnhancedProbes.requests.map{it.header to it.command}.toSet().size,62)
+    File(dir,"enhanced-candidates.tsv").writeText(EnhancedProbes.requests.joinToString("\n"){"${it.header}\t${it.responseHeader}\t${it.command}\t${it.minDataBytes}"})
+    val clutch=DiagnosticRequest("7A2","7AA","22122F")
+    for(text in listOf("62 12 2F 00\r>","22122F\r62 12 2F FF\r>","62122FFF\r>"))equal(hasEnhancedData(clutch,text),true)
+    for(text in listOf("NO DATA\r>","7F 22 31\r>","62 12 2F\r>","62 12 30 FF\r>","41 12 2F FF\r>"))equal(hasEnhancedData(clutch,text),false)
+    val battery=DiagnosticRequest("7A2","7AA","221322",4)
+    val multi="00A\r0: 62 13 22 00 00 00\r1: 00 01 02 03\r>"
+    equal(hasEnhancedData(battery,multi),true)
+    equal(hasEnhancedData(battery,multi.replace("1:","2:")),false)
+    equal(hasEnhancedData(battery,"00A\r0: 62 13 22 00 00 00\r>"),false)
+    equal(hasEnhancedData(battery,"62 13 22 00 00 00\r>"),false)
     for(mode in modes){
         val captures=mutableListOf<String>()
         runQuickCapture(mode,{false}){index,stage->
@@ -48,6 +60,19 @@ fun main(args:Array<String>){
         val row = StudioState.rows.getValue(pid)
         check(row.rawDisplayText(row.wall).contains("%  · 0s 前\n$raw"))
     }
+    StudioState.reset("all")
+    StudioState.reply("010C","41 0C 1F 40\r>",0.0)
+    StudioState.reply("010D","41 0D 3C\r>",0.0)
+    StudioState.reply("22122F","62 12 2F 11\r>",0.0)
+    StudioState.reply("22122F","62 12 2F FF\r>",1.0,header="7A2")
+    equal(StudioState.rows.getValue("22122F").header,"7E0")
+    equal(StudioState.rows.getValue("7A2/22122F").header,"7A2")
+    equal(StudioState.rows.getValue("7A2/22122F").decoded,null)
+    check(StudioState.rows.getValue("7A2/22122F").rawDisplayText(System.currentTimeMillis()).contains("7A2 / 22122F"));checks++
+    StudioState.reply("010C","41 0C FF FF\r>",1.0,header="7A2")
+    equal(StudioState.rows.getValue("010C").decoded?.value,2000.0)
+    equal(StudioState.trip.get("010C",1.0),2000.0)
+    near(StudioState.trip.km,60.0/3600)
     // Optionally exercise every complete polling reply from a local vehicle recording.
     args.getOrNull(1)?.let { path ->
         StudioState.reset("all")
@@ -115,6 +140,12 @@ fun main(args:Array<String>){
     groupedElm.command("ATE0")
     equal(groupedElm.command(groupCommand).bytes.toString(Charsets.US_ASCII),groupRaw)
     equal(groupedElm.command("010E").bytes.toString(Charsets.US_ASCII),"41 0E 7F\r>")
+    val moduleTape=Tape("all",mapOf("7E0/22122F" to listOf(Sample(0.0,"62 12 2F 11\r")),"7A2/22122F" to listOf(Sample(0.0,"62 12 2F FF\r"))),emptyMap(),0.0,10.0)
+    val moduleReplay=ReplayElm(moduleTape,1.0,false){0.0}
+    moduleReplay.command("ATE0")
+    val replies=moduleReplay.feed("ATSH7E0\r22122F\rATSH7A2\r22122F\r".toByteArray()).filter{it.command=="22122F"}
+    equal(replies.map{it.header},listOf("7E0","7A2"))
+    equal(replies.map{it.bytes.toString(Charsets.US_ASCII)},listOf("62 12 2F 11\r>","62 12 2F FF\r>"))
     File(dir,"truncated.jsonl").writeText(File(dir,"synthetic.jsonl").readText()+"{broken")
     equal(loadTape(File(dir,"truncated.jsonl")).samples.size,3)
     println("PASS: $checks cross-platform checks")

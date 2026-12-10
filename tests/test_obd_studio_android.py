@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from obd_gauge_poll import GaugePoll
 from obd_recorder import ReplayData, ReplayElm
+from obd_enhanced import ENHANCED_REQUESTS
 from test_foreground_binding_lifecycle import method
 
 
@@ -86,6 +87,8 @@ class AndroidStudioTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
             self.assertIn('cross-platform checks',result.stdout)
             print(result.stdout.strip())
+            candidates=[line.split('\t') for line in (folder/'enhanced-candidates.tsv').read_text(encoding='utf-8').splitlines()]
+            self.assertEqual(candidates,[[r.header,r.response_header,r.command,str(r.min_data_bytes)] for r in ENHANCED_REQUESTS])
             imported = ReplayData(folder/'android-roundtrip.jsonl')
             self.assertEqual(imported.profile,'zc6-at')
             grouped = ReplayElm(imported, clock=lambda: 0)

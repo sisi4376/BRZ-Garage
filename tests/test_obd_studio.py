@@ -23,9 +23,34 @@ class StudioTests(unittest.TestCase):
             self.assertIn('160/256', window.state_detail.text())
             self.assertIn('有效 3 项', window.state_detail.text())
             window.on_event(dict(kind='pid_probe_end', tested=256, valid=['010C', '019D']))
+            window.on_event(dict(kind='enhanced_probe_start', total=62))
+            self.assertIn('7A2 / 7A3', window.state_detail.text())
+            window.on_event(dict(kind='enhanced_probe_progress', tested=30, total=62, valid_count=2))
+            self.assertIn('30/62', window.state_detail.text())
+            window.on_event(dict(kind='enhanced_probe_end', tested=62, valid=[{}, {}]))
             window.on_event(dict(kind='poll_plan', commands=['010C', '019D']))
             self.assertIn('正在录制', window.badge.text())
             self.assertIn('2 类请求', window.state_detail.text())
+        finally:
+            window.close()
+
+    def test_same_did_from_different_modules_has_separate_rows(self):
+        window = Window()
+        try:
+            for header, value in [('7E0', '01'), ('7A2', 'FF'), ('7A3', '20')]:
+                window.on_event(dict(kind='reply', command='22122F', header=header, phase='poll',
+                    hex=f'62 12 2F {value}\r>'.encode().hex(), t=1, complete=True))
+            self.assertEqual(window.table.rowCount(), 3)
+            for header, value in [('7E0', '01'), ('7A2', 'FF'), ('7A3', '20')]:
+                key = '22122F' if header == '7E0' else header + '/22122F'
+                row = window.rows[key]
+                self.assertEqual(window.table.item(row, 0).text(), header + '/22122F')
+                self.assertIn('62 12 2F ' + value, window.table.item(row, 3).text())
+            window.on_event(dict(kind='reply', command='010C', header='7E0', phase='poll',
+                hex=b'41 0C 1F 40\r>'.hex(), t=2, complete=True))
+            window.on_event(dict(kind='replay_reply', command='010C', header='7A2',
+                hex=b'41 0C 00 00\r>'.hex(), t=3, complete=True))
+            self.assertEqual(window.cards['010C'].text(), '2000')
         finally:
             window.close()
 

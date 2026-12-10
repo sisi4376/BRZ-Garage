@@ -32,6 +32,9 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
     private var probeIndex=0
     private var address=""
     private var writeType=BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+    private var requestHeader="7E0"
+    private var responseFilter:String?=null
+    private var configuredModule:Pair<String,String>?=null
     private class LinkFailure(val step:String,val code:Int,message:String):IllegalStateException(message)
     private class ResponseTimeout(val received:Int,command:String):IllegalStateException("ELM 响应超时，命令 $command（收到 $received 字节）；录制已保存")
     private fun report(stage:String,detail:String="") {
@@ -163,7 +166,8 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
         check(rx.isEmpty()){"命令间收到意外数据，停止以避免响应错配"}
         val packet=(c+"\r").toByteArray(Charsets.US_ASCII)
         val start=journal.time();val buffer=ByteArrayOutputStream()
-        journal.emit("tx",mapOf("command" to c,"header" to "7E0","hex" to packet.hex(),"write_type" to writeType))
+        val header=requestHeader;val filter=responseFilter
+        journal.emit("tx",mapOf("command" to c,"header" to header,"response_filter" to filter,"hex" to packet.hex(),"write_type" to writeType))
         var complete=false
         try {
             val type=writeType
@@ -180,14 +184,32 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
             if(!complete)throw ResponseTimeout(buffer.size(),c)
             return buffer.toString("US-ASCII")
         } finally {
-            journal.emit("reply",mapOf("command" to c,"header" to "7E0","phase" to phase,"started" to start,"hex" to buffer.toByteArray().hex(),"complete" to complete))
-            if(phase=="poll")StudioState.reply(c,buffer.toString("US-ASCII"),journal.time(),complete)
+            val text=buffer.toString("US-ASCII")
+            journal.emit("reply",mapOf("command" to c,"header" to header,"response_filter" to filter,"phase" to phase,"started" to start,"hex" to buffer.toByteArray().hex(),"complete" to complete))
+            if(phase=="poll")StudioState.reply(c,text,journal.time(),complete,header=header)
+            if(complete && c=="ATZ"){requestHeader="7E0";responseFilter=null;configuredModule=null}
+            if(complete && body(text,c).trim()=="OK"){
+                if(c.startsWith("ATSH")){requestHeader=c.drop(4);configuredModule=null}
+                if(c.startsWith("ATCRA")){responseFilter=c.drop(5).ifEmpty{null};configuredModule=null}
+            }
         }
+    }
+    private fun setting(command:String){
+        val response=query(command,"module_setup")
+        check(body(response,command).trim()=="OK"){"ELM 拒绝模块配置 $command：$response；已保存录制"}
+    }
+    private fun selectModule(request:DiagnosticRequest){
+        val target=request.header to request.responseHeader
+        if(configuredModule==target)return
+        for(command in listOf("ATFCSM0","ATSH${request.header}","ATCRA${request.responseHeader}",
+            "ATFCSH${request.header}","ATFCSD300000","ATFCSM1"))setting(command)
+        configuredModule=target
+        journal.emit("module_selected",mapOf("header" to request.header,"response_filter" to request.responseHeader))
     }
     fun run(mode: String,extra: List<String>,duration: Double,interval: Long,probeAllStandardPids:Boolean=false,onPollingStarted: ()->Unit = {}){
         val gauge=Modes.gauge(mode)
         initializeElm()
-        for(c in listOf("ATL0","ATS1","ATH0","ATAT1",if(gauge)"ATST0A" else "ATST19","ATSP6","ATSH7E0")){
+        for(c in listOf("ATL0","ATS1","ATH0","ATAT1",if(gauge)"ATST0A" else if(probeAllStandardPids||mode=="all")"ATST64" else "ATST19","ATSP6","ATSH7E0")){
             val r=query(c,"init");check(c=="ATZ"||body(r,c).contains("OK")){"ELM 拒绝初始化 $c：$r"};Thread.sleep(30)
         }
         if(gauge){
@@ -199,20 +221,44 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
             while(duration==0.0||journal.time()-started<duration){check();val slot=poll.slot;val commands=poll.commands(journal.time());journal.emit("poll_slot",mapOf("slot" to slot,"commands" to org.json.JSONArray(commands)))
                 for(c in commands){if(duration>0&&journal.time()-started>=duration)return;poll.observe(c,query(c,if(c=="0140")"discovery" else "poll"))};Thread.sleep(1)}
         } else {
-            val commands = if (probeAllStandardPids || mode == "all") {
-                (probeStandardPids(interval) + extra).distinct()
+            val full=probeAllStandardPids || mode=="all"
+            val requests = if (full) {
+                setting("ATCAF1");setting("ATCFC1")
+                selectModule(DiagnosticRequest("7E0","7E8","0100"))
+                val standard=(probeStandardPids(interval)+extra).distinct().map{DiagnosticRequest("7E0","7E8",it)}
+                standard+probeEnhanced(interval)
             } else {
                 val pids=mutableSetOf<Int>()
                 for(base in 0..224 step 32){var block:Set<Int>?=null;repeat(if(base==0)3 else 1){if(block==null){block=supportedBlock(query("01%02X".format(base),"discovery"),base);if(block==null)Thread.sleep(150)}}
                     val values=block.orEmpty();pids.addAll(values.filter{it<=255&&it%32!=0});if(base+32 !in values)break}
                 if(pids.isEmpty()){pids.addAll(Modes.core);StudioState.message("支持位图不可用，尝试仪表常用 PID")}
-                ((if(mode=="all")pids else pids.intersect(Modes.core.toSet())).sorted().map{"01%02X".format(it)}+(if(mode=="zc6")listOf("2101")else emptyList())+extra).distinct()
+                (pids.intersect(Modes.core.toSet()).sorted().map{"01%02X".format(it)}+(if(mode=="zc6")listOf("2101")else emptyList())+extra).distinct().map{DiagnosticRequest("7E0","7E8",it)}
             }
-            check(commands.isNotEmpty()){"没有可采集的 PID"};journal.emit("poll_plan",mapOf("commands" to org.json.JSONArray(commands)))
-            StudioState.message("正在录制 · ${commands.size} 个请求"+(if(mode=="all")" · 保留最近值" else ""))
+            check(requests.isNotEmpty()){"没有可采集的 PID"}
+            journal.emit("poll_plan",mapOf("commands" to org.json.JSONArray(requests.map{it.command}),"requests" to org.json.JSONArray(requests.map{json(it.fields())})))
+            StudioState.message("正在录制 · ${requests.size} 个请求"+(if(full)" · 标准与 7A 增强" else ""))
             onPollingStarted();val started=journal.time()
-            while(duration==0.0||journal.time()-started<duration)for(c in commands){check();if(duration>0&&journal.time()-started>=duration)return;query(c);Thread.sleep(interval)}
+            while(duration==0.0||journal.time()-started<duration)for(request in requests){
+                check();if(duration>0&&journal.time()-started>=duration)return
+                if(full)selectModule(request)
+                if(duration>0&&journal.time()-started>=duration)return
+                query(request.command);Thread.sleep(interval)
+            }
         }
+    }
+    private fun probeEnhanced(interval:Long):List<DiagnosticRequest>{
+        val valid=mutableListOf<DiagnosticRequest>();val candidates=EnhancedProbes.requests
+        journal.emit("enhanced_probe_start",mapOf("total" to candidates.size))
+        StudioState.message("正在探测 7A2 / 7A3 增强数据 · 0/${candidates.size}")
+        candidates.forEachIndexed{index,request->
+            check();selectModule(request)
+            if(hasEnhancedData(request,query(request.command,"enhanced_probe")))valid.add(request)
+            journal.emit("enhanced_probe_progress",mapOf("tested" to index+1,"total" to candidates.size,"valid_count" to valid.size,"header" to request.header,"command" to request.command))
+            StudioState.message("增强探测 ${index+1}/${candidates.size} · ${request.header} / ${request.command} · 有效 ${valid.size} 项")
+            Thread.sleep(interval)
+        }
+        journal.emit("enhanced_probe_end",mapOf("tested" to candidates.size,"valid" to org.json.JSONArray(valid.map{json(it.fields())})))
+        return valid
     }
     private fun probeStandardPids(interval: Long): List<String> {
         val valid = mutableListOf<String>()

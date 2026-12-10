@@ -202,7 +202,7 @@ def panel():
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('BRZ OBD Studio 1.7 · 数据采集与回放')
+        self.setWindowTitle('BRZ OBD Studio 1.8 · 数据采集与回放')
         available = QApplication.primaryScreen().availableGeometry()
         self.setMinimumSize(min(640, available.width()), min(420, available.height()))
         self.resize(min(1220, available.width() - 32), min(860, available.height() - 64))
@@ -417,7 +417,7 @@ class Window(QMainWindow):
         box.addWidget(self.address)
         box.addWidget(label('采集范围', 'muted'))
         self.profile = QComboBox()
-        for name, value in [(profile.label + ' · 仪表轮询', key) for key, profile in GAUGE_PROFILES.items() if key != 'zd8'] + [ ('全部标准 PID · 逐项探测', 'all'), ('仪表常用 PID · 更快更新', 'gauge'), ('ZC6 · 原有精简采集', 'zc6')]:
+        for name, value in [(profile.label + ' · 仪表轮询', key) for key, profile in GAUGE_PROFILES.items() if key != 'zd8'] + [ ('全量 PID + 7A 增强', 'all'), ('仪表常用 PID · 更快更新', 'gauge'), ('ZC6 · 原有精简采集', 'zc6')]:
             self.profile.addItem(name, value)
         box.addWidget(self.profile)
         self.folder_label = label('保存至：' + self.folder.name, 'muted')
@@ -431,7 +431,7 @@ class Window(QMainWindow):
         self.record_button.setObjectName('primary')
         self.record_button.clicked.connect(self.record)
         box.addWidget(self.record_button)
-        note = label('全量模式先逐项询问 0100–01FF，再采集有效 PID；未声明支持也会询问。保留最近值及原始回包。标准 PID 轮询不等于整车 CAN 抓包。', 'muted')
+        note = label('全量先询问 0100–01FF，再探测 7A2 / 7A3 的 62 项增强请求；有有效回复才持续采集。探测不计入采集时长。增强项保存原始数据，不代表已解码挡位；全程主动诊断。', 'muted')
         note.setWordWrap(True)
         box.addWidget(note)
         return tab
@@ -601,6 +601,13 @@ class Window(QMainWindow):
             self.write_log(detail)
         elif kind == 'pid_probe_end':
             self.write_log(f"探测完成：{event['tested']} 项，{len(event['valid'])} 项有效。")
+        elif kind == 'enhanced_probe_start':
+            self.badge.setText('●  正在探测')
+            self.state_detail.setText(f"7A2 / 7A3 增强探测 · 0/{event['total']}；按模块保存原始回复。")
+        elif kind == 'enhanced_probe_progress':
+            self.state_detail.setText(f"7A 增强探测 {event['tested']}/{event['total']} · 有效 {event['valid_count']} 项")
+        elif kind == 'enhanced_probe_end':
+            self.write_log(f"7A 增强探测完成：{event['tested']} 项，{len(event['valid'])} 项有效；原始数据不代表已完成解码。")
         elif kind == 'poll_plan':
             self.badge.setText('●  正在录制')
             slots = {'brz-ab-v1': 2, 'brz-6slot-v6': 6, 'brz-8slot-v5': 8, 'brz-9slot-v4': 9, 'brz-10slot-v3': 10}.get(event.get('schedule'), 14)
@@ -631,7 +638,9 @@ class Window(QMainWindow):
         response = body(bytes.fromhex(event['hex']), command).strip()
         parts = split_group(command, response) if event['complete'] else {}
         parts = parts or {command: response}
-        values = {pid: decode(pid, part) if event['complete'] else None for pid, part in parts.items()}
+        engine = event.get('header', '7E0') == '7E0'
+        values = {pid: decode(pid, part) if event['complete'] and engine else None for pid, part in parts.items()}
+        trip_values = values if engine else {}
         timeline = event.get('timeline')
         if event['kind'] == 'replay_reply':
             if timeline is not None:
@@ -642,28 +651,33 @@ class Window(QMainWindow):
                 stamp = timeline['sampled_at']
                 if stamp is None or timeline['t'] - stamp >= self.trip.FRESH_SECONDS:
                     values = dict.fromkeys(values)
-                self.trip.update_many({pid: v[1] if v else None for pid, v in values.items()}, timeline['t'], stamp)
+                    trip_values = values if engine else {}
+                self.trip.update_many({pid: v[1] if v else None for pid, v in trip_values.items()}, timeline['t'], stamp)
         else:
-            self.trip.update_many({pid: v[1] if v else None for pid, v in values.items()}, event.get('t', time.monotonic()))
+            self.trip.update_many({pid: v[1] if v else None for pid, v in trip_values.items()}, event.get('t', time.monotonic()))
         self.render_metrics()
         for pid, part in parts.items():
             self.update_reading(pid, part.strip(), values[pid], event)
 
     def update_reading(self, command, response, value, event):
-        if command not in self.rows:
+        header = event.get('header', '7E0')
+        key = command if header == '7E0' else header + '/' + command
+        if key not in self.rows:
             row = self.table.rowCount()
-            self.rows[command] = row
+            self.rows[key] = row
             self.table.insertRow(row)
             for col in range(5):
                 self.table.setItem(row, col, QTableWidgetItem())
-        row = self.rows[command]
+        row = self.rows[key]
         now = time.monotonic()
-        fields = [command, value[0] if value else '原始数据',
+        fields = [header + '/' + command, value[0] if value else '原始数据',
                   f'{value[1]:.1f} {value[2]}' if value else ('—' if event['complete'] else '响应不完整'),
                   response.replace('\r', ' | '), datetime.now().strftime('%H:%M:%S')]
         for col, text in enumerate(fields):
             self.table.item(row, col).setText(text)
             self.table.item(row, col).setToolTip(text)
+        if header != '7E0':
+            return
         card_command = '015C' if command == '2101' else command
         if card_command in self.cards:
             self.cards[card_command].setText(f'{value[1]:.0f}' if value else '—')

@@ -342,7 +342,7 @@ cd C:\path\to\BRZ_OBD
 
 Windows 数据采集工具 [OBD Studio 1.6](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-v1.6.exe)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-v1.6.exe.sha256)） 与 [Android OBD Studio beta.13](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-Android-v1.0.0-beta.13.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-Android-v1.0.0-beta.13.apk.sha256)） 支持四车型 A/B 分组轮询、实时点火提前角、录制和回放。安卓版选好设备与车型后，可逐条探测全部 256 个标准 PID，再采集有效 PID 和车型轮询，各五分钟。见[采集与回放说明](docs/OBD_RECORDER.zh-CN.md)。
 
-本地测试包：[Android OBD Studio beta.14](BRZ-OBD-Studio-Android-v1.0.0-beta.14.apk)（[校验](BRZ-OBD-Studio-Android-v1.0.0-beta.14.apk.sha256)）、[Windows OBD Studio 1.7](BRZ-OBD-Studio-v1.7.exe)（[校验](BRZ-OBD-Studio-v1.7.exe.sha256)）。两端“全部标准 PID”均先逐项询问 `0100–01FF`，包括位图未声明支持的项目，再按有效回包采集；新版尚待实车验证。
+本地测试包：[Android OBD Studio beta.15](BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk)（[校验](BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk.sha256)）、[Windows OBD Studio 1.8](BRZ-OBD-Studio-v1.8.exe)（[校验](BRZ-OBD-Studio-v1.8.exe.sha256)）。两端“全量 PID + 7A 增强”先逐项询问 `0100–01FF`，包括位图未声明支持的项目，再探测 62 条 `7A2/7A3` 增强请求；按实际回包采集，并按模块保存原始数据。新版尚待实车验证。
 
 - ZD8 6MT 是目前唯一完成实车验证的车型；ZC6 6MT 已实现单路 OBD/PID 和 FA20 Toyota Mode 21 机油温度读取，但仍需要更多实车验证。
 - 挡位、油耗、里程和加减速度是推算结果，只适合驾驶回顾，不能替代原厂仪表或专业诊断设备。

@@ -7,10 +7,10 @@ import java.time.Instant
 import java.util.ArrayDeque
 
 fun json(map: Map<String,Any?>): JSONObject = JSONObject().also { o -> map.forEach{(k,v)->o.put(k,v?:JSONObject.NULL)} }
-data class DisplayRow(val command: String,val text: String,val decoded: Value?,val wall: Long) {
+data class DisplayRow(val command: String,val text: String,val decoded: Value?,val wall: Long,val header:String="7E0") {
     fun rawDisplayText(now: Long): String {
         val reading = decoded?.let { "%s %.2f %s".format(java.util.Locale.US, it.name, it.value, it.unit).trimEnd() } ?: "原始数据"
-        return "$command  $reading  · ${(now - wall) / 1000}s 前\n${text.replace('\r', ' ')}"
+        return "$header / $command  $reading  · ${(now - wall) / 1000}s 前\n${text.replace('\r', ' ')}"
     }
 }
 object StudioState {
@@ -31,18 +31,18 @@ object StudioState {
     @Synchronized fun message(s: String){status=s;log.addLast("${java.time.LocalTime.now().withNano(0)}  $s");while(log.size>200)log.removeFirst()}
     @Synchronized fun reset(profile: String){full=profile=="all";trip=Trip(full);epoch="";rows.clear();trend.clear();count=0;byteCount=0;startWall=System.currentTimeMillis()}
     @Synchronized fun bytes(n: Int){byteCount+=n}
-    @Synchronized fun reply(command: String,raw: String,t: Double,complete: Boolean=true,sampled: Double=t,clientEpoch: String="") {
+    @Synchronized fun reply(command: String,raw: String,t: Double,complete: Boolean=true,sampled: Double=t,clientEpoch: String="",header:String="7E0") {
         val c=norm(command);if(c.startsWith("AT")||c.isEmpty())return
         if(clientEpoch.isNotEmpty()&&epoch!=clientEpoch){epoch=clientEpoch;trip=Trip(full)}
         val text = body(raw,c)
         val parts = (if (complete) splitGroup(c,text) else emptyMap()).ifEmpty { mapOf(c to text) }
         val fresh = complete && (full || t - sampled < 5)
-        val values = parts.mapValues { (pid,part) -> if (fresh) decode(pid,part) else null }
-        trip.updateMany(values.mapValues { it.value?.value },t,sampled)
+        val values = parts.mapValues { (pid,part) -> if (fresh && header=="7E0") decode(pid,part) else null }
+        trip.updateMany(if(header=="7E0") values.mapValues { it.value?.value } else emptyMap(),t,sampled)
         val now = System.currentTimeMillis()
         for ((pid,part) in parts) {
             val value = values[pid]
-            rows[pid] = DisplayRow(pid,part.trim(),value,now)
+            rows[if(header=="7E0")pid else "$header/$pid"] = DisplayRow(pid,part.trim(),value,now,header)
             if (pid == "010C" && value != null) {
                 trend.addLast(now to value.value)
                 while (trend.size > 2000 || now - trend.first.first > 60000) trend.removeFirst()

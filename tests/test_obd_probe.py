@@ -123,7 +123,7 @@ class ProbeTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(type(failure)):
                     await self.run_capture(folder, failure=failure)
                 rows = [json.loads(line) for line in (Path(folder) / 'capture.jsonl').read_text().splitlines()]
-                replies = [r for r in rows if r['kind'] == 'reply' and r['phase'] != 'init']
+                replies = [r for r in rows if r['kind'] == 'reply' and r['phase'] in ('probe', 'discovery')]
                 self.assertEqual([r['command'] for r in replies], [f'01{p:02X}' for p in range(7)])
                 self.assertFalse(replies[-1]['complete'])
                 self.assertEqual(bytes.fromhex(replies[-1]['hex']), b'41 06')
