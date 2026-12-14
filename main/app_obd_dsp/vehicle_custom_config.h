@@ -151,9 +151,6 @@ static const vehicle_override_t s_vehicle_overrides[] = {
         // Supported BRZ ZC6: one serial OBD/PID path, with Toyota Mode 21 oil temp.
         .match_name      = "ZC6",
         .oil_primary     = &oil_toyota_21,
-        .forced_protocol = 6,
-        .obd_timeout     = 0x0A,
-        .poll_gap_ms     = 1,
     },
     {
         // ZN/C6 standard PID fallback: no can_rules, RPM/coolant temp go through standard PIDs (01 0C / 01 05),
@@ -177,9 +174,6 @@ static const vehicle_override_t s_vehicle_overrides[] = {
         // does not expose this broadcast to a regular ELM327 connection.
         .match_name      = "ZD8",
         .oil_primary     = &oil_std_5c,
-        .forced_protocol = 6,
-        .obd_timeout     = 0x0A,
-        .poll_gap_ms     = 1,
     },
     {
         .match_name      = "MX-5 ND",

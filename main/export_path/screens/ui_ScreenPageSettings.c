@@ -10,6 +10,9 @@
 #include "bsp_obd_dsp/display_port.h"
 #include "app_obd_dsp/vehicle_profiles.h"
 #include "esp_system.h"
+#if CONFIG_OBD_BOARD_AMOLED_175
+#include "app_obd_dsp/usb_data_mode.h"
+#endif
 
 static const char *const page_names[] = {
     "3-SLOT", "5-SLOT", "CHART", "NEEDLE", "GEAR+RPM",
@@ -47,6 +50,21 @@ static uint16_t s_trip_gap_min = TRIP_MERGE_TIMEOUT_LOCKED_MIN;
 static const uint16_t s_trip_gap_options[] = {5, 15, 30, 60, 120, 240, 480};
 #endif
 
+#if CONFIG_OBD_BOARD_AMOLED_175
+static lv_obj_t *s_label_usb = NULL;
+
+static void on_usb_toggle(lv_event_t *e)
+{
+    (void)e;
+    bool enabled = !usb_data_mode_is_enabled();
+    if (usb_data_mode_set_enabled(enabled) != ESP_OK) {
+        lv_label_set_text(s_label_usb, "USB: SAVE FAILED");
+        return;
+    }
+    lv_label_set_text(s_label_usb, enabled ? "USB DATA: ON" : "USB: POWER ONLY");
+}
+#endif
+
 static void refresh_startup_roller(void)
 {
     const nvs_user_cfg_t *cfg = nvs_cfg_get();
@@ -60,8 +78,11 @@ static void refresh_startup_roller(void)
         if (id >= GAUGE_PAGE_ID_LIMIT || id == GAUGE_PAGE_SYSTEM) continue;
         if (id == startup) selected = count;
         s_boot_page_ids[count++] = id;
+        uint8_t type = gauge_page_type(id);
+        const char *name = type == 4 && vehicle_profile_is_automatic(vehicle_profile_for_gear())
+                           ? "RPM" : page_names[type];
         length += snprintf(options + length, sizeof(options) - length,
-                           "\n%02u %s", count, page_names[gauge_page_type(id)]);
+                           "\n%02u %s", count, name);
     }
     lv_roller_set_options(s_roller_page, options, LV_ROLLER_MODE_NORMAL);
     lv_roller_set_visible_row_count(s_roller_page, 1);
@@ -142,6 +163,7 @@ static void on_vehicle_roller_change(lv_event_t *e)
     if (roller_index >= VEHICLE_PROFILE_SELECTABLE_COUNT) roller_index = 1U;
     // Apply immediately; the central setter also persists the selected profile.
     vehicle_profile_set_active(s_vehicle_profile_indices[roller_index]);
+    refresh_startup_roller();
 }
 
 // Theme change: persist the selection, then reboot so every screen rebuilds
@@ -344,13 +366,38 @@ void ui_ScreenPageSettings_screen_init(void)
     lv_obj_center(s_label_rc);
     lv_obj_add_event_cb(s_btn_rc, on_rc_toggle, LV_EVENT_CLICKED, NULL);
 
+#if CONFIG_OBD_BOARD_AMOLED_175
+    /* USB remains switchable on screen even when no computer can see it. */
+    lv_obj_t *btn_usb = lv_btn_create(ui_ScreenPageSettings);
+    lv_obj_set_size(btn_usb, 196, 30);
+    lv_obj_align(btn_usb, LV_ALIGN_CENTER, 0, 170);
+    lv_obj_set_style_bg_color(btn_usb, lv_color_hex(0x333333), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(btn_usb, 255, LV_PART_MAIN);
+    lv_obj_set_style_radius(btn_usb, 15, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(btn_usb, 2, LV_PART_MAIN);
+    lv_obj_clear_flag(btn_usb, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    s_label_usb = lv_label_create(btn_usb);
+    lv_label_set_text(s_label_usb, usb_data_mode_is_enabled()
+                      ? "USB DATA: ON" : "USB: POWER ONLY");
+    lv_obj_set_style_text_font(s_label_usb, &ui_font_FontTypoderSize16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_label_usb, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+    lv_obj_center(s_label_usb);
+    /* Short click avoids toggling after a long press. No reboot is needed. */
+    lv_obj_add_event_cb(btn_usb, on_usb_toggle, LV_EVENT_SHORT_CLICKED, NULL);
+#endif
+
     // ====== Hint ======
     lv_obj_t *hint = lv_label_create(ui_ScreenPageSettings);
     lv_label_set_text(hint, "Boot / rotation: next power-on\nDown: multi-gauge | L/R: back");
     lv_obj_set_style_text_font(hint, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, lv_color_hex(0x555555), LV_PART_MAIN);
     lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+#if CONFIG_OBD_BOARD_AMOLED_175
+    lv_label_set_text(hint, "Down: multi-gauge");
+    lv_obj_align(hint, LV_ALIGN_CENTER, 0, 199);
+#else
     lv_obj_align(hint, LV_ALIGN_CENTER, 0, 164);
+#endif
 
     // Events - swipe to go back / down to multi-gauge
     lv_obj_move_foreground(ring);   // ring on top

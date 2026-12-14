@@ -210,6 +210,7 @@ static void master_task(void *arg) {
 void espnow_link_start_master(void) {
     wifi_espnow_init();
     s_is_master = true;
+    vehicle_profile_set_gear_source(NULL);
 
     esp_now_peer_info_t peer = {0};
     memcpy(peer.peer_addr, s_broadcast_mac, 6);
@@ -229,6 +230,10 @@ static bool s_rx_zc6_pid;
 static void apply_packet(const espnow_obd_packet_t *p) {
     s_rx_obd_flags = p->flags;
     bool zc6_pid = (p->flags & ESPNOW_FLAG_ZC6_PID) != 0;
+    bool automatic = (p->flags & ESPNOW_FLAG_AUTOMATIC) != 0;
+    uint8_t index = zc6_pid ? (automatic ? VEHICLE_PROFILE_ZC6_AT_INDEX : VEHICLE_PROFILE_ZC6_INDEX)
+                            : (automatic ? VEHICLE_PROFILE_ZD8_AT_INDEX : VEHICLE_PROFILE_ZD8_INDEX);
+    vehicle_profile_set_gear_source(vehicle_profile_get(index));
     if (zc6_pid != s_rx_zc6_pid) obd_data_set_oil_temp_invalid();
     s_rx_zc6_pid = zc6_pid;
     s_rx_linktest = (p->flags & 0x02) != 0;   // master is running a linked test -> slaves take part in rendering during TEST
@@ -505,6 +510,7 @@ void espnow_link_pause_for_ota(void)
     esp_now_unregister_send_cb();
 
     esp_err_t err = esp_now_deinit();
+        vehicle_profile_set_gear_source(NULL);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "esp_now_deinit during OTA pause failed: %s", esp_err_to_name(err));
         return;
@@ -529,6 +535,7 @@ void espnow_link_stop(void) {
         esp_now_unregister_recv_cb();
         esp_now_unregister_send_cb();
         esp_err_t err = esp_now_deinit();
+        vehicle_profile_set_gear_source(NULL);
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "esp_now_deinit failed: %s", esp_err_to_name(err));
         }

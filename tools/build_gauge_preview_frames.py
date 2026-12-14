@@ -39,7 +39,7 @@ def generate():
                 raise ValueError(f"Page {page} differs from LVGL in rectangle {difference}")
 
         fixed_frames = [
-            ("gear", "page-4"), ("speed", "page-5"), ("fuel", "page-6"),
+            ("gear", "page-4"), ("rpm-at", "page-4-at"), ("speed", "page-5"), ("fuel", "page-6"),
             ("trip-history", "page-7"), ("trip-overview", "page-8"),
             ("trip-intervals", "trip-intervals"), ("trip-history-2", "trip-history-2"),
             ("device", "page-12"),

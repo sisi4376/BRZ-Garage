@@ -10,6 +10,7 @@
 #include "bsp_obd_dsp/lcd_driver/ST77916.h"
 #endif
 #include "esp_app_format.h"
+#include "esp_mac.h"
 #include "esp_partition.h"
 #include "esp_ota_ops.h"
 
@@ -89,6 +90,10 @@ const char *device_identity_manifest_json(void)
     const char *running_label = running ? running->label : "unknown";
     const char *idf_version = (app && app->idf_ver[0] != '\0') ? app->idf_ver : "unknown";
 
+    // Bind a BLE selection to the same SoftAP before a phone uploads media.
+    // Keep both build strings bounded for the 512-byte GATT characteristic.
+    uint8_t mac[6] = {0};
+    bool have_id = esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP) == ESP_OK;
     snprintf(s_manifest_json, sizeof(s_manifest_json),
              "{"
              "\"device\":{"
@@ -100,14 +105,15 @@ const char *device_identity_manifest_json(void)
              "\"psram_mb\":%u,"
              "\"ota_slots\":%u,"
              "\"bootmedia_slots\":%u,"
-             "\"bootmedia_format\":%u"
+             "\"bootmedia_format\":%u,"
+             "\"boot_overlay\":%u,\"boot_id\":\"%02X%02X%02X%02X%02X%02X\""
              "},"
              "\"firmware\":{"
              "\"project\":\"%s\","
              "\"version\":\"%s\","
-             "\"build_tag\":\"%s\","
+             "\"build_tag\":\"%.28s\","
              "\"git\":\"%s\","
-             "\"branch\":\"%s\","
+             "\"branch\":\"%.12s\","
              "\"count\":%u,"
              "\"built\":\"%s %s\","
              "\"idf\":\"%s\","
@@ -125,6 +131,7 @@ const char *device_identity_manifest_json(void)
              s_identity.ota_slots,
              s_identity.bootmedia_slots,
              s_identity.bootmedia_format_version,
+             have_id ? 1u : 0u, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
              project_name,
              project_version,
              OBD_GAUGE_BUILD_TAG,

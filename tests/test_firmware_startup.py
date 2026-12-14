@@ -249,9 +249,20 @@ int main(void) {
         main = function(source, 'app_main')
         self.assertEqual(main.count('vMileageDataStatisticTask()'), 1)
         start = main.index('ESP_ERROR_CHECK(vMileageDataStatisticTask()')
-        for allocation in ('bsp_display_new(', 'allocate_display_buffers(', 'elm327_ble_ensure_stack_init()',
+        for allocation in ('xTaskCreate(lvgl_port_task', 'allocate_display_buffers(', 'elm327_ble_ensure_stack_init()',
                            'espnow_link_start_master()'):
             self.assertLess(start, main.index(allocation))
+        task = function(source, 'lvgl_port_task')
+        self.assertIn('bsp_display_new(', function(source, 'init_display'))
+        self.assertLess(task.index('init_display('), task.index('ui_init()'))
+        self.assertLess(task.index('ui_init()'), task.index('xTaskNotifyGive('))
+        self.assertLess(task.index('xTaskNotifyGive('), task.index('boot_overlay_store_init()'))
+        self.assertLess(task.index('boot_overlay_store_init()'), task.index('ui_ext_init()'))
+        self.assertNotIn('boot_overlay_', main)
+        self.assertLess(main.index('allocate_display_buffers('), main.index('xTaskCreate(lvgl_port_task'))
+        self.assertLess(main.index('xTaskCreate(lvgl_port_task'), main.index('elm327_ble_ensure_stack_init()'))
+        master = main[main.index('elm327_ble_start_default('):]
+        self.assertLess(master.index('ulTaskNotifyTake('), master.index('rs485_brake_temp_start()'))
         self.assertNotIn('xTaskCreate(mark_app_valid', source)
         self.assertLess(main.index('validate_startup('), main.index('perf_monitor_start()'))
         self.assertLess(main.index('allocate_display_buffers('), main.index('heap_caps_register_failed_alloc_callback('))

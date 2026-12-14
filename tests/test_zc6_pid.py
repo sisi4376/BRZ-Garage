@@ -62,7 +62,7 @@ class Zc6PidTest(unittest.TestCase):
     @classmethod
     def compile(cls, args):
         result = subprocess.run([cls.compiler, '-std=c11', '-Wall', '-Wextra',
-                                 '-Itests/host_stubs', '-Imain', *args], cwd=ROOT,
+                                 '-Itests/host_stubs', '-Itests/fixtures', '-Imain', *args], cwd=ROOT,
                                 env=cls.env, capture_output=True, text=True)
         if result.returncode:
             raise AssertionError(result.stderr)
@@ -132,8 +132,8 @@ class Zc6PidTest(unittest.TestCase):
     def test_transport_callbacks_cache_and_profile_switch(self):
         elm = (ROOT / 'main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
         profiles = (ROOT / 'main/app_obd_dsp/vehicle_profiles.c').read_text(encoding='utf-8')
-        table = profiles[profiles.index('static const vehicle_profile_t s_profiles[]'):]
-        table = table[:table.index('\n};') + 3]
+        table = profiles[profiles.index('#define BRZ_OBD'):]
+        table = table[:table.index('\n};') + 3] + '\n#define PROFILE_COUNT (sizeof(s_profiles)/sizeof(s_profiles[0]))\n'
         globals_start = elm.index('static const vehicle_override_t *s_ov =')
         globals_end = elm.index('// Oil-temp diagnostic stats', globals_start)
         # Execute the actual receive accumulation/gating and Mode21 dispatch blocks.

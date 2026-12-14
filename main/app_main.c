@@ -15,6 +15,7 @@
 #include "driver/gpio.h"
 #include "esp_timer.h"
 #include "app_obd_dsp/gnss_time.h"
+#include "app_obd_dsp/usb_data_mode.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
@@ -41,6 +42,7 @@
 #include "bsp_obd_dsp/espnow_link.h"
 #include "bsp_obd_dsp/racechrono_ble_diy.h"
 #include "app_obd_dsp/boot_media_mount.h"
+#include "app_obd_dsp/boot_overlay_store.h"
 #include "bsp_obd_dsp/rs485_brake_temp.h"
 #include "bsp_obd_dsp/ads1115_oil_pressure.h"
 #include "app_obd_dsp/obd_data_cache.h"
@@ -258,65 +260,17 @@ static void lvgl_unlock(void)
     xSemaphoreGive(lvgl_mux);
 }
 
-static void lvgl_port_task(void *arg)
-{
-    uint32_t task_delay_ms = LVGL_TASK_MAX_DELAY_MS;
-    while (1) {
-        if (lvgl_lock(-1)) {
-            uint32_t handler_start = perf_now();
-            task_delay_ms = lv_timer_handler();
-            perf_emit(PERF_HANDLER, 0, handler_start, perf_now() - handler_start);
-            lvgl_unlock();
-        }
-        if (task_delay_ms > LVGL_TASK_MAX_DELAY_MS) {
-            task_delay_ms = LVGL_TASK_MAX_DELAY_MS;
-        } else if (task_delay_ms < LVGL_TASK_MIN_DELAY_MS) {
-            task_delay_ms = LVGL_TASK_MIN_DELAY_MS;
-        }
-        vTaskDelay(pdMS_TO_TICKS(task_delay_ms));
-    }
-}
+typedef struct {
+    lv_color_t *buf1;
+    lv_color_t *buf2;
+    size_t pixels;
+    TaskHandle_t main_task;
+} display_startup_t;
 
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-//////////////////// Main function ////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void app_main(void)
+static void init_display(const display_startup_t *startup)
 {
     static lv_disp_draw_buf_t disp_buf;
     static lv_disp_drv_t disp_drv;
-
-    /* 1. NVS init (must be first) */
-    nvs_storage_init();
-
-    /* 1.5 Task watchdog: 10s timeout, idle task not subscribed (avoids false triggers when BLE blocks) */
-    esp_task_wdt_config_t wdt_cfg = {
-        .timeout_ms = 10000,
-        .idle_core_mask = 0,  // do not monitor idle task
-        .trigger_panic = true,
-    };
-    esp_task_wdt_reconfigure(&wdt_cfg);
-
-    /* 1.5 Vehicle profile init (loads the saved vehicle index from NVS) */
-    const nvs_user_cfg_t *user_cfg = nvs_cfg_get();
-    vehicle_profile_set_active(user_cfg->vehicle_profile_idx);
-    const nvs_stat_t *stat = nvs_stat_get();
-    ESP_LOGI("NVS", "cfg: proto=%u theme=%u profile=%u(%s) odo=%" PRIu64 " trip=%" PRIu64 " max=%d avg=%d run=%" PRIu64,
-             user_cfg->protocol, user_cfg->theme_cfg.theme,
-             user_cfg->vehicle_profile_idx, vehicle_profile_get_active()->name,
-             stat->odometer_m, stat->trip_m, stat->max_speed_kmh, stat->avg_speed_kmh, stat->run_time_s);
-
-    uint8_t dev_role = user_cfg->device_role;
-#ifdef ESPNOW_FORCE_SLAVE
-    dev_role = ESPNOW_ROLE_SLAVE;
-#endif
-    // Reserve core statistics before display DMA and radio allocations. A
-    // missing task must never leave an apparently working gauge without trips.
-    if (dev_role != ESPNOW_ROLE_SLAVE) {
-        ESP_ERROR_CHECK(vMileageDataStatisticTask() ? ESP_OK : ESP_ERR_NO_MEM);
-    }
-
-    ESP_LOGI(TAG, "Board target: %s (%dx%d)", gauge_display_board_name(), LCD_H_RES, LCD_V_RES);
 
 #if CONFIG_OBD_BOARD_LCD_185
     /* 2. I2C bus 0 init (used by the TCA9554 IO expander, SCL=10 SDA=11) */
@@ -373,15 +327,12 @@ void app_main(void)
     /* 5. LVGL init */
     lv_init();
 
-    size_t buf_px = 0;
-    lv_color_t *buf1 = NULL, *buf2 = NULL;
-    ESP_ERROR_CHECK(allocate_display_buffers(&buf1, &buf2, &buf_px) ? ESP_OK : ESP_ERR_NO_MEM);
     s_boot_orientation = nvs_cfg_get()->default_orientation;
     /* Reuse the second DMA allocation for rotation: no increase to the
      * validated 40 KiB display budget needed by the BLE controller. A single
      * LVGL drawing buffer waits for DMA completion before the next flush. */
-    s_rotation_buffer = s_boot_orientation ? buf2 : NULL;
-    lv_disp_draw_buf_init(&disp_buf, buf1, s_boot_orientation ? NULL : buf2, buf_px);
+    s_rotation_buffer = s_boot_orientation ? startup->buf2 : NULL;
+    lv_disp_draw_buf_init(&disp_buf, startup->buf1, s_boot_orientation ? NULL : startup->buf2, startup->pixels);
 
     /* Register display driver */
     lv_disp_drv_init(&disp_drv);
@@ -419,31 +370,106 @@ void app_main(void)
     indev_drv.read_cb = lvgl_touch_cb;
     indev_drv.user_data = ACTIVE_TOUCH_HANDLE;
     lv_indev_drv_register(&indev_drv);
+}
+
+static void lvgl_port_task(void *arg)
+{
+    const display_startup_t *startup = arg;
+    ESP_ERROR_CHECK(lvgl_lock(-1) ? ESP_OK : ESP_FAIL);
+    init_display(startup);
+    ui_init();
+    // Signal I2C readiness before looking up any artwork. Neither OBD
+    // discovery nor sensor startup depends on a media read or frame.
+    xTaskNotifyGive(startup->main_task);
+    boot_overlay_store_init();
+    ui_ext_init();
+    lvgl_unlock();
+    ESP_LOGI(TAG, "Display and UI initialized");
+    uint32_t task_delay_ms = LVGL_TASK_MAX_DELAY_MS;
+    while (1) {
+        if (lvgl_lock(-1)) {
+            uint32_t handler_start = perf_now();
+            task_delay_ms = lv_timer_handler();
+            perf_emit(PERF_HANDLER, 0, handler_start, perf_now() - handler_start);
+            lvgl_unlock();
+        }
+        if (task_delay_ms > LVGL_TASK_MAX_DELAY_MS) {
+            task_delay_ms = LVGL_TASK_MAX_DELAY_MS;
+        } else if (task_delay_ms < LVGL_TASK_MIN_DELAY_MS) {
+            task_delay_ms = LVGL_TASK_MIN_DELAY_MS;
+        }
+        vTaskDelay(pdMS_TO_TICKS(task_delay_ms));
+    }
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+//////////////////// Main function ////////////////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void app_main(void)
+{
+    /* 1. NVS init (must be first) */
+    nvs_storage_init();
+    /* Restore USB before display/radio startup. ROM may still briefly expose
+     * USB on power-up; this is software disconnection, not hardware isolation. */
+    esp_err_t usb_mode_err = usb_data_mode_init();
+    if (usb_mode_err != ESP_OK) {
+        ESP_LOGW("USB", "USB preference unavailable; data enabled: %s",
+                 esp_err_to_name(usb_mode_err));
+    }
+
+    /* 1.5 Task watchdog: 10s timeout, idle task not subscribed (avoids false triggers when BLE blocks) */
+    esp_task_wdt_config_t wdt_cfg = {
+        .timeout_ms = 10000,
+        .idle_core_mask = 0,  // do not monitor idle task
+        .trigger_panic = true,
+    };
+    esp_task_wdt_reconfigure(&wdt_cfg);
+
+    /* 1.5 Vehicle profile init (loads the saved vehicle index from NVS) */
+    const nvs_user_cfg_t *user_cfg = nvs_cfg_get();
+    vehicle_profile_set_active(user_cfg->vehicle_profile_idx);
+    const nvs_stat_t *stat = nvs_stat_get();
+    ESP_LOGI("NVS", "cfg: proto=%u theme=%u profile=%u(%s) odo=%" PRIu64 " trip=%" PRIu64 " max=%d avg=%d run=%" PRIu64,
+             user_cfg->protocol, user_cfg->theme_cfg.theme,
+             user_cfg->vehicle_profile_idx, vehicle_profile_get_active()->name,
+             stat->odometer_m, stat->trip_m, stat->max_speed_kmh, stat->avg_speed_kmh, stat->run_time_s);
+
+    uint8_t dev_role = user_cfg->device_role;
+#ifdef ESPNOW_FORCE_SLAVE
+    dev_role = ESPNOW_ROLE_SLAVE;
+#endif
+    // Reserve core statistics before display DMA and radio allocations. A
+    // missing task must never leave an apparently working gauge without trips.
+    if (dev_role != ESPNOW_ROLE_SLAVE) {
+        ESP_ERROR_CHECK(vMileageDataStatisticTask() ? ESP_OK : ESP_ERR_NO_MEM);
+    }
+
+    ESP_LOGI(TAG, "Board target: %s (%dx%d)", gauge_display_board_name(), LCD_H_RES, LCD_V_RES);
+
+    /* Reserve both DMA buffers before BLE and panel drivers compete for internal RAM. */
+    display_startup_t display = { .main_task = xTaskGetCurrentTaskHandle() };
+    ESP_ERROR_CHECK(allocate_display_buffers(&display.buf1, &display.buf2, &display.pixels)
+                    ? ESP_OK : ESP_ERR_NO_MEM);
 
     /* 6. Start LVGL task */
     lvgl_mux = xSemaphoreCreateMutex();
     assert(lvgl_mux);
+    app_event_init();
+
+    /* Resolve the raw animation partition before exposing the OTA service. */
+    boot_media_mount();
+    /* Arm after display fallback allocations, before any controller/radio
+     * startup. A recoverable display fallback must not poison OTA validation. */
+    ESP_ERROR_CHECK(heap_caps_register_failed_alloc_callback(record_startup_allocation_failure));
+
     static TaskHandle_t s_lvgl_task_handle = NULL;
-    ESP_ERROR_CHECK(xTaskCreate(lvgl_port_task, "LVGL", LVGL_TASK_STACK_SIZE, NULL,
+    ESP_ERROR_CHECK(xTaskCreate(lvgl_port_task, "LVGL", LVGL_TASK_STACK_SIZE, &display,
                                LVGL_TASK_PRIORITY, &s_lvgl_task_handle) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
     // exposed to ui.c for temporarily raising priority during flashing
     extern TaskHandle_t g_lvgl_task_handle;
     g_lvgl_task_handle = s_lvgl_task_handle;
 
-    /* 7. Start UI */
-    if (lvgl_lock(-1)) {
-        ui_init();
-        ui_ext_init();
-        lvgl_unlock();
-    }
-    app_event_init();
-
-    /* 7.5 Mount bootmedia SPIFFS early (saves ~300ms of black screen) */
-    boot_media_mount();
-    boot_media_recover_previous_if_needed();
-    /* Arm after display fallback allocations, before any controller/radio
-     * startup. A recoverable display fallback must not poison OTA validation. */
-    ESP_ERROR_CHECK(heap_caps_register_failed_alloc_callback(record_startup_allocation_failure));
     elm327_ble_ensure_stack_init();
 
     /* 8. Branch by role: master (connects to ELM327 for readings + ESP-NOW broadcast) / slave (only receives and displays the master's data) */
@@ -470,6 +496,7 @@ void app_main(void)
            Screen navigation (not bound to a master → BLE pairing page; bound → normal boot flow) is handled
            centrally by boot_enter_default_page() in ui.c; nothing to do here. */
         ESP_LOGI(TAG, "Device role: SLAVE (ESP-NOW receiver, no BLE/OBD)");
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         espnow_link_start_slave();
         {
             const uint8_t *bm = espnow_link_get_bound_master_mac();
@@ -507,6 +534,9 @@ void app_main(void)
             ESP_LOGD(TAG, "No saved BLE device; start BLE stack for phone time sync and device selection");
             elm327_ble_ensure_stack_init();
         }
+
+        /* Touch/display bring up the shared I2C bus used by local sensors. */
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 
         /* 9. Start RS485 brake temperature acquisition */
         rs485_brake_temp_start();

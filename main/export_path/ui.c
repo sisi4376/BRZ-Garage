@@ -812,18 +812,11 @@ static void my_timerMain_impl(lv_timer_t * timer)
         usRpm = ui_motion_filter_step(&rpmDisplayFilter, rawRpm, 55U, 4U);
         ucSpeed = ui_motion_filter_step(&speedDisplayFilter, rawSpeed, 90U, 1U);
     }
-    bool hide_gear = is_slave ? espnow_link_slave_is_automatic() :
-        vehicle_profile_is_automatic(vehicle_profile_get_active());
-    if (scr == ui_ScreenPageGear && ui_GearPageArcLabelGearNumText &&
-        lv_obj_has_flag(ui_GearPageArcLabelGearNumText, LV_OBJ_FLAG_HIDDEN) != hide_gear) {
-        if (hide_gear) { lv_obj_add_flag(ui_GearPageArcLabelGearNumText, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(ui_GearPageGearUnit, LV_OBJ_FLAG_HIDDEN); }
-        else { lv_obj_clear_flag(ui_GearPageArcLabelGearNumText, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(ui_GearPageGearUnit, LV_OBJ_FLAG_HIDDEN); }
-    }
     /*Gear page: refresh only while this page is actually shown, no idle background updates*/
     if (scr == ui_ScreenPageGear) {
         static int32_t s_last_combined_rpm = -1;
-        ui_gear_page_set_gear(hide_gear ? GEAR_UNKNOWN : gear);
-        uint8_t forward_gear = !hide_gear && gear >= GEAR_1 && gear <= GEAR_8 ? (uint8_t)gear : 0;
+        ui_gear_page_set_gear(gear);
+        uint8_t forward_gear = gear >= GEAR_1 && gear <= GEAR_8 ? (uint8_t)gear : 0;
         ui_gear_page_update_visuals(usRpm, rawRpm, ucSpeed, forward_gear, user_cfg->rpm_warn_threshold);
         if ((int32_t)usRpm != s_last_combined_rpm) {
             s_last_combined_rpm = (int32_t)usRpm;
@@ -1063,12 +1056,9 @@ static void my_timerMain_impl(lv_timer_t * timer)
     /* The bottom info bar (TRIP/ODO/MAX/AVG/TIME) belonged to the removed Main page and was removed with it.
        Mileage statistics are still accumulated by a background task and can be shown on other pages or re-attached later. */
 
-    /* ===== Video boot mode (INTRO == 2: VIDEO, the boot_block flashed via the phone app) ===== */
-    // Moved to ui_ext.c; returns true while the Logo/video is still showing, so my_timerMain returns early.
-    if (ui_ext_boot_video_tick()) return;
-
-    /* ===== Boot flow / Showroom Intro playback (moved to ui_ext.c) ===== */
-    ui_ext_intro_tick(is_slave);
+    /* The legacy multi-gauge video can own the intro screen. Keep updating
+       alerts and connection state throughout every boot presentation. */
+    if (!ui_ext_boot_video_tick()) ui_ext_intro_tick(is_slave);
 
     /* ---- RPM over-limit flash warning (migrated to ui_ext.c) ---- */
     /* Warning detection uses the unsmoothed ECU sample so the cosmetic filter

@@ -1222,13 +1222,11 @@ static void obd_poll_task(void *arg) {
         // Not connected or notify subscription not ready → mark for re-init and wait
         if (!s_connected || !s_notify_ready) {
             inited = false;
-            vTaskDelay(pdMS_TO_TICKS(300));
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(300));
             continue;
         }
         // Init only after the notify subscription is ready following a (re)connect; re-runs on every reconnect (fixes "must disconnect/reconnect to get readings")
         if (!inited) {
-            vTaskDelay(pdMS_TO_TICKS(300));   // give the subscription a bit more time to settle
-            if (!s_connected || !s_notify_ready) continue;  // dropped again while waiting — re-check before init
             do_elm_init();
             // do_elm_init may have aborted early due to disconnect; don't mark inited in that case
             if (!s_connected) continue;
@@ -1332,8 +1330,7 @@ static void obd_poll_task(void *arg) {
         }
 
         bool grouped = !can_broadcast && vp_poll &&
-            (vehicle_profile_is_zc6_pid(vp_poll) || vehicle_profile_is_automatic(vp_poll) ||
-             strcmp(vp_poll->name, "ZD8") == 0);
+            vp_poll->generation != BRZ_NONE;
         bool completed_obd_round = grouped ? tick_count == 1 : tick_count == 5;
         if (grouped) {
             poll_pid_group(tick_count == 1, vehicle_profile_is_zc6_pid(vp_poll));
@@ -1900,6 +1897,9 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param
         }
         break;
     }
+    case ESP_GAP_BLE_SCAN_START_COMPLETE_EVT:
+        ESP_LOGI(TAG, "BLE scan started: status=%d", param->scan_start_cmpl.status);
+        break;
     case ESP_GAP_BLE_SCAN_STOP_COMPLETE_EVT:
     default:
         break;
@@ -2127,10 +2127,13 @@ static void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_
         break;
     }
     case ESP_GATTC_WRITE_DESCR_EVT: {
+        if (!s_connected || param->write.conn_id != s_conn_id ||
+            !s_cccd_handle || param->write.handle != s_cccd_handle) break;
         if (param->write.status == ESP_GATT_OK) {
             ESP_LOGI(TAG, "OBD notifications enabled: connected_ms=%lld",
                      (long long)((esp_timer_get_time() - s_obd_connected_us) / 1000));
-            s_notify_ready = true;   // subscription ready → let the poll task proceed with ELM init
+            s_notify_ready = true;
+            if (s_poll_task_handle) xTaskNotifyGive(s_poll_task_handle);
         } else {
             ESP_LOGW(TAG, "Enable notify failed status=%d", param->write.status);
         }

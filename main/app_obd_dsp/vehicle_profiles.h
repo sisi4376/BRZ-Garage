@@ -54,9 +54,13 @@ typedef struct {
     int16_t can_off;
 } oil_temp_strategy_t;
 
+typedef enum { BRZ_NONE, BRZ_ZD8, BRZ_ZC6 } brz_generation_t;
+
 // Vehicle parameter configuration
 typedef struct {
     const char *name;                    // display name (e.g. "BRZ ZC6")
+    brz_generation_t generation;
+    bool automatic;
     float final_drive_ratio;             // final drive ratio
     float tire_rolling_radius_m;         // tire rolling radius (m)
     uint8_t gear_count;                  // number of forward gears (5 or 6)
@@ -79,13 +83,17 @@ typedef struct {
 // Explicit opt-in keeps ZC6-specific behavior out of the released ZD8 path.
 static inline bool vehicle_profile_is_zc6_pid(const vehicle_profile_t *p)
 {
-    return p && p->name && (strcmp(p->name, "ZC6") == 0 || strcmp(p->name, "ZC6 6AT") == 0);
+    return p && p->generation == BRZ_ZC6;
 }
 
 static inline bool vehicle_profile_is_automatic(const vehicle_profile_t *p)
 {
-    return p && p->name && (strcmp(p->name, "ZC6 6AT") == 0 || strcmp(p->name, "ZD8 6AT") == 0);
+    return p && p->automatic;
 }
+
+// Gear calculation on a slave follows the sender, independently of its saved model.
+const vehicle_profile_t *vehicle_profile_for_gear(void);
+void vehicle_profile_set_gear_source(const vehicle_profile_t *source);
 
 // Get all predefined vehicle profiles
 const vehicle_profile_t *vehicle_profile_get_all(uint8_t *count);

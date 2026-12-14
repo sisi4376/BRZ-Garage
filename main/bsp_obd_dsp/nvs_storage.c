@@ -8,6 +8,7 @@
 #include <string.h>
 #include "export_path/ui.h"
 #include "app_obd_dsp/vehicle_profiles.h"
+#include "app_obd_dsp/boot_overlay_store.h"
 #include "app_obd_dsp/trip_idle_detector.h"
 #include "app_obd_dsp/trip_time_anchor.h"
 #include "esp_timer.h"
@@ -917,7 +918,11 @@ void nvs_device_position_set(uint8_t pos){
     s_mg.device_position = pos;
     save_blob(NS_CFG, KEY_MG_EXTRA, &s_mg, sizeof(s_mg));
 }
-uint8_t nvs_boot_mode_get(void){ return s_mg.boot_mode; }
+uint8_t nvs_boot_mode_get(void){
+    // The committed media record is authoritative even if NVS was reset.
+    int selected = boot_overlay_selection();
+    return selected < 0 ? s_mg.boot_mode : (uint8_t)selected;
+}
 void nvs_boot_mode_set(uint8_t mode){
     if(mode > 2) return;
     if(s_mg.boot_mode == mode) return;

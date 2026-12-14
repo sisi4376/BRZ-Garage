@@ -685,6 +685,14 @@ static bool export_fixed_editor_frames(void)
         lv_refr_now(NULL);
         if (!write_framebuffer(pages[i].name)) return false;
     }
+    vehicle_profile_set_active(VEHICLE_PROFILE_ZD8_AT_INDEX);
+    sim_ui_show_page(SIM_PAGE_GEAR);
+    update_ui(0);
+    lv_refr_now(NULL);
+    if (!lv_obj_has_flag(ui_GearPageGearUnit, LV_OBJ_FLAG_HIDDEN) ||
+        !lv_obj_has_flag(ui_GearPageArcLabelGearNumText, LV_OBJ_FLAG_HIDDEN) ||
+        !write_framebuffer("rpm-at.bmp")) return false;
+    vehicle_profile_set_active(VEHICLE_PROFILE_ZD8_INDEX);
     sim_ui_show_page(SIM_PAGE_TRIP_HISTORY);
     ui_trip_history_page(+1);
     lv_refr_now(NULL);

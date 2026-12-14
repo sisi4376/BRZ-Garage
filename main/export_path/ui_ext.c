@@ -16,6 +16,7 @@
 #include "ui_ext.h"
 #include "ui_status_indicator.h"
 #include "ui.h"
+#include "ui_disp_item.h"
 #include "bsp_obd_dsp/nvs_storage.h"
 #include "bsp_obd_dsp/espnow_link.h"
 #include "bsp_obd_dsp/display_port.h"
@@ -23,6 +24,8 @@
 #include "app_obd_dsp/vehicle_profiles.h"
 #include "app_obd_dsp/boot_block_player.h"
 #include "app_obd_dsp/boot_media_mount.h"
+#include "app_obd_dsp/boot_overlay.h"
+#include "app_obd_dsp/boot_overlay_store.h"
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "lvgl.h"
@@ -522,7 +525,7 @@ float ui_ext_sweep_tick(bool is_slave, uint8_t configured_brightness)
  * ================================================================ */
 
 // Video boot mode (INTRO == 2): prepare/play the boot_block video, syncing master/slaves.
-// Returns true when my_timerMain should return early (still showing the Logo or the video is playing).
+// Only the legacy linked video owns the boot screen and suppresses the RACE intro.
 bool ui_ext_boot_video_tick(void)
 {
     uint8_t intro_val = nvs_intro_enable_get();
@@ -559,6 +562,11 @@ bool ui_ext_boot_video_tick(void)
         } else {
             s_boot_video_done = true;
         }
+    }
+    if (s_boot_video_done) {
+        // The logo already played. A missing or unreadable video needs no sync.
+        boot_enter_default_page();
+        return true;
     }
     // Phase 2: wait for the sync signal before playing
     if (s_boot_video_ready && !s_boot_video_active) {
@@ -620,7 +628,7 @@ void ui_ext_intro_tick(bool is_slave)
         int64_t now_us = esp_timer_get_time();
         if (s_boot_start_us == 0) s_boot_start_us = now_us;
         int64_t boot_el = now_us - s_boot_start_us;
-        bool intro_en = nvs_intro_enable_get();
+        bool intro_en = nvs_intro_enable_get() == 1 && boot_overlay_selection() < 0;
         bool in_showroom_intro = s_showroom_active && showroom_slot_to_page(s_showroom_slot) == 2;
 
         if (!is_slave || in_showroom_intro) {
@@ -728,8 +736,24 @@ void ui_ext_status_indicators_update(bool obd_connected, bool obd_data_valid, bo
  *  Lifecycle
  * ================================================================ */
 
+// Open the usual page under the first frame so its data and alerts already
+// run when the driver skips. Unpaired units keep the normal BLE scan timing,
+// as creating the scan page itself starts a scan and needs the radio ready.
+static void overlay_shown(void)
+{
+    const nvs_user_cfg_t *cfg = nvs_cfg_get();
+    if (!s_boot_done && cfg->device_role != ESPNOW_ROLE_SLAVE && cfg->ble_device_name[0]) {
+        s_intro_step = 255;
+        boot_enter_default_page();
+    }
+}
+
 void ui_ext_init(void)
 {
+    int selection = boot_overlay_selection();
+    // A restored logo must not resurrect the legacy video in the old slot.
+    s_boot_video_done = selection >= 0 || !boot_media_has_block_video();
+    if (selection > 0) boot_overlay_start(overlay_shown);
 }
 
 void ui_ext_tick(void)

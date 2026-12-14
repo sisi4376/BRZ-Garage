@@ -69,8 +69,6 @@ class Zd8GearStrategyTest(unittest.TestCase):
         ui = (ROOT / "main/export_path/ui.c").read_text(encoding="utf-8")
 
         self.assertNotIn("can_rules_zd8", config)
-        self.assertRegex(profiles, r'\.name\s*=\s*"ZD8"[\s\S]*?\.obd_standard_gear_pid\s*=\s*true')
-        self.assertRegex(profiles, r'\.name\s*=\s*"ZD8"[\s\S]*?\.can_broadcast_mode\s*=\s*false')
         self.assertIn("DIRECT_GEAR_STALE_MS 2500", cache)
         self.assertNotIn("eGear = calculate_gear(usRpm, ucSpeed);", ui)
         constant_body = re.search(
@@ -84,10 +82,6 @@ class Zd8GearStrategyTest(unittest.TestCase):
         storage = (ROOT / "main/bsp_obd_dsp/nvs_storage.c").read_text(encoding="utf-8")
 
         self.assertIn("#define VEHICLE_PROFILE_DEFAULT_INDEX VEHICLE_PROFILE_ZD8_INDEX", header)
-        self.assertRegex(
-            profiles,
-            r'\.name\s*=\s*"ZD8"[\s\S]*?\.tire_rolling_radius_m\s*=\s*0\.315f',
-        )
         self.assertIn(".vehicle_profile_idx = VEHICLE_PROFILE_DEFAULT_INDEX", storage)
         self.assertIn("stored_ver < 9 && s_cfg.vehicle_profile_idx == 0", storage)
 

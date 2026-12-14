@@ -430,6 +430,7 @@ void nvs_device_position_set(uint8_t pos) { s_position = pos; }
 
 // The native renderer uses the firmware's profiles; it has no ECU cache to reset.
 void obd_data_reset_temp_cache(void) {}
+const vehicle_profile_t *vehicle_profile_for_gear(void) { return vehicle_profile_get_active(); }
 void obd_data_reset_gear(void) {}
 
 size_t sim_strlcat(char *dst, const char *src, size_t size)

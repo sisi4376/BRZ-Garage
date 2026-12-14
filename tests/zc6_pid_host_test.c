@@ -63,6 +63,7 @@ static bool complete_previous, send_ok = true;
 static char sent[32];
 static void receive(const char *data, size_t n);
 
+const vehicle_profile_t *vehicle_profile_get(uint8_t index) { return &s_profiles[index]; }
 const vehicle_profile_t *vehicle_profile_get_active(void) { return &s_profiles[active]; }
 const oil_temp_strategy_t *vehicle_profile_get_oil_temp_strategy(void)
 { return &s_profiles[active].oil_temp_strategy; }
@@ -121,6 +122,7 @@ static void receive(const char *data, size_t length)
 }
 static void init_profile(int index)
 {
+    vehicle_profile_set_gear_source(NULL);
     vehicle_profile_set_active((uint8_t)index);
     s_elm_profile = vehicle_profile_get_active();
     s_accept_obd_responses = true;
@@ -148,6 +150,29 @@ static size_t make_packet(char *out, unsigned raw)
 int main(void)
 {
     char response[256]; size_t length = make_packet(response, 140);
+    for (unsigned i=0; i<=UINT8_MAX; ++i)
+        assert(vehicle_profile_is_selectable(i) == (i==1 || i==4 || i==16 || i==17));
+    const vehicle_profile_t released =
+#include "zd8_profile.inc"
+    ;
+    vehicle_profile_t current = s_profiles[VEHICLE_PROFILE_ZD8_INDEX];
+    assert(current.generation == BRZ_ZD8 && !strcmp(current.name, released.name));
+    current.generation = BRZ_NONE;
+    current.name = released.name;
+    // Compare semantic fields; C permits unspecified structure padding.
+    assert(current.final_drive_ratio == released.final_drive_ratio &&
+           current.tire_rolling_radius_m == released.tire_rolling_radius_m &&
+           current.gear_count == released.gear_count && current.gear_tolerance == released.gear_tolerance &&
+           !memcmp(current.gear_ratios, released.gear_ratios, sizeof(current.gear_ratios)) &&
+           current.obd_standard_gear_pid && !current.automatic && !current.can_broadcast_mode &&
+           !current.has_boost && !current.obd_oil_pressure_did && !current.obd_gear_did &&
+           !current.obd_functional_addr && !current.obd_29bit_functional && !current.speed_scale &&
+           current.oil_temp_strategy.primary == released.oil_temp_strategy.primary &&
+           current.oil_temp_strategy.secondary == released.oil_temp_strategy.secondary &&
+           current.oil_temp_strategy.tertiary == released.oil_temp_strategy.tertiary &&
+           current.oil_temp_strategy.quaternary == released.oil_temp_strategy.quaternary &&
+           current.forced_protocol == released.forced_protocol && current.obd_timeout == released.obd_timeout &&
+           current.poll_gap_ms == released.poll_gap_ms);
     init_profile(1);
     assert(!s_elm_profile->can_broadcast_mode);
     assert(s_oil_formula_pri->type == OIL_SPECIAL && s_oil_formula_pri->special_id == 0);
@@ -254,6 +279,17 @@ int main(void)
         remote.oil_temp = remote_values[i]; apply_packet(&remote);
         expect_oil(remote_values[i]);
     }
+    for (int flags=0; flags<4; ++flags) {
+        remote.flags = (flags & 1 ? ESPNOW_FLAG_ZC6_PID : 0) | (flags & 2 ? ESPNOW_FLAG_AUTOMATIC : 0);
+        apply_packet(&remote);
+        const int indices[] = {4,1,17,16};
+        assert(vehicle_profile_for_gear() == &s_profiles[indices[flags]]);
+        if (flags & 2) {
+            assert(calculate_gear(0,0) == GEAR_UNKNOWN);
+            assert(obd_data_get_gear() == GEAR_UNKNOWN);
+        }
+    }
+    remote.flags = ESPNOW_FLAG_ZC6_PID;
     remote.oil_temp = 300; apply_packet(&remote); expect_oil(-100);
 
     remote.oil_temp = 117; apply_packet(&remote); expect_oil(117);

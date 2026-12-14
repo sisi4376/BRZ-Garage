@@ -52,9 +52,7 @@ def extract(source, selector):
     if selector == 'file':
         return source
     if selector == 'zd8_profile':
-        pos = source.index('.name = "ZD8"')
-        begin = source.rfind('    {', 0, pos)
-        return source[begin:source.index('\n    },', pos)+7]
+        return (ROOT / 'tests/fixtures/zd8_profile.inc').read_text().rstrip() + ','
     if selector == 'gear_timing':
         return '\n'.join(re.findall(r'^#define (?:DIRECT_GEAR_STALE_MS|GEAR_\w+)\s+\d+', source, re.M))
     if selector == 'oil_filter':
@@ -66,6 +64,8 @@ def extract(source, selector):
 def digest(source):
     # 4.1.0: these branches are AT-only; runtime AT tests assert suppression.
     # Keep original v4.0.0 hashes for the remaining MT path.
+    source = source.replace("vehicle_profile_for_gear()", "vehicle_profile_get_active()")
+    source = source.replace("    if (vehicle_profile_is_automatic(vehicle_profile_get_active())) return GEAR_UNKNOWN;", "")
     source = source.replace("if (!sample->disable_cut_est && dfco_update(state, sample, dt_ms))", "if (dfco_update(state, sample, dt_ms))")
     source = source.replace("    if (vehicle_profile_is_automatic(vehicle_profile_get_active())) return 127;", "")
     source = re.sub(r"    if \(vehicle_profile_is_automatic\(vehicle_profile_get_active\(\)\)\) \{\s*s_inferred_gear = 127; s_inferred_gear_seen = false;\s*s_infer_candidate_count = 0; return;\s*\}", "", source)

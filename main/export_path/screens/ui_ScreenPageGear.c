@@ -24,7 +24,17 @@ static const vehicle_profile_t *s_marker_profile;
 void ui_gear_page_set_gear(int8_t gear)
 {
     static const char * const gears[] = {"N", "1", "2", "3", "4", "5", "6", "7", "8"};
-    const char *text = gear >= GEAR_NEUTRAL && gear <= GEAR_8 ? gears[gear] : "";
+    bool automatic = vehicle_profile_is_automatic(vehicle_profile_for_gear());
+    if (lv_obj_has_flag(ui_GearPageGearUnit, LV_OBJ_FLAG_HIDDEN) != automatic) {
+        if (automatic) {
+            lv_obj_add_flag(ui_GearPageArcLabelGearNumText, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(ui_GearPageGearUnit, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_clear_flag(ui_GearPageArcLabelGearNumText, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(ui_GearPageGearUnit, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    const char *text = !automatic && gear >= GEAR_NEUTRAL && gear <= GEAR_8 ? gears[gear] : "";
     if (strcmp(lv_label_get_text(ui_GearPageArcLabelGearNumText), text) != 0)
         lv_label_set_text(ui_GearPageArcLabelGearNumText, text);
 }
@@ -60,7 +70,7 @@ void ui_gear_page_update_visuals(uint16_t rpm, uint16_t warning_rpm, uint16_t sp
     static uint16_t last_speed_kmh;
     static uint16_t last_yellowline_rpm;
     static uint8_t last_gear;
-    const vehicle_profile_t * profile = vehicle_profile_get_active();
+    const vehicle_profile_t * profile = vehicle_profile_for_gear();
     if (s_marker_profile == profile && last_speed_kmh == speed_kmh &&
         last_gear == current_gear && last_yellowline_rpm == yellowline_rpm) return;
     s_marker_profile = profile;
@@ -166,6 +176,8 @@ void ui_ScreenPageGear_screen_init(void)
     lv_label_set_text(ui_GearPageGearUnit, "GEAR");
     lv_obj_set_style_text_color(ui_GearPageGearUnit, ui_theme_color_lv(UI_COLOR_TEXT_SECONDARY), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_font(ui_GearPageGearUnit, &ui_font_FontTypoderSize16, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_gear_page_set_gear(GEAR_UNKNOWN);
 
     ui_GearPageArcGearNumBack = lv_arc_create(ui_ScreenPageGear);
     lv_obj_set_width(ui_GearPageArcGearNumBack,340);

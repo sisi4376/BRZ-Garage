@@ -104,6 +104,33 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param
             result = subprocess.run([str(exe)], env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_only_current_obd_subscription_wakes_poll_task(self):
+        handler = function(SOURCE.read_text(encoding='utf-8'), 'gattc_event_handler')
+        ack = handler[handler.index('    case ESP_GATTC_WRITE_DESCR_EVT:'):
+                      handler.index('    case ESP_GATTC_NOTIFY_EVT:')]
+        self.run_case(r"""
+    enum { ESP_GATTC_WRITE_DESCR_EVT };
+    struct { struct { int conn_id, handle, status; } write; } response = { {3, 42, 0} };
+    const int s_conn_id = 3, s_cccd_handle = 42, s_poll_task_handle = 1;
+    bool s_notify_ready = false;
+    int wakes = 0;
+    #define ESP_LOGW(...) ((void)0)
+    #define xTaskNotifyGive(task) ((void)(task), ++wakes)
+    for (int i = 0; i < 5; i++) {
+        s_connected = i != 0;
+        response.write.conn_id = i == 1 ? 4 : 3;
+        response.write.handle = i == 2 ? 43 : 42;
+        response.write.status = i == 3 ? 1 : ESP_GATT_OK;
+        #define param (&response)
+        switch (ESP_GATTC_WRITE_DESCR_EVT) {
+        """ + ack + r"""
+        }
+        #undef param
+        assert(s_notify_ready == (i == 4));
+        assert(wakes == (i == 4));
+    }
+""")
+
     def test_stack_then_obd_start_registers_once_even_before_async_callback(self):
         self.run_case(r'''
     elm327_ble_ensure_stack_init();

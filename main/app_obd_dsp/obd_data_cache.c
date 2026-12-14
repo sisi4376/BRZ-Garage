@@ -11,6 +11,20 @@
 // Simple globals protected by a critical section
 static int16_t  s_coolant_temp = -40;
 static int16_t  s_oil_temp = -100;
+static const vehicle_profile_t *s_gear_profile;
+
+const vehicle_profile_t *vehicle_profile_for_gear(void)
+{
+    const vehicle_profile_t *source = __atomic_load_n(&s_gear_profile, __ATOMIC_ACQUIRE);
+    return source ? source : vehicle_profile_get_active();
+}
+
+void vehicle_profile_set_gear_source(const vehicle_profile_t *source)
+{
+    if (__atomic_exchange_n(&s_gear_profile, source, __ATOMIC_ACQ_REL) != source)
+        obd_data_reset_gear();
+}
+
 static bool s_oil_temp_is_zc6;
 static TickType_t s_oil_temp_tick;
 static int16_t  s_intake_temp = -40;
@@ -133,7 +147,7 @@ void obd_data_set_speed(uint8_t kmh)
 // pair: repeated RPM packets must not turn one old speed into two confirmations.
 static void update_inferred_gear_locked(TickType_t now_tick)
 {
-    if (vehicle_profile_is_automatic(vehicle_profile_get_active())) {
+    if (vehicle_profile_is_automatic(vehicle_profile_for_gear())) {
         s_inferred_gear = 127; s_inferred_gear_seen = false;
         s_infer_candidate_count = 0; return;
     }
@@ -168,7 +182,7 @@ static void update_inferred_gear_locked(TickType_t now_tick)
 
     int8_t candidate = GEAR_UNKNOWN;
     if (!stopped && rpm > 0) {
-        const vehicle_profile_t *profile = vehicle_profile_get_active();
+        const vehicle_profile_t *profile = vehicle_profile_for_gear();
         float calc_const = vehicle_profile_calc_constant(profile);
         if (profile && calc_const > 0.0f && profile->gear_count > 0) {
             float total_ratio = (float)rpm / ((float)kmh * calc_const);
@@ -481,7 +495,7 @@ void obd_data_reset_gear(void)
 
 int8_t obd_data_get_gear(void)
 {
-    if (vehicle_profile_is_automatic(vehicle_profile_get_active())) return 127;
+    if (vehicle_profile_is_automatic(vehicle_profile_for_gear())) return 127;
     TickType_t now = xTaskGetTickCount();
     int8_t val;
     portENTER_CRITICAL(&s_mux);
@@ -670,7 +684,7 @@ void obd_data_get_snapshot(obd_data_snapshot_t *out)
     out->brake_temp_x10 = s_brake_temp_x10;
     bool inferred_fresh = s_inferred_gear != 127 && s_inferred_gear_seen &&
         (TickType_t)(now - s_inferred_gear_last_tick) <= pdMS_TO_TICKS(GEAR_INFER_STALE_MS);
-    out->gear = vehicle_profile_is_automatic(vehicle_profile_get_active()) ? 127 : direct_gear_is_fresh_locked(now) ? s_gear : (inferred_fresh ? s_inferred_gear : 127);
+    out->gear = vehicle_profile_is_automatic(vehicle_profile_for_gear()) ? 127 : direct_gear_is_fresh_locked(now) ? s_gear : (inferred_fresh ? s_inferred_gear : 127);
     out->ignition_x2 = fuel_input_fresh_locked(FI_IGN, now, 5000) ? s_ignition_x2 : INT16_MIN;
     out->afr_x100 = s_afr_x100;
     out->maf_x100 = s_maf_x100;
@@ -688,6 +702,7 @@ void obd_data_get_snapshot(obd_data_snapshot_t *out)
  */
 enGear calculate_gear(float rpm, float speed) {
     static enGear s_last_gear = GEAR_NEUTRAL;
+    if (vehicle_profile_is_automatic(vehicle_profile_for_gear())) return GEAR_UNKNOWN;
     // 1. Check input data validity
     if (rpm <= 0 || speed < 3) {
         s_last_gear = GEAR_NEUTRAL;
@@ -695,7 +710,7 @@ enGear calculate_gear(float rpm, float speed) {
     }
 
     // 2. Compute the total gear ratio using the active vehicle profile
-    const vehicle_profile_t *profile = vehicle_profile_get_active();
+    const vehicle_profile_t *profile = vehicle_profile_for_gear();
     float calc_const = vehicle_profile_calc_constant(profile);
     if (!profile || calc_const <= 0.0f || profile->gear_count == 0) {
         return s_last_gear;

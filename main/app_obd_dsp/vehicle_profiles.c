@@ -6,6 +6,21 @@
 
 #define TAG "vehicle_profile"
 
+// Supported BRZs use the released ZD8 serial transport. The engine selects
+// oil decoding and wheel calibration; only MT installs a ratio inference map.
+#define BRZ_OBD(oil_mode) \
+    .oil_temp_strategy = { .primary = oil_mode, .secondary = OIL_TEMP_MODE_NONE, \
+                           .tertiary = OIL_TEMP_MODE_NONE }, \
+    .forced_protocol = 6, .obd_timeout = 0x0A, .poll_gap_ms = 1
+
+#define ZD8_ENGINE .generation = BRZ_ZD8, .tire_rolling_radius_m = 0.315f, BRZ_OBD(OIL_TEMP_MODE_PID_5C)
+#define ZC6_ENGINE .generation = BRZ_ZC6, .tire_rolling_radius_m = 0.314f, BRZ_OBD(OIL_TEMP_MODE_TOYOTA_21_01)
+
+#define BRZ_MANUAL(final_drive, second_ratio) \
+    .final_drive_ratio = final_drive, .gear_count = 6, .gear_tolerance = 0.15f, \
+    .gear_ratios = {0, 3.626f, second_ratio, 1.541f, 1.213f, 1.000f, 0.767f}, \
+    .obd_standard_gear_pid = true
+
 // Predefined vehicle profiles
 static const vehicle_profile_t s_profiles[] = {
     {
@@ -26,29 +41,7 @@ static const vehicle_profile_t s_profiles[] = {
         },
         .has_boost = false,                // Generic defaults to NA; turbo cars can still use standard 010B (manual enable)
     },
-    {
-        // BRZ ZC6 6MT (2013-2020, FA20 NA, Gen1) through the driver's-footwell
-        // OBD-II connector. Like the supported ZD8 profile, this keeps the ELM327
-        // transport on one serial request/response path and never enters ATMA.
-        // Standard PIDs provide RPM/speed/coolant; FA20 oil temperature still uses
-        // the Toyota Mode 21 01 request because PID 01 5C is not available.
-        .name = "ZC6",
-        .obd_standard_gear_pid = true,
-        .final_drive_ratio = 4.100f,
-        .tire_rolling_radius_m = 0.314f,   // 215/45R17
-        .gear_count = 6,
-        .gear_ratios = {0, 3.626f, 2.188f, 1.541f, 1.213f, 1.000f, 0.767f},
-        .gear_tolerance = 0.15f,
-        .oil_temp_strategy = {
-            .primary = OIL_TEMP_MODE_TOYOTA_21_01,
-            .secondary = OIL_TEMP_MODE_NONE,
-            .tertiary = OIL_TEMP_MODE_NONE,
-        },
-        .forced_protocol = 6,
-        .can_broadcast_mode = false,
-        .obd_timeout = 0x0A,
-        .poll_gap_ms = 1,
-    },
+    [VEHICLE_PROFILE_ZC6_INDEX] = { .name = "ZC6", ZC6_ENGINE, BRZ_MANUAL(4.100f, 2.188f) },
     {
         // Frozen legacy duplicate retained for source compatibility; it cannot
         // be selected by the product UI, NVS, runtime setter, or phone command.
@@ -91,29 +84,7 @@ static const vehicle_profile_t s_profiles[] = {
         .obd_timeout = 0x0A,
         .poll_gap_ms = 1,
     },
-    {
-        // BRZ ZD8 6MT through the driver's-footwell OBD-II connector. Gen2 cars
-        // gateway/filter the raw powertrain CAN broadcasts at this connector, so
-        // repeatedly entering ATMA cannot reliably see 0x241 and only stalls the
-        // high-priority RPM/speed queries. Prefer A4 when the ECU really provides
-        // a stable ratio, otherwise use synchronized RPM/speed inference.
-        .name = "ZD8",
-        .final_drive_ratio = 4.100f,
-        .tire_rolling_radius_m = 0.315f,   // User car / OEM size: 215/40R18
-        .gear_count = 6,
-        .gear_ratios = {0, 3.626f, 2.189f, 1.541f, 1.213f, 1.000f, 0.767f},
-        .gear_tolerance = 0.15f,
-        .obd_standard_gear_pid = true,
-        .oil_temp_strategy = {
-            .primary = OIL_TEMP_MODE_PID_5C,        // ZD8 supports standard PID 5C
-            .secondary = OIL_TEMP_MODE_NONE,
-            .tertiary = OIL_TEMP_MODE_NONE,
-        },
-        .forced_protocol = 6,
-        .can_broadcast_mode = false,
-        .obd_timeout = 0x0A,
-        .poll_gap_ms = 1,
-    },
+    [VEHICLE_PROFILE_ZD8_INDEX] = { .name = "ZD8", ZD8_ENGINE, BRZ_MANUAL(4.100f, 2.189f) },
     {
         .name = "MX-5 ND",
         .final_drive_ratio = 2.866f,       // ND 6MT (all manuals identical; auto is 3.583)
@@ -374,42 +345,8 @@ static const vehicle_profile_t s_profiles[] = {
         .obd_29bit_functional = true,      // 29-bit functional broadcast address (18DB33F1, not 7DF)
         .obd_timeout = 0x19,               // default timeout; adjust if responses are slow
     },
-    {
-        .name = "ZC6 6AT",
-        .obd_standard_gear_pid = false,
-        .final_drive_ratio = 4.100f,
-        .tire_rolling_radius_m = 0.314f,   // 215/45R17
-        .gear_count = 0,
-        .gear_ratios = {0},
-        .gear_tolerance = 0.15f,
-        .oil_temp_strategy = {
-            .primary = OIL_TEMP_MODE_TOYOTA_21_01,
-            .secondary = OIL_TEMP_MODE_NONE,
-            .tertiary = OIL_TEMP_MODE_NONE,
-        },
-        .forced_protocol = 6,
-        .can_broadcast_mode = false,
-        .obd_timeout = 0x0A,
-        .poll_gap_ms = 1,
-    },
-    {
-        .name = "ZD8 6AT",
-        .final_drive_ratio = 4.100f,
-        .tire_rolling_radius_m = 0.315f,   // User car / OEM size: 215/40R18
-        .gear_count = 0,
-        .gear_ratios = {0},
-        .gear_tolerance = 0.15f,
-        .obd_standard_gear_pid = false,
-        .oil_temp_strategy = {
-            .primary = OIL_TEMP_MODE_PID_5C,        // ZD8 supports standard PID 5C
-            .secondary = OIL_TEMP_MODE_NONE,
-            .tertiary = OIL_TEMP_MODE_NONE,
-        },
-        .forced_protocol = 6,
-        .can_broadcast_mode = false,
-        .obd_timeout = 0x0A,
-        .poll_gap_ms = 1,
-    },
+    [VEHICLE_PROFILE_ZC6_AT_INDEX] = { .name = "ZC6 6AT", ZC6_ENGINE, .automatic = true },
+    [VEHICLE_PROFILE_ZD8_AT_INDEX] = { .name = "ZD8 6AT", ZD8_ENGINE, .automatic = true },
 };
 
 #define PROFILE_COUNT (sizeof(s_profiles) / sizeof(s_profiles[0]))
@@ -454,9 +391,7 @@ const vehicle_profile_t *vehicle_profile_get_active(void)
 
 bool vehicle_profile_is_selectable(uint8_t index)
 {
-    return index == VEHICLE_PROFILE_ZC6_INDEX ||
-           index == VEHICLE_PROFILE_ZD8_INDEX ||
-           index == VEHICLE_PROFILE_ZC6_AT_INDEX || index == VEHICLE_PROFILE_ZD8_AT_INDEX;
+    return index < PROFILE_COUNT && s_profiles[index].generation != BRZ_NONE;
 }
 
 uint8_t vehicle_profile_normalize_index(uint8_t index)

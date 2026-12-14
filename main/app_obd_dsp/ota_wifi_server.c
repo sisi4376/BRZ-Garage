@@ -43,6 +43,7 @@
 #include "mbedtls/base64.h"
 
 #include "app_obd_dsp/boot_media_mount.h"
+#include "app_obd_dsp/boot_overlay_store.h"
 #include "app_obd_dsp/device_identity.h"
 #include "bsp_obd_dsp/rs485_brake_temp.h"
 
@@ -1082,6 +1083,36 @@ static esp_err_t bootmedia_prepare_handler(httpd_req_t *req)
     return send_json_response(req, 200, json);
 }
 
+// Only acknowledge a new overlay after frame validation, flash readback
+// and the slot commit. Firmware uploads retain their separate two-phase flow.
+static esp_err_t finish_overlay(httpd_req_t *req, bool restore)
+{
+    if (atomic_exchange(&s_finishing, true)) return send_err(req, "OTA closing");
+    uint32_t size = s_recv.expected_size;
+    notify_status(OTA_WIFI_STATE_RECEIVING, "bootmedia installing", size, size);
+    bool ok = restore ? boot_overlay_restore_default()
+                      : boot_overlay_install(s_recv.upload_buf, size);
+    recv_reset();
+    if (!ok) {
+        notify_status(OTA_WIFI_STATE_ERROR, "bootmedia install failed", size, size);
+        atomic_store(&s_finishing, false);
+        return send_err(req, "bootmedia invalid or flash write failed");
+    }
+    notify_status(OTA_WIFI_STATE_DONE, "bootmedia updated, rebooting", size, size);
+    send_json_response(req, 200, "{\"ok\":true,\"installed\":true}");
+    vTaskDelay(pdMS_TO_TICKS(OTA_INSTALL_ACK_DELAY_MS));
+    esp_restart();
+    return ESP_OK;
+}
+
+static esp_err_t bootmedia_default_handler(httpd_req_t *req)
+{
+    if (!validate_token(req)) return send_err(req, "unauthorized");
+    if (req->content_len != 0 || s_recv.kind != RECV_KIND_NONE)
+        return send_err(req, "unexpected body or transfer in progress");
+    return finish_overlay(req, true);
+}
+
 // POST /ota/bootmedia — 分块上传
 // App 端把 [manifest][bin] 整体拆成小块逐块 POST，每块带：
 //   X-Offset: 该块在整个数据流中的起始偏移
@@ -1115,6 +1146,13 @@ static esp_err_t bootmedia_handler(httpd_req_t *req)
 
     uint32_t total_size = (uint32_t)strtoul(size_str, NULL, 10);
     uint32_t manifest_size = (uint32_t)strtoul(manifest_size_str, NULL, 10);
+    bool overlay = manifest_size == BOOT_OVERLAY_HEADER_SIZE;
+    if (overlay && (is_base64 || total_size > BOOT_OVERLAY_PACKAGE_MAX || !req->content_len))
+        return send_err(req, "invalid bootmedia package");
+    // Older clients write a single stream from the start of the partition.
+    // Never let that writer overwrite an active snapshot or report a hidden update.
+    if (!overlay && boot_overlay_selection() >= 0)
+        return send_err(req, "use boot overlay format");
     uint32_t chunk_offset = 0;
     bool is_last = false;
     if (httpd_req_get_hdr_value_str(req, "X-Offset", offset_str, sizeof(offset_str)) == ESP_OK) {
@@ -1124,6 +1162,8 @@ static esp_err_t bootmedia_handler(httpd_req_t *req)
         is_last = (strcmp(last_str, "1") == 0);
     }
 
+    if (overlay && is_last != (chunk_offset <= total_size && req->content_len == total_size - chunk_offset))
+        return send_err(req, "invalid final chunk");
     if (total_size == 0 || manifest_size == 0 || manifest_size > boot_media_raw_manifest_max() ||
         manifest_size >= total_size || chunk_offset > total_size ||
         (!is_base64 && (uint32_t)req->content_len > total_size - chunk_offset)) {
@@ -1252,6 +1292,7 @@ static esp_err_t bootmedia_handler(httpd_req_t *req)
             if (consecutive_timeouts >= 3) {
                 ESP_LOGE(TAG, "bootmedia recv timeout limit reached: total=%u consecutive=%u",
                          recv_timeouts, consecutive_timeouts);
+                failed = true;
                 break;
             }
             continue;
@@ -1346,6 +1387,12 @@ static esp_err_t bootmedia_handler(httpd_req_t *req)
         return send_err(req, "sha mismatch");
     }
 
+    if (overlay) return finish_overlay(req, false);
+    // Reject a malformed BRZJ header instead of invoking the legacy writer.
+    if (total_size >= 4 && memcmp(s_recv.upload_buf, "BRZJ", 4) == 0) {
+        recv_reset();
+        return send_err(req, "invalid bootmedia header size");
+    }
     if (atomic_exchange(&s_finishing, true)) return send_err(req, "OTA closing");
     notify_status(OTA_WIFI_STATE_RECEIVING, "bootmedia installing", total_size, total_size);
     esp_err_t response_err = send_json_response(
@@ -1573,7 +1620,7 @@ bool ota_wifi_server_start(ota_wifi_info_t *info, ota_wifi_status_cb_t callback)
     config.recv_wait_timeout = 2;                  // 2s per recv call, Content-Length模式下不应该超时
     config.send_wait_timeout = 300;
     // Reduce httpd memory usage
-    config.max_uri_handlers = 14;                    // 11 handlers (incl. OPTIONS preflight for POST routes)
+    config.max_uri_handlers = 16;
     config.max_resp_headers = 4;                     // minimal headers
     config.max_open_sockets = 7;                     // max allowed by LWIP_MAX_SOCKETS (10 - 3 internal)
     config.backlog_conn = 5;                         // accept队列长度
@@ -1686,6 +1733,16 @@ bool ota_wifi_server_start(ota_wifi_info_t *info, ota_wifi_status_cb_t callback)
         .handler = options_handler,
     };
     httpd_register_uri_handler(s_httpd, &bootmedia_opt_uri);
+
+    httpd_uri_t bootmedia_default_uri = {
+        .uri = "/ota/bootmedia/default",
+        .method = HTTP_POST,
+        .handler = bootmedia_default_handler,
+    };
+    httpd_register_uri_handler(s_httpd, &bootmedia_default_uri);
+    bootmedia_default_uri.method = HTTP_OPTIONS;
+    bootmedia_default_uri.handler = options_handler;
+    httpd_register_uri_handler(s_httpd, &bootmedia_default_uri);
 
     // 填充 info
     strncpy(info->ssid, s_ap_ssid, sizeof(info->ssid) - 1);

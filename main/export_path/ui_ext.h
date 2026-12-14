@@ -56,7 +56,7 @@ void ui_ext_showroom_handle_tap(void);    // 10 rapid taps on the version page e
 void ui_ext_showroom_tick(bool is_slave); // the whole showroom state machine (moved out of my_timerMain)
 
 /* ---- Boot animation / video / intro ---- */
-bool ui_ext_boot_video_tick(void);        // video boot mode; returns true to make my_timerMain return early
+bool ui_ext_boot_video_tick(void);        // legacy video owns the intro screen while true
 void ui_ext_intro_tick(bool is_slave);    // RACE/AS/ONE boot animation state machine
 void ui_ext_status_indicators_update(bool obd_connected, bool obd_data_valid, bool phone_connected,
                                      bool time_synchronized); // former NO SIGNAL position

@@ -144,8 +144,6 @@ class FuelEstimatorTests(unittest.TestCase):
         zc6 = profiles.split('.name = "ZC6"', 1)[1].split('.name = "ZN/C6 PID"', 1)[0]
         self.assertNotIn("can_broadcast_mode = true", zc6)
         self.assertIn("index = vehicle_profile_normalize_index(index)", profiles)
-        self.assertIn("index == VEHICLE_PROFILE_ZC6_INDEX", profiles)
-        self.assertIn("index == VEHICLE_PROFILE_ZD8_INDEX", profiles)
         self.assertIn('static const char *vehicle_names = "ZC6 6MT\\nZD8 6MT\\nZC6 6AT\\nZD8 6AT"', settings)
         self.assertNotIn("vehicle_profile_get_all(&vehicle_count)", settings)
 
