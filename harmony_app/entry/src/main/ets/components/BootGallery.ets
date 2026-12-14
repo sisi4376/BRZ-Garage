@@ -1,10 +1,10 @@
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { COLORS, INK, MUTED, soften } from '../core/AndroidPresentation';
-import { BootClip } from '../core/BootClip';
+import { BootClip, BootFraming } from '../core/BootClip';
 import { readable } from '../core/Ui';
 import { automatic } from '../platform/Automatic';
-import { BootItem, BootLibrary } from '../platform/BootLibrary';
+import { BootInput, BootItem, BootLibrary, BootPoster } from '../platform/BootLibrary';
 import { BootUpload } from '../platform/BootUpload';
 
 const accent = readable(COLORS[1]);
@@ -24,6 +24,12 @@ export struct BootGallery {
   @State private hotspot: string = '';
   @State private restore: boolean = false;
   @State private percent: number = -1;
+  @State private editing: boolean = false;
+  @State private crop: BootFraming = new BootFraming();
+  private input: BootInput | null = null;
+  private poster: BootPoster | null = null;
+  private canvas: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
+  private start: BootFraming = new BootFraming();
   private library: BootLibrary | null = null;
   private currentClip: BootClip | null = null;
   private upload: BootUpload = new BootUpload();
@@ -42,6 +48,7 @@ export struct BootGallery {
 
   aboutToDisappear(): void {
     this.alive = false;
+    this.closeEditor();
     this.stopPreview();
     this.upload.reset();
     if (this.hotspot) automatic.suspended = false;
@@ -87,16 +94,57 @@ export struct BootGallery {
     finally { this.locked = false; }
   }
 
-  private async pick(video: boolean): Promise<void> {
-    if (!this.library || this.locked) return;
+  private async pick(video: boolean, saved?: BootClip): Promise<void> {
+    const library = this.library;
+    if (!library || this.locked) return;
     this.stopPreview();
+    this.message = '';
+    this.locked = true;
+    try {
+      const input = saved ? new BootInput('', video, saved) : await library.pick(video);
+      if (!input || !this.alive) return;
+      this.message = '正在读取画面…';
+      const poster = await library.poster(input);
+      if (!this.alive) { await poster.pixels.release(); return; }
+      this.input = input;
+      this.poster = poster;
+      this.crop = new BootFraming();
+      this.editing = true;
+      this.toTop();
+    } catch (e) { this.message = (e as Error).message || '无法读取素材，请重新选择'; }
+    finally { this.locked = false; }
+  }
+
+  private closeEditor(): void {
+    this.editing = false;
+    this.input = null;
+    this.poster?.pixels.release();
+    this.poster = null;
+    this.message = '';
+  }
+
+  private redraw(value: BootFraming): void {
+    this.crop = value;
+    this.poster?.draw(this.canvas, 234, value);
+  }
+
+  private change(old: BootFraming, zoom: number, dx: number = 0, dy: number = 0): void {
+    if (this.poster) this.redraw(this.poster.bounds.adjust(old, zoom, dx, dy));
+  }
+
+  private minimum(): number { return (this.poster?.bounds.fit ?? 1) / 4; }
+
+  private async save(): Promise<void> {
+    if (!this.library || !this.input || this.locked) return;
+    const input = this.input, framing = this.crop;
+    this.closeEditor();
     this.locked = true;
     this.cancelled = false;
     this.importing = true;
     this.message = '';
     let item: BootItem | undefined;
     try {
-      const path = await this.library.pick(video, (percent: number) => {
+      const path = await this.library.save(input, framing, (percent: number) => {
         if (!this.alive || this.cancelled) throw new Error('已取消导入');
         this.percent = percent;
         this.message = '正在转换为仪表画面  ' + percent + '%';
@@ -211,7 +259,60 @@ export struct BootGallery {
     }.width('100%').padding({top:8,bottom:8})
   }
 
+  @Builder private framingEditor() {
+    Column({space:12}) {
+      Text('调整圆屏取景').fontSize(20).fontWeight(FontWeight.Medium).fontColor(INK)
+      Canvas(this.canvas).width(234).height(234).borderRadius(117).clip(true).backgroundColor('#000000')
+        .onReady(() => this.redraw(this.crop))
+        .gesture(GestureGroup(GestureMode.Exclusive,
+          PinchGesture({ fingers:2 })
+            .onActionStart(() => { this.start = this.crop; })
+            .onActionUpdate((e: GestureEvent) => {
+              const z = Math.min(8, Math.max(this.minimum(), this.start.zoom * e.scale));
+              const shift = 1 - z / this.start.zoom;
+              this.change(this.start, z, (e.pinchCenterX / 234 - .5) * shift, (e.pinchCenterY / 234 - .5) * shift);
+            }),
+          PanGesture({ fingers:1, direction:PanDirection.All })
+            .onActionStart(() => { this.start = this.crop; })
+            .onActionUpdate((e: GestureEvent) => {
+              this.change(this.start, this.start.zoom, e.offsetX / 234, e.offsetY / 234);
+            })
+        ))
+      Text('缩放  ' + Math.round(this.crop.zoom * 100) + '%').fontSize(15).fontColor(INK)
+      Slider({min:0, max:1000, step:1,
+        value:Math.log(this.crop.zoom / this.minimum()) * 1000 / Math.log(8 / this.minimum())})
+        .width('100%').selectedColor(accent).onChange((n: number) => {
+          this.change(this.crop, this.minimum() * Math.pow(8 / this.minimum(), n / 1000));
+        })
+      Row({space:8}) {
+        Button('完整显示').layoutWeight(1).backgroundColor(soften(COLORS[1])).fontSize(14).fontColor(accent)
+          .onClick(() => this.redraw(new BootFraming(this.poster?.bounds.fit ?? 1)))
+        Button('居中铺满').layoutWeight(1).backgroundColor(soften(COLORS[1])).fontSize(14).fontColor(accent)
+          .onClick(() => this.redraw(new BootFraming()))
+      }.width('100%')
+      Text('拖动画面移动位置，双指或滑杆缩放。留空区域显示黑色，整段使用同一取景。')
+        .fontSize(13).lineHeight(20).fontColor(MUTED).width('100%')
+      if (this.input?.clip) {
+        Text('要找回已裁掉的部分，请重新导入原文件。').fontSize(13).fontColor(MUTED)
+      }
+      Row({space:10}) {
+        Button('取消').layoutWeight(1).fontSize(15).backgroundColor('#F2F4F8').fontColor(INK)
+          .onClick(() => this.closeEditor())
+        Button(this.input?.clip ? '另存为' : '保存素材').layoutWeight(2).fontSize(15).backgroundColor(accent)
+          .onClick(() => this.save())
+      }.width('100%')
+    }.width('100%').padding(18).backgroundColor('#FFFFFF').borderRadius(22).margin({top:16})
+  }
+
   build() {
+    if (this.editing) {
+      this.framingEditor()
+    } else {
+      this.gallery()
+    }
+  }
+
+  @Builder private gallery() {
     Column({space:14}) {
       Column({space:12}) {
         Stack() {
@@ -227,11 +328,17 @@ export struct BootGallery {
             .height(40).enabled(!this.locked).onClick(() => this.preview())
         }
         if (!this.hotspot && !this.busy) {
+          if (this.selected && this.currentClip) {
+            Button('调整取景 · 另存为').fontSize(14).width('100%').backgroundColor('#3D4B62')
+              .enabled(!this.locked).onClick(() => {
+                if (this.currentClip) this.pick(this.selected?.label.startsWith('视频') ?? false, this.currentClip);
+              })
+          }
           Row({space:10}) {
             Button('导入视频').layoutWeight(1).fontSize(14).backgroundColor(accent).onClick(() => this.pick(true))
             Button('图片 / GIF').layoutWeight(1).fontSize(14).backgroundColor('#3D4B62').onClick(() => this.pick(false))
           }.width('100%').enabled(!this.locked)
-          Text('视频和 GIF 最长 10 秒，图片显示 2 秒。自动居中裁剪，静音播放。\n播放时仪表在后台连接并采集数据。轻触仪表可跳过，否则播完才显示读数和告警。')
+          Text('视频和 GIF 最长 10 秒，图片显示 2 秒。导入后可缩放、拖动取景，静音播放。\n播放时仪表在后台连接并采集数据。轻触仪表可跳过，否则播完才显示读数和告警。')
             .fontSize(12).fontColor('#C9D4E5').lineHeight(18).width('100%')
         }
       }.width('100%').padding(18).linearGradient({angle:135,colors:[['#253246',0],['#0F1520',1]]}).borderRadius(22)

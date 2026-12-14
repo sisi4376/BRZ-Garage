@@ -1,6 +1,6 @@
 {
-  "android": "4.6.9",
-  "harmony": "0.6.12",
+  "android": "4.6.9 + boot media framing",
+  "harmony": "0.6.12 + boot media framing",
   "firmware": "4.1.7-beta.1",
   "files": {
     "android_app/app/build.gradle.kts": "2b3c29ee7810b311cabf9afd02371f149cf27b236716c9641f213e9d5e1a19ed",
@@ -27,8 +27,9 @@
     "android_app/app/src/main/java/com/brz/gauge/trips/AppUpdater.kt": "1c3c5ce4e6cd30ff51b65c794722512164c2234f7dca2ba8d6748ad71cdf6c09",
     "android_app/app/src/main/java/com/brz/gauge/trips/BackgroundBleWake.kt": "45b1800e4c1570ec0eaea00662055c8dff3bb844981e4e0d94e3e5c14483e7a3",
     "android_app/app/src/main/java/com/brz/gauge/trips/BookkeepingChartView.kt": "d2ff2cfb8388c93281777204d9d7e77afc7cfd0c0e18e4e63c6b859a6fb15b2f",
-    "android_app/app/src/main/java/com/brz/gauge/trips/BootMediaActivity.kt": "71165b71dcd2581b3deb2cac5db1954a0ed3d41aaea61026e131f3e1eef8e2a4",
-    "android_app/app/src/main/java/com/brz/gauge/trips/BootMediaStore.kt": "2ce7e30cc2a876d139d07d0c156ae5537ba1af9c156629dccdbdef4d4bbdbf6b",
+    "android_app/app/src/main/java/com/brz/gauge/trips/BootFraming.kt": "cec2d8cda22564be49d57aeec14415b6c7a326326a5c41bbce784ddb69eaf44b",
+    "android_app/app/src/main/java/com/brz/gauge/trips/BootMediaActivity.kt": "3fb82a599888b487488359f412cc111c21c59d93e5d31d6e8cb71c6055392658",
+    "android_app/app/src/main/java/com/brz/gauge/trips/BootMediaStore.kt": "1bb2e3b65f221ec642e6a6bb646576d7de507e741f34608c70c334f8cb0f4282",
     "android_app/app/src/main/java/com/brz/gauge/trips/BootOverlay.kt": "c9060fcbf006692cfe6312610e5808d9a55053a75a9b70213cf5a0fdd771b931",
     "android_app/app/src/main/java/com/brz/gauge/trips/BootReceiver.kt": "5152c9b33950156c57c85d54e370b042903d88dbc934dd180b53261dfb8baae3",
     "android_app/app/src/main/java/com/brz/gauge/trips/CurrentDriving.kt": "a661d5bf42e54441a09f01f84117e75beaff4d2e63fcb528ce0e171e277e640b",

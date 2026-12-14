@@ -3,7 +3,7 @@ import { fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { media } from '@kit.MediaKit';
-import { BOOT_FRAME_LIMIT, BOOT_HEADER, BOOT_LIMIT, BOOT_SIDE, BootClip, decodeBootClip,
+import { BOOT_FRAME_LIMIT, BOOT_HEADER, BOOT_LIMIT, BOOT_SIDE, BootBounds, BootFraming, BootClip, decodeBootClip,
   encodeBootClip, gifPlan, sampleCount, STILL_DURATION } from '../core/BootClip';
 import { need } from '../core/Garage';
 import { readFile, writeFile } from './ArchiveRuntime';
@@ -19,22 +19,58 @@ export interface BootItem {
 
 type Progress = (percent: number) => void;
 
-function scaledSize(width: number, height: number): image.Size {
+function scaledSize(width: number, height: number, zoom: number): image.Size {
   need(Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0, '无法读取素材尺寸');
-  const ratio = Math.min(1, BOOT_SIDE / Math.min(width, height), 4096 / Math.max(width, height));
+  const ratio = Math.min(1, BOOT_SIDE * Math.max(1, zoom) / Math.min(width, height), 2560 / Math.max(width, height));
   return { width: Math.max(1, Math.round(width * ratio)), height: Math.max(1, Math.round(height * ratio)) };
 }
 
-// Always work in physical pixels, independently of the phone screen density.
+export class BootInput {
+  uri: string;
+  video: boolean;
+  clip?: BootClip;
+  constructor(uri: string, video: boolean, clip?: BootClip) {
+    this.uri = uri;
+    this.video = video;
+    this.clip = clip;
+  }
+}
+
+type Fetch = (sample: number) => Promise<image.PixelMap>;
+type Reader<T> = (duration: number, still: boolean, fetch: Fetch, orientation: number) => Promise<T>;
+
+export class BootPoster {
+  pixels: image.PixelMap;
+  size: image.Size;
+  orientation: number;
+  bounds: BootBounds;
+  constructor(pixels: image.PixelMap, size: image.Size, orientation: number) {
+    this.pixels = pixels;
+    this.size = size;
+    this.orientation = orientation;
+    this.bounds = new BootBounds(size.width, size.height, orientation);
+  }
+  draw(canvas: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, side: number, crop: BootFraming): void {
+    const scale = side * crop.zoom / Math.min(this.size.width, this.size.height);
+    const w = scale * this.size.width, h = scale * this.size.height;
+    canvas.save();
+    canvas.fillStyle = '#000000';
+    canvas.fillRect(0, 0, side, side);
+    canvas.translate(side * (.5 + crop.x), side * (.5 + crop.y));
+    canvas.rotate([0, 0, 0, Math.PI, Math.PI, -Math.PI / 2, Math.PI / 2, Math.PI / 2, -Math.PI / 2][this.orientation]);
+    if ([2, 4, 5, 7].includes(this.orientation)) canvas.scale(-1, 1);
+    canvas.drawImage(this.pixels, -w / 2, -h / 2, w, h);
+    canvas.restore();
+  }
+}
+
+// Preview and encoded frames use the same transform and opaque black matte.
 async function convert(duration: number, still: boolean, progress: Progress,
-  fetch: (sample: number) => Promise<image.PixelMap>, orientation: number = 1): Promise<BootClip> {
+  fetch: Fetch, orientation: number, crop: BootFraming): Promise<BootClip> {
   const count = still ? 1 : sampleCount(duration);
   let remaining = BOOT_LIMIT - BOOT_HEADER;
   const frames: Uint8Array[] = [];
   const canvas = new OffscreenCanvasRenderingContext2D(BOOT_SIDE, BOOT_SIDE, new RenderingContextSettings(true), LengthMetricsUnit.PX);
-  canvas.translate(BOOT_SIDE / 2, BOOT_SIDE / 2);
-  canvas.rotate([0, 0, 0, Math.PI, Math.PI, -Math.PI / 2, Math.PI / 2, Math.PI / 2, -Math.PI / 2][orientation]);
-  if ([2, 4, 5, 7].includes(orientation)) canvas.scale(-1, 1);
   const packer = image.createImagePacker();
   try {
     for (let i = 0; i < count; i++) {
@@ -43,11 +79,7 @@ async function convert(duration: number, still: boolean, progress: Progress,
       const source = await fetch(i);
       try {
         const size = (await source.getImageInfo()).size;
-        const side = Math.min(size.width, size.height);
-        canvas.fillStyle = '#000000';
-        canvas.fillRect(-BOOT_SIDE / 2, -BOOT_SIDE / 2, BOOT_SIDE, BOOT_SIDE);
-        canvas.drawImage(source, (size.width - side) / 2, (size.height - side) / 2, side, side,
-          -BOOT_SIDE / 2, -BOOT_SIDE / 2, BOOT_SIDE, BOOT_SIDE);
+        new BootPoster(source, size, orientation).draw(canvas, BOOT_SIDE, crop);
         const square = canvas.getPixelMap(0, 0, BOOT_SIDE, BOOT_SIDE);
         try {
           for (const quality of [still ? 93 : 82, 68, 52, 36, 22, 10]) {
@@ -67,7 +99,7 @@ async function convert(duration: number, still: boolean, progress: Progress,
   } finally { await packer.release(); }
 }
 
-async function convertVideo(uri: string, progress: Progress): Promise<BootClip> {
+async function readVideo<T>(uri: string, zoom: number, read: Reader<T>): Promise<T> {
   const input = await fs.open(uri, fs.OpenMode.READ_ONLY);
   let meta: media.AVMetadata;
   try {
@@ -79,27 +111,27 @@ async function convertVideo(uri: string, progress: Progress): Promise<BootClip> 
   } finally { await fs.close(input); }
   const duration = Number(meta.duration);
   sampleCount(duration);
-  const size = scaledSize(Number(meta.videoWidth), Number(meta.videoHeight));
+  const size = scaledSize(Number(meta.videoWidth), Number(meta.videoHeight), zoom);
   // A new descriptor avoids sharing the metadata extractor's file offset.
   const file = await fs.open(uri, fs.OpenMode.READ_ONLY);
   try {
     const generator = await media.createAVImageGenerator();
     try {
       generator.fdSrc = { fd:file.fd };
-      return await convert(duration, false, progress, (i: number) =>
+      return await read(duration, false, (i: number) =>
         generator.fetchFrameByTime(i * 100000, media.AVImageQueryOptions.AV_IMAGE_QUERY_CLOSEST,
-          { width:size.width, height:size.height }));
+          { width:size.width, height:size.height }), 1);
     } finally { await generator.release(); }
   } finally { await fs.close(file); }
 }
 
-async function convertImage(uri: string, progress: Progress): Promise<BootClip> {
+async function readImage<T>(uri: string, zoom: number, read: Reader<T>): Promise<T> {
   const file = await fs.open(uri, fs.OpenMode.READ_ONLY);
   try {
     const source = image.createImageSource(file.fd);
     try {
       const info = await source.getImageInfo();
-      const desiredSize = scaledSize(info.size.width, info.size.height);
+      const desiredSize = scaledSize(info.size.width, info.size.height, zoom);
       if (info.mimeType === 'image/gif' || info.mimeType === 'image/webp') {
         need(info.size.width * info.size.height <= 8388608, '动图分辨率过大，请先缩小');
         const count = await source.getFrameCount();
@@ -108,15 +140,15 @@ async function convertImage(uri: string, progress: Progress): Promise<BootClip> 
           need(delays.length === count, '动画帧时长不完整');
           if (count > 1 || delays[0] > 0) {
             const plan = gifPlan(delays);
-            return await convert(plan.duration, false, progress, (i: number) =>
-              source.createPixelMap({ index:plan.indices[i], desiredSize }));
+            return await read(plan.duration, false, (i: number) =>
+              source.createPixelMap({ index:plan.indices[i], desiredSize }), 1);
           }
         }
       }
       const tag = await source.getImageProperty(image.PropertyKey.ORIENTATION).catch(() => '');
       const orientation = ['', 'Top-left', 'Top-right', 'Bottom-right', 'Bottom-left',
         'Left-top', 'Right-top', 'Right-bottom', 'Left-bottom'].indexOf(tag);
-      return await convert(STILL_DURATION, true, progress, () => source.createPixelMap({ desiredSize }),
+      return await read(STILL_DURATION, true, () => source.createPixelMap({ desiredSize }),
         Math.max(1, orientation));
     } finally { await source.release(); }
   } finally { await fs.close(file); }
@@ -144,19 +176,43 @@ export class BootLibrary {
     return items;
   }
 
-  async pick(video: boolean, progress: Progress): Promise<string> {
+  async pick(video: boolean): Promise<BootInput | null> {
     const options = new photoAccessHelper.PhotoSelectOptions();
     options.MIMEType = video ? photoAccessHelper.PhotoViewMIMETypes.VIDEO_TYPE : photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
     options.maxSelectNumber = 1;
     const selected = await new photoAccessHelper.PhotoViewPicker().select(options);
-    if (!selected.photoUris.length) return '';
-    const uri = selected.photoUris[0];
-    const clip = video ? await convertVideo(uri, progress) : await convertImage(uri, progress);
+    return selected.photoUris.length ? new BootInput(selected.photoUris[0], video) : null;
+  }
+
+  private async withSource<T>(input: BootInput, zoom: number, read: Reader<T>): Promise<T> {
+    const clip = input.clip;
+    if (!clip) {
+      if (input.video) return readVideo<T>(input.uri, zoom, read);
+      return readImage<T>(input.uri, zoom, read);
+    }
+    return read(clip.duration, clip.still, async (index: number) => {
+      const source = image.createImageSource(clip.frames[index].slice().buffer as ArrayBuffer);
+      try { return await source.createPixelMap(); }
+      finally { await source.release(); }
+    }, 1);
+  }
+
+  async poster(input: BootInput): Promise<BootPoster> {
+    return this.withSource<BootPoster>(input, 2, async (duration: number, still: boolean, fetch: Fetch, orientation: number) => {
+      const pixels = await fetch(still ? 0 : Math.floor(duration / 200));
+      try { return new BootPoster(pixels, (await pixels.getImageInfo()).size, orientation); }
+      catch (e) { await pixels.release(); throw e as Error; }
+    });
+  }
+
+  async save(input: BootInput, crop: BootFraming, progress: Progress): Promise<string> {
+    const clip = await this.withSource<BootClip>(input, crop.zoom, (duration: number, still: boolean, fetch: Fetch, orientation: number) =>
+      convert(duration, still, progress, fetch, orientation, crop));
     const bytes = encodeBootClip(clip);
     const hash = await repository.archive.sha256(bytes);
     const existing = this.list().find((item: BootItem) => item.hash === hash);
     if (existing) return existing.path;
-    const kind = video ? 'video' : clip.still ? 'still' : 'gif';
+    const kind = input.video ? 'video' : clip.still ? 'still' : 'gif';
     const path = this.folder + '/' + Date.now() + '-' + kind + '-' + clip.duration + '-' + hash + '.brzj';
     progress(100);
     try {

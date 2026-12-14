@@ -155,7 +155,7 @@ test('hotspot cancellation also verifies identity before sending the session tok
 });
 
 function libraryHarness(kind, duration=220) {
-  const files = new Map(), times = [], crop = [], released = [];
+  const files = new Map(), times = [], crop = [], origins = [], released = [];
   const size = {width:640,height:320};
   const pixels = () => ({getImageInfo:async()=>({size}),release:async()=>released.push('pixel')});
   const image = {
@@ -195,10 +195,11 @@ function libraryHarness(kind, duration=220) {
   vm.runInNewContext(js,{exports,require:id=>modules[id] || require('../test-output/core/'+id.split('/').pop()),
     Uint8Array,ArrayBuffer,Error,Number,RenderingContextSettings:class{},
     OffscreenCanvasRenderingContext2D:class {
-      translate(){} rotate(){} fillRect(){} drawImage(_, ...args){crop.push(args);} getPixelMap(){return pixels();}
+      save(){} restore(){} translate(...args){origins.push(args);} rotate(){} fillRect(){} drawImage(_, ...args){crop.push(args);} getPixelMap(){return pixels();}
     }});
   const library=new exports.BootLibrary('local');
-  return {library,files,times,crop,released,pick:()=>library.pick(kind==='video',()=>{})};
+  return {library,files,times,crop,origins,released,pick:async (view=new B.BootFraming())=>
+    library.save(await library.pick(kind==='video'),view,()=>{})};
 }
 
 test('Harmony media adapters sample microseconds, center-crop, and keep only verified clips and covers', async () => {
@@ -206,7 +207,8 @@ test('Harmony media adapters sample microseconds, center-crop, and keep only ver
     const h=libraryHarness(kind);
     const path=await h.pick();
     assert.deepEqual(h.times,kind==='video'?[0,100000,200000]:kind==='gif'?[0,1,1]:[undefined]);
-    assert.deepEqual(h.crop[0],[160,0,320,320,-160,-160,320,320]);
+    assert.deepEqual(h.crop[0],[-320,-160,640,320]);
+    assert.deepEqual(h.origins[0],[160,160]);
     assert.equal(h.released.filter(i=>i==='pixel').length,h.times.length*2);
     const item=h.library.list()[0];
     assert.equal(item.path,path);assert.equal(h.files.size,2);
@@ -219,4 +221,43 @@ test('Harmony media adapters sample microseconds, center-crop, and keep only ver
   const long=libraryHarness('video',10001);
   await assert.rejects(long.pick(),/10 秒/);
   assert.deepEqual(long.released,['metadata','fd']);assert.equal(long.times.length,0);
+});
+
+test('circle fit preserves corners, focus stays anchored and pan is bounded after rotation', () => {
+  for(const [w,h,rotation] of [[1,1,1],[1920,1080,1],[480,800,1],[800,480,6],[500,240,8]]){
+    const b = new B.BootBounds(w,h,rotation);
+    assert.ok(Math.abs(Math.hypot(w,h)*b.fit/Math.min(w,h)-1)<1e-9);
+    assert.equal(b.width,(rotation>=5?h:w)/Math.min(w,h));
+    const origin = new B.BootFraming();
+    const pan = b.adjust(origin,2,.12,-.17);
+    const zoom = b.adjust(pan,8);
+    assert.equal(zoom.x,.48); assert.equal(zoom.y,-.68);
+    const tiny = b.adjust(origin,0,100,-100);
+    assert.equal(tiny.zoom,b.fit/4);
+    assert.ok(Math.hypot(Math.max(0,Math.abs(tiny.x)-tiny.zoom*b.width/2),
+      Math.max(0,Math.abs(tiny.y)-tiny.zoom*b.height/2))<.5);
+    const edge = b.adjust(origin,100,-500,200);
+    assert.equal(edge.zoom,8);
+    assert.equal(edge.x,-4*b.width);assert.equal(edge.y,4*b.height);
+  }
+});
+
+test('poster does not save a file, all frames receive the same pan and zoom, empty space is retained', async () => {
+  for(const kind of ['video','gif','jpeg']){
+    const h=libraryHarness(kind);
+    const input=await h.library.pick(kind==='video');
+    const poster=await h.library.poster(input);
+    assert.equal(h.files.size,0);
+    assert.equal(poster.bounds.fit,1/Math.sqrt(5));
+    await poster.pixels.release();
+    await h.library.save(input,new B.BootFraming(4,-1,.25),()=>{});
+    assert.equal(h.crop.length,kind==='jpeg'?1:3);
+    for(let i=0;i<h.crop.length;i++){
+      assert.deepEqual(h.crop[i],[-1280,-640,2560,1280]);
+      assert.deepEqual(h.origins[i],[-160,240]);
+    }
+    const small=libraryHarness(kind);
+    await small.pick(new B.BootFraming(.25));
+    assert.deepEqual(small.crop[0],[-80,-40,160,80]);
+  }
 });

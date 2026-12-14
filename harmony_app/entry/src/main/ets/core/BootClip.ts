@@ -6,6 +6,41 @@ export const BOOT_LIMIT = 2621440;
 export const BOOT_FRAME_LIMIT = 131072;
 export const STILL_DURATION = 2000;
 
+// Positions are measured in display diameters after rotation, independent of phone density.
+export class BootFraming {
+  zoom: number;
+  x: number;
+  y: number;
+  constructor(zoom: number = 1, x: number = 0, y: number = 0) {
+    this.zoom = zoom;
+    this.x = x;
+    this.y = y;
+  }
+}
+
+export class BootBounds {
+  width: number;
+  height: number;
+  fit: number;
+  constructor(width: number, height: number, orientation: number = 1) {
+    need(width > 0 && height > 0, '无法读取素材尺寸');
+    const side = Math.min(width, height);
+    this.width = (orientation >= 5 ? height : width) / side;
+    this.height = (orientation >= 5 ? width : height) / side;
+    this.fit = 1 / Math.hypot(this.width, this.height);
+  }
+  adjust(old: BootFraming, zoom: number, dx: number = 0, dy: number = 0): BootFraming {
+    const z = Math.max(this.fit / 4, Math.min(8, zoom));
+    const w = z * this.width / 2, h = z * this.height / 2;
+    const mx = Math.max(.45, w), my = Math.max(.45, h);
+    const x = Math.min(mx, Math.max(-mx, old.x * z / old.zoom + dx));
+    const y = Math.min(my, Math.max(-my, old.y * z / old.zoom + dy));
+    const d = Math.hypot(Math.max(0, Math.abs(x) - w), Math.max(0, Math.abs(y) - h));
+    const factor = Math.max(1, d / .44);
+    return new BootFraming(z, x / factor, y / factor);
+  }
+}
+
 export interface BootClip {
   still: boolean;
   duration: number;

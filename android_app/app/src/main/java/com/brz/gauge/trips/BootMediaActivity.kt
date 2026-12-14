@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -16,11 +17,16 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.TextUtils
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.*
 import java.util.concurrent.Executors
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
 class BootMediaActivity : Activity() {
@@ -41,6 +47,8 @@ class BootMediaActivity : Activity() {
     private lateinit var applyClip: Button
     private lateinit var restore: Button
     private lateinit var remove: Button
+    private lateinit var adjust: Button
+    private var editor: AlertDialog? = null
     private lateinit var pick: Button
     private lateinit var gallery: LinearLayout
     private lateinit var galleryScroll: HorizontalScrollView
@@ -73,7 +81,7 @@ class BootMediaActivity : Activity() {
             setPadding(0, 0, 0, 0)
         }, width = -2, height = 44)
         add(page, label("开机动画自定义", 25f, ink, true))
-        add(page, label("视频或 GIF 最长 10 秒，图片显示 2 秒。画面居中裁切，静音播放。", 13f), 6)
+        add(page, label("视频或 GIF 最长 10 秒，图片显示 2 秒。导入后可缩放、拖动取景，静音播放。", 13f), 6)
         add(page, label("播放时仪表在后台连接并采集数据。轻触仪表可跳过，否则播完才显示读数和告警。", 13f), 6)
 
         val card = column(16).apply { background = shape(Color.WHITE, 22) }
@@ -93,6 +101,10 @@ class BootMediaActivity : Activity() {
         add(card, details, 4)
         play = action("播放预览", tint, accent) { togglePreview() }
         add(card, play, 10, height = 46)
+        adjust = action("调整取景 · 另存为", tint, accent) {
+            selected?.let { prepareFraming(BootMediaStore.Input.Saved(it.id, it.title)) }
+        }
+        add(card, adjust, 8, height = 46)
         applyClip = action("应用到仪表", accent, Color.WHITE) {
             selected?.let { confirm(it) }
         }
@@ -176,9 +188,109 @@ class BootMediaActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != 1 || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
-        refresh(null, importing = true) {
-            store.import(uri) { percent -> main.post { progress.progress = percent } }
+        prepareFraming(BootMediaStore.Input.Original(uri))
+    }
+
+    private fun prepareFraming(input: BootMediaStore.Input) {
+        stopPreview()
+        working = true
+        updateStatus()
+        status.text = "正在读取画面…"
+        progress.isIndeterminate = true
+        worker.execute {
+            try {
+                val frame = store.poster(input)
+                main.post {
+                    if (isDestroyed || isFinishing) { frame.bitmap.recycle(); return@post }
+                    working = false
+                    updateStatus()
+                    showFraming(input, frame)
+                }
+            } catch (_: OutOfMemoryError) {
+                showError("素材分辨率过高，请缩小后重试")
+            } catch (e: Exception) {
+                showError(if (e is IllegalArgumentException || e is IllegalStateException)
+                    e.message ?: "无法读取画面" else "无法读取素材，请检查格式或重新选择文件")
+            }
         }
+    }
+
+    private fun showFraming(input: BootMediaStore.Input, frame: BootFrame) {
+        var crop = BootFraming()
+        val body = column(16)
+        val percent = label("", 15f, ink, true).apply { gravity = Gravity.CENTER }
+        val slider = SeekBar(this).apply { max = 1000; contentDescription = "画面缩放" }
+        val low = frame.fit / 4
+        val span = ln(8f / low)
+        val dial = object : View(this) {
+            private var lastX = 0f
+            private var lastY = 0f
+            private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    val z = (crop.zoom * detector.scaleFactor).coerceIn(low, 8f)
+                    val shift = 1f - z / crop.zoom
+                    update(crop.adjusted(frame, z, (detector.focusX / width - .5f) * shift,
+                        (detector.focusY / height - .5f) * shift))
+                    return true
+                }
+            })
+            init {
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.BLACK) }
+                clipToOutline = true
+                contentDescription = "圆屏取景，单指拖动，双指缩放"
+            }
+            override fun onDraw(canvas: Canvas) = frame.draw(canvas, width.toFloat(), crop)
+            fun update(value: BootFraming) {
+                crop = value
+                percent.text = "缩放  " + (value.zoom * 100).roundToInt() + "%"
+                slider.progress = (1000 * ln(value.zoom / low) / span).roundToInt()
+                invalidate()
+            }
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                pinch.onTouchEvent(event)
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> parent.requestDisallowInterceptTouchEvent(true)
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> parent.requestDisallowInterceptTouchEvent(false)
+                    MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) {
+                        update(crop.adjusted(frame, crop.zoom, (event.x - lastX) / width, (event.y - lastY) / height))
+                    }
+                }
+                val index = if (event.actionMasked == MotionEvent.ACTION_POINTER_UP && event.actionIndex == 0) 1 else 0
+                lastX = event.getX(index)
+                lastY = event.getY(index)
+                return true
+            }
+        }
+        val side = minOf(248, (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 96)
+        add(body, dial, 4, side, side)
+        add(body, percent, 12)
+        add(body, slider, 0, height = 42)
+        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, value: Int, user: Boolean) {
+                if (user) dial.update(crop.adjusted(frame, low * (8f / low).pow(value / 1000f)))
+            }
+            override fun onStartTrackingTouch(bar: SeekBar) {}
+            override fun onStopTrackingTouch(bar: SeekBar) {}
+        })
+        dial.update(crop)
+        val presets = LinearLayout(this)
+        presets.addView(action("完整显示", tint, accent) { dial.update(BootFraming(frame.fit)) },
+            LinearLayout.LayoutParams(0, dp(44), 1f))
+        presets.addView(action("居中铺满", tint, accent) { dial.update(BootFraming()) },
+            LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(8) })
+        add(body, presets, 4)
+        add(body, label("拖动画面移动位置，双指或滑杆缩放。留空区域显示黑色，整段使用同一取景。", 13f), 10)
+        if (input is BootMediaStore.Input.Saved)
+            add(body, label("要找回已裁掉的部分，请重新导入原文件。", 13f), 4)
+        editor = AlertDialog.Builder(this).setTitle("调整圆屏取景")
+            .setView(ScrollView(this).apply { addView(body) })
+            .setNegativeButton("取消", null)
+            .setPositiveButton(if (input is BootMediaStore.Input.Saved) "另存为" else "保存素材") { _, _ ->
+                val confirmed = crop
+                refresh(null, importing = true) {
+                    store.import(input, confirmed) { percent -> main.post { progress.progress = percent } }
+                }
+            }.setOnDismissListener { editor = null }.show()
     }
 
     private fun refresh(preferred: String?, importing: Boolean = false, before: (() -> String?)? = null) {
@@ -230,6 +342,7 @@ class BootMediaActivity : Activity() {
         }
         play.visibility = if (item?.still == false) View.VISIBLE else View.GONE
         applyClip.visibility = if (item == null) View.GONE else View.VISIBLE
+        adjust.visibility = applyClip.visibility
         remove.visibility = applyClip.visibility
         galleryScroll.visibility = applyClip.visibility
         gallery.removeAllViews()
@@ -341,7 +454,7 @@ class BootMediaActivity : Activity() {
 
     private fun updateStatus() {
         val busy = state.bootMediaActive
-        listOf(pick, play, remove, restore, applyClip).forEach {
+        listOf(pick, play, adjust, remove, restore, applyClip).forEach {
             it.isEnabled = !busy && !working
             it.alpha = if (it.isEnabled) 1f else 0.55f
         }
@@ -378,6 +491,7 @@ class BootMediaActivity : Activity() {
     override fun onDestroy() {
         generation++
         main.removeCallbacksAndMessages(null)
+        editor?.dismiss()
         worker.shutdownNow()
         super.onDestroy()
     }
