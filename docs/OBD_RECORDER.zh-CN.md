@@ -2,17 +2,17 @@
 
 ## Android 版
 
-本版下载：[Android beta.15](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk.sha256)）。一键第一段与高级手动“全量 PID + 7A 增强”均询问 `0100–01FF` 全部 256 项，再探测 62 条 `7A2/7A3` 增强候选，按完整正响应建立持续清单。探测时间另计，全部原始回包和模块地址写入 JSONL。可原签名覆盖安装，新版尚待实车验证。
+已发布的 [Android beta.15](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk.sha256)）。此版本探测发动机全部 256 个标准 PID 和 62 条 `7A2/7A3` 增强候选，一键两段各采集 5 分钟。
 
-安装 [OBD Studio Android 1.0.0-beta.15](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk.sha256)）。点击“扫描并选择 OBD”，点选适配器并选择车型，再点击“一键探测并采集”。完成标准与增强探测后，采集有有效回包的 PID 和所选车型轮询，各 5 分钟。两段分别保存 JSONL 和摘要，第一段还保留探测回包和有效 PID 清单。连接、初始化和探测时间另计。中途停止或连接失败时保留已采片段；设备和车型会记住。
+本地测试版 **Android beta.16** 新增多模块探测。点击“扫描并选择 OBD”，点选适配器并选择车型，再点击“一键探测并采集”。探测完成后，全量采集 10 分钟，再按车型轮询 5 分钟。连接、初始化和探测时间另计。两段分别保存 JSONL 和摘要，停止或断线时保留已采片段。高级手动全量的时长留空为 600 秒，填 0 表示手动停止。
 
 独立包名，可与 BRZ Garage 同时安装，支持四车型轮询、全量保留采集、实时数据与曲线、JSONL/摘要导出、电脑版文件导入、倍速循环及 BLE 仪表回放；后台任务通过前台服务运行。功能对应、安装和手机限制见 [Android OBD Studio 使用说明](../android_app/obd_studio/README.md)。手机蓝牙与实车联调尚未完成。
 
 ## Windows 图形版（推荐）
 
-本版下载：[Windows 1.8](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-v1.8.exe)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-v1.8.exe.sha256)）。选择“全量 PID + 7A 增强”后先逐条询问全部 256 个标准 PID，再按模块探测 62 条增强候选；不按支持位图或公开样本的支持年款排除请求，实际正响应决定后续轮询清单。7A 增强主要面向 ZD8，ZC6 也可尝试；无回复的候选只保留探测结果。
+已发布的 [Windows 1.8](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-v1.8.exe)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-v1.8.exe.sha256)）。此版本的全量模式包含发动机全部 256 个标准 PID 和 62 条 `7A2/7A3` 增强候选。
 
-直接双击 [BRZ-OBD-Studio-v1.8.exe](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-v1.8.exe)（支持 ZC6/ZD8 的 6MT、6AT 四车型仪表轮询），无需安装 Python 或联网下载依赖。旧版文件保留，已有录制文件兼容。
+直接双击 [BRZ-OBD-Studio-v1.8.exe](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-v1.8.exe)（支持 ZC6/ZD8 的 6MT、6AT 四车型仪表轮询），无需安装 Python 或联网下载依赖。旧版文件保留，已有录制文件兼容。 本地测试版 **Windows 1.9** 选择“全量 PID + 多模块增强 · 10 分钟”即可按以下新流程录制。两端的新增模块均待实车验证。
 
 窗口按 Windows 缩放后的可用屏幕尺寸启动；支持缩小到 640×420，左右区域可独立滚动，中间分隔条可拖动。数据卡片按区域宽度自动切换两列或四列。停止按钮固定在底部，日志默认折叠，可通过“显示运行日志”展开，发生错误时自动展开。
 
@@ -37,12 +37,32 @@ ECU 总里程来自 `01A6`（0.1 km/count），不支持或返回不可用值时
 ## 采集模式选择
 
 - **四车型仪表轮询**　四车型模式与仪表固件 4.1.7-beta.1 共用 A/B 排布。两组都查转速、车速和 MAF。A 组另查节气门、负荷、燃油系统状态（已知不支持时改查指令 λ）。B 组另查指令 λ、点火提前角和一项慢数据。慢项依次为进气温度、水温、油温、电压、油箱液位、直接燃油流量和支持位。ZC6 油温 `2101` 和支持位 `0140` 在对应 B 组后单发。同一组连续两次收到不合格回包，该组改为单项查询，另一组独立运行。
-- **全量 PID + 7A 增强**（Windows 1.8 / Android beta.15）：先发送 `0100–01FF` 全部 256 项，再发送下节 62 条增强请求。位图只作记录，不限制请求范围；增强请求不依据别的年款样本跳过。随后按 `7E0→7A2→7A3` 分组持续查询有完整正响应的项目，减少模块切换。`NO DATA`、否定响应保留原文，不加入持续清单；链路超时、取消或必要模块配置被拒绝时保存并停止，避免回包错配。手动额外只读请求仍发往 `7E0`，与其他模块相同 DID 分开保留。探测耗时不计入指定采集时长。全量显示仍保留最近值，统计摘要标记为 `last_sample_hold`，旧录制文件兼容。
+- **全量 PID + 多模块增强**（Windows 1.9 / Android beta.16）先按下表完成探测，再对有完整正响应的实时项目按模块循环采集 10 分钟。支持位图和年款不限制发动机的探测范围。`NO DATA`、否定响应保留原文，不加入持续清单。链路超时、取消或必要配置被拒绝时保存并停止，避免回包错配。手动额外只读请求仍发往 `7E0`。全量显示保留最近值，统计摘要标记为 `last_sample_hold`，旧录制文件兼容。
 - **仪表常用 PID**：保留原来的精简 PID 循环方式；它与“仪表同款轮询”是不同选项。
+
+### 多模块探测清单
+
+首先用 `7DF / 0100` 开启报头识别应答模块。没有识别到完整 `41 00` 应答时最多共尝试 3 次。随后关闭报头，按物理地址查询。无论发现结果如何，都会尝试下列 9 个增强地址。`7E2–7E7` 仅在对应 `7EA–7EF` 应答后才追加标准探测。
+
+| 请求地址 | 接收过滤 | 增强候选数 | 探测范围 |
+|---|---|---:|---|
+| `7E0` | `7E8` | 44 | `0100–01FF` 全部 256 项，含位图未声明项，另读自检和冻结帧 |
+| `7E1` | `7E9` | 2 | 未发现应答也查含 `01A4` 的 15 项，若发现应答或任一标准项有效则查满 256 项。增强项为 `221067`、`2211CB` |
+| `7A2` | `7AA` | 59 | 见下节 |
+| `7A3` | `7AB` | 3 | 见下节 |
+| `7B0` | `7B8` | 9 | `2103 2121 2141 2147 221024 221025 221026 221027 221029` |
+| `7C0` | `7C8` | 1 | `2129` |
+| `753` | `75B` | 2 | `221022 221028` |
+| `746` | `74E` | 1 | `221032`，接收地址为推测值，待验证 |
+| `750` | `758` | 6 | 扩展地址 `2A`，查询 `2115 2116 211A 2130 2138 2190` |
+
+127 条中包含调研表的 122 条，另加 [GT86 的 2121](https://github.com/OBDb/Toyota-GT86/blob/main/tests/test_cases/2013/commands/7B0.7B8.2121.yaml)、[86 的 2141](https://forum.realdash.net/t/3-pids-work-in-torque-app-but-not-in-realdash-toyota-86/10245) 和 [ScanGauge 胎压方案](https://www.scangauge.com/toyota-tpms-method-2/)中的 `2190 2138 211A`。完整请求和最低数据长度见[请求定义](../tools/obd_enhanced.py)。这些线索不保证适用于中国版 BRZ。
+
+每个纳入探测的 `7E0–7E7` 模块另读 `0900 0904 0906 0908 090A 03 07 0A 020000 020200`。`7E0` 还查 21 条 Mode 06 和 5 条附加冻结帧请求。`7E0/7A2/7A3` 分别尝试 5/20/3 条厂家支持页候选。以上均为一次性 `snapshot`，不进入实时循环，也不根据支持页跳过其他候选。
 
 ### 7A 增强候选
 
-共 62 条，使用 `22` 只读服务，按 `7A2→7AA`、`7A3→7AB` 候选寻址。包括有公开原始回复、只有支持元数据以及尚无正例的研究候选，全部询问一次。没有找到中国版实车回复不等于支持，也不据此提前排除。以下均为发送给 ELM 的数据，不是被动广播 ID。
+127 条中的 62 条，使用 `22` 只读服务，按 `7A2→7AA`、`7A3→7AB` 候选寻址。包括有公开原始回复、只有支持元数据以及尚无正例的研究候选，全部询问一次。没有找到中国版实车回复不等于支持，也不据此提前排除。以下均为发送给 ELM 的数据，不是被动广播 ID。
 
 | 请求模块 | 候选数 | 重点项目 |
 |---|---:|---|
@@ -64,11 +84,11 @@ ECU 总里程来自 `01A6`（0.1 km/count），不支持或返回不可用值时
 
 候选与最小数据长度依据用户调研表及 [OBDb/Subaru-BRZ 固定快照](https://github.com/OBDb/Subaru-BRZ/blob/8f1616c0cd2e4f7955d9fa169dcc499755716962/signalsets/v3/default.json)，衍生定义注明来源许可 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。`221135/221136` 的原表未列响应地址，当前按同一 `7A2` 模块的 `7AA` 过滤验证。此名单没有声称能直接读取 ZD8 的 1～6 挡。
 
-增强正响应需匹配 `62 + DID`，数据长度不短于候选定义；多帧需完整重组。通过探测表示有可记录的响应，不代表所有字节、无效值或物理含义已经核验。当前实时页显示带模块地址的原始数据，增强字段不混入标准油耗／里程统计。
+增强正响应需匹配 `61 + 本地标识符` 或 `62 + DID`，数据长度不短于候选定义；多帧需完整重组。通过探测表示有可记录的响应，不代表所有字节、无效值或物理含义已经核验。当前实时页显示带模块地址的原始数据，增强字段不混入标准油耗／里程统计。
 
-全量模式启用 `CAF1/CFC1`，使用 `ATST64` 的约 400 ms 最大响应等待窗口和自适应计时；每次模块切换按 `FCSM0 → SH → CRA → FCSH → FCSD300000 → FCSM1` 设置并检查 `OK`，返回 `7E0` 时同步恢复接收过滤和流控。适配器不支持必要配置时会报告具体命令并停止。不会进入 `ATMA`。
+全量模式启用 `CAF1/CFC1`，使用 `ATST64` 的约 400 ms 最大响应等待窗口和自适应计时；普通模块切换按 `FCSM0 → SH → CRA → FCSH → FCSD300000 → FCSM1` 设置并检查 `OK`，返回 `7E0` 时同步恢复接收过滤和流控。适配器不支持必要配置时会报告具体命令并停止。`750` 使用 `FCSD2A300000`、`ATCEA2A` 和 `ATCER2A`。如果适配器拒绝该模块配置，会记录 `module_skipped` 和拒绝的命令，恢复普通寻址后继续。不会进入 `ATMA`。
 
-JSONL 的 `pid_probe_end.valid` 保存标准结果，`enhanced_probe_end.valid` 保存增强结果；`poll_plan.requests` 以 `header/response_header/command` 记录实际轮询清单，`commands` 字段继续保留。每条 `tx/reply` 的 `header` 是请求模块，`response_filter` 是配置的接收过滤地址，不是 ATH0 下实际观测的响应 CAN ID。同一 DID 在不同模块下分别记录、显示和回放。
+JSONL 的 `ecu_discovery.response_ids` 记录 `7DF` 发现的实际应答 ID。`pid_probe_end.valid`、`ecu_probe_end.valid` 和 `enhanced_probe_end.valid` 分别列出发动机标准、其他模块标准和增强结果。`probe_summary` 按地址统计已完成收发的探测次数（含无数据和否定回复）、跳过的模块及持续清单长度。`poll_plan.requests` 保存实际轮询清单。`tx/reply` 中的 `header` 是请求地址，`response_filter` 是配置的接收过滤地址，关闭报头后无法据此确认实际应答 ID。同一命令在不同模块下分别记录、显示和回放。
 
 四车型模式均沿用 ATSP6 / ATSH7E0 / ATST0A，初始化后进行三次 0100 总线预热。直接燃油流量与支持位都随慢项轮转。生产模式不查询 A4/A6，不进入 ATMA，也不加入额外私有 PID。录制新增 `poll_slot` 事件，便于检查时隙与发出的命令。
 
@@ -97,7 +117,7 @@ ZC6 两款的油温时隙查询 `2101`，ZD8 两款查询 `015C`；ZC6 完整的
 
 连接顺序沿用固件：FFF0、18F0、FF12；按特征属性选择写入和通知通道，FFF0 优先 FFF1 写入、FFF2 通知，并兼容 FFF1 通知。原有精简模式初始化使用 ATZ、ATE0、ATL0、ATS1、ATH0、ATAT1、ATST19、ATSP6、ATSH7E0；全量改用 ATST64，并按上节配置模块寻址与流控。
 
-命令行默认全量模式逐项探测全部标准 Mode 01 PID 与上节 62 条增强候选，再轮询有完整正响应的项目。不执行清故障码、编码或执行器控制。候选列表不包含所有厂家私有数据；一次只发送一个请求并等待 ELM 的 `>`。任何查询超时都会保存部分数据并退出，避免迟到数据与下一请求错配。
+命令行默认全量模式按上表探测后循环采集 600 秒，可用 `-Duration 0` 改为手动停止。不执行清故障码、编码或执行器控制。候选列表不包含所有厂家私有数据；一次只发送一个请求并等待 ELM 的 `>`。任何查询超时都会保存部分数据并退出，避免迟到数据与下一请求错配。
 
 更多标准 PID 意味着每个 PID 的更新频率下降。仪表动态测试可以用 `gauge` 限定到仪表相关标准 PID；`zc6` 额外请求项目已使用的 `2101`：
 

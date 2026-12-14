@@ -80,7 +80,7 @@ class StaticElm:
             self.header = raw[4:]
             response = "OK\r"
         elif (raw in ("ATSP0", "ATSP6", "ATSPA6", "ATTP6", "ATAL", "ATPC", "ATAR", "ATCRA")
-              or re.fullmatch(r"AT(?:AT[012]|ST[0-9A-F]{2}|CAF[01]|CFC[01]|CRA[0-9A-F]{3}|FCSM[012]|FCSH[0-9A-F]{3}|FCSD[0-9A-F]{6})", raw)):
+              or re.fullmatch(r"AT(?:AT[012]|ST[0-9A-F]{2}|CAF[01]|CFC[01]|CRA[0-9A-F]{3}|FCSM[012]|FCSH[0-9A-F]{3}|FCSD[0-9A-F]{6}|FCSD2A300000|CEA(?:2A)?|CER(?:2A|F1))", raw)):
             response = "OK\r"
         elif not raw.startswith("AT"):
             # ELM permits a trailing response-count nibble: 010C1 / 01 0C 1.

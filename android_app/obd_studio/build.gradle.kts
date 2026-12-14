@@ -6,8 +6,8 @@ android {
         applicationId = "com.brz.obdstudio"
         minSdk = 26
         targetSdk = 37
-        versionCode = 15
-        versionName = "1.0.0-beta.15"
+        versionCode = 16
+        versionName = "1.0.0-beta.16"
     }
     signingConfigs {
         getByName("debug") {

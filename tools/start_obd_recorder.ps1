@@ -30,7 +30,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 $arguments = @('-X', 'utf8', '-u', (Join-Path $PSScriptRoot 'obd_recorder.py'), $Mode)
 if ($Mode -eq 'record') {
-    $arguments += @('--profile', $Profile, '--duration', $Duration.ToString([Globalization.CultureInfo]::InvariantCulture))
+    $arguments += @('--profile', $Profile)
+    if ($PSBoundParameters.ContainsKey('Duration')) { $arguments += @('--duration', $Duration.ToString([Globalization.CultureInfo]::InvariantCulture)) }
     if ($Address) { $arguments += @('--address', $Address) }
 } elseif ($Mode -eq 'replay') {
     if (-not $Recording) {

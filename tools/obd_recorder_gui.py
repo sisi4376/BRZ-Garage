@@ -202,7 +202,7 @@ def panel():
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('BRZ OBD Studio 1.8 · 数据采集与回放')
+        self.setWindowTitle('BRZ OBD Studio 1.9 · 数据采集与回放')
         available = QApplication.primaryScreen().availableGeometry()
         self.setMinimumSize(min(640, available.width()), min(420, available.height()))
         self.resize(min(1220, available.width() - 32), min(860, available.height() - 64))
@@ -343,7 +343,7 @@ class Window(QMainWindow):
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.verticalHeader().hide()
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
-        for col, width in ((0, 70), (1, 115), (2, 95), (4, 75)):
+        for col, width in ((0, 125), (1, 115), (2, 95), (4, 75)):
             self.table.setColumnWidth(col, width)
         detail_tabs = QTabWidget()
         detail_tabs.addTab(graph, '转速曲线')
@@ -351,6 +351,7 @@ class Window(QMainWindow):
         detail_tabs.setMinimumHeight(240)
         right.addWidget(detail_tabs, 1)
         self.stats = label('00:00:00    ·    0 条响应    ·    0.0 KB 接收', 'muted')
+        self.stats.setWordWrap(True)
         right.addWidget(self.stats)
         self.data_scroll = QScrollArea()
         self.data_scroll.setWidgetResizable(True)
@@ -417,7 +418,7 @@ class Window(QMainWindow):
         box.addWidget(self.address)
         box.addWidget(label('采集范围', 'muted'))
         self.profile = QComboBox()
-        for name, value in [(profile.label + ' · 仪表轮询', key) for key, profile in GAUGE_PROFILES.items() if key != 'zd8'] + [ ('全量 PID + 7A 增强', 'all'), ('仪表常用 PID · 更快更新', 'gauge'), ('ZC6 · 原有精简采集', 'zc6')]:
+        for name, value in [(profile.label + ' · 仪表轮询', key) for key, profile in GAUGE_PROFILES.items() if key != 'zd8'] + [ ('全量 PID + 多模块增强 · 10 分钟', 'all'), ('仪表常用 PID · 更快更新', 'gauge'), ('ZC6 · 原有精简采集', 'zc6')]:
             self.profile.addItem(name, value)
         box.addWidget(self.profile)
         self.folder_label = label('保存至：' + self.folder.name, 'muted')
@@ -431,7 +432,7 @@ class Window(QMainWindow):
         self.record_button.setObjectName('primary')
         self.record_button.clicked.connect(self.record)
         box.addWidget(self.record_button)
-        note = label('全量先询问 0100–01FF，再探测 7A2 / 7A3 的 62 项增强请求；有有效回复才持续采集。探测不计入采集时长。增强项保存原始数据，不代表已解码挡位；全程主动诊断。', 'muted')
+        note = label('全量先通过 7DF 发现应答模块，逐项查询 7E0 的 0100–01FF，读取诊断快照并探测 127 条增强候选。探测完成后采集有效项目 10 分钟，可提前停止。', 'muted')
         note.setWordWrap(True)
         box.addWidget(note)
         return tab
@@ -534,7 +535,7 @@ class Window(QMainWindow):
         output = self.folder / (datetime.now().strftime('%Y%m%d-%H%M%S-%f') + '.jsonl')
         self.last_recording = output
         args = SimpleNamespace(address=address, output=output, profile=self.profile.currentData(),
-                               duration=0, interval=.03, extra=[], verbose=False)
+                               duration=600 if self.profile.currentData() == 'all' else 0, interval=.03, extra=[], verbose=False)
         self.launch('record', args)
 
     def replay(self):
@@ -591,6 +592,10 @@ class Window(QMainWindow):
             if not event['devices']:
                 self.device.addItem('未发现设备，请重试', None)
             self.write_log(f"扫描完成，发现 {len(event['devices'])} 个 BLE 设备。")
+        elif kind == 'ecu_discovery':
+            self.write_log('7DF 应答地址 ' + (', '.join(event['response_ids']) or '未识别，继续物理寻址'))
+        elif kind == 'module_skipped':
+            self.write_log(f"跳过 {event['header']}，适配器拒绝 {event['rejected']}，无法判断车辆支持情况")
         elif kind == 'pid_probe_start':
             self.badge.setText('●  正在探测')
             self.state_detail.setText('逐条探测 0100–01FF · 0/256；不按支持位图跳过。')
@@ -601,13 +606,17 @@ class Window(QMainWindow):
             self.write_log(detail)
         elif kind == 'pid_probe_end':
             self.write_log(f"探测完成：{event['tested']} 项，{len(event['valid'])} 项有效。")
+            self.state_detail.setText('正在核对其他应答模块并采集诊断快照…')
         elif kind == 'enhanced_probe_start':
             self.badge.setText('●  正在探测')
-            self.state_detail.setText(f"7A2 / 7A3 增强探测 · 0/{event['total']}；按模块保存原始回复。")
+            self.state_detail.setText(f"多模块增强探测 · 0/{event['total']}；按模块保存原始回复。")
         elif kind == 'enhanced_probe_progress':
-            self.state_detail.setText(f"7A 增强探测 {event['tested']}/{event['total']} · 有效 {event['valid_count']} 项")
+            self.state_detail.setText(f"多模块增强探测 {event['tested']}/{event['total']} · 有效 {event['valid_count']} 项")
         elif kind == 'enhanced_probe_end':
-            self.write_log(f"7A 增强探测完成：{event['tested']} 项，{len(event['valid'])} 项有效；原始数据不代表已完成解码。")
+            self.write_log(f"多模块增强探测完成：{event['tested']} 项，{len(event['valid'])} 项有效。")
+        elif kind == 'probe_summary':
+            counts = ', '.join(f'{h} × {v}' for h, v in event['by_header'].items())
+            self.write_log(f"已完成 {event['total']} 次诊断请求 · {counts}")
         elif kind == 'poll_plan':
             self.badge.setText('●  正在录制')
             slots = {'brz-ab-v1': 2, 'brz-6slot-v6': 6, 'brz-8slot-v5': 8, 'brz-9slot-v4': 9, 'brz-10slot-v3': 10}.get(event.get('schedule'), 14)

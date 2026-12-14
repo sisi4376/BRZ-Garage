@@ -4,21 +4,53 @@ import kotlin.math.*
 
 object Modes {
     val ids = listOf("zd8-mt", "zd8-at", "zc6-mt", "zc6-at", "all", "gauge", "zc6")
-    val labels = listOf("ZD8 6MT · 仪表轮询", "ZD8 6AT · 仪表轮询", "ZC6 6MT · 仪表轮询", "ZC6 6AT · 仪表轮询", "全量 PID + 7A 增强", "仪表常用 PID", "ZC6 · 原有精简采集")
+    val labels = listOf("ZD8 6MT · 仪表轮询", "ZD8 6AT · 仪表轮询", "ZC6 6MT · 仪表轮询", "ZC6 6AT · 仪表轮询", "全量 PID + 多模块增强", "仪表常用 PID", "ZC6 · 原有精简采集")
     fun gauge(id: String) = id in ids.take(4) || id == "zd8"
     val core = listOf(3,4,5,11,12,13,14,15,16,17,31,47,51,66,68,92,94,164,166)
 }
 data class DiagnosticRequest(val header: String, val responseHeader: String, val command: String, val minDataBytes: Int = 1) {
-    fun fields(): Map<String, String> = linkedMapOf("header" to header, "response_header" to responseHeader, "command" to command)
+    fun fields(): Map<String, String> = linkedMapOf("header" to header, "response_header" to responseHeader, "command" to command).apply {
+        if (header == "750") put("extended_address", "2A")
+    }
 }
 object EnhancedProbes {
     // Candidate definitions, not a claim of support on a particular vehicle.
     // OBDb/Subaru-BRZ, CC BY-SA 4.0, snapshot supplied in BRZ_enhanced_commands_122.csv:
     // https://github.com/OBDb/Subaru-BRZ/blob/8f1616c0cd2e4f7955d9fa169dcc499755716962/signalsets/v3/default.json
-    private val wide = "0023 10A5 10E5 10E6 1121 129C 12ED 1314 1315 1316 1317 1321 1323 1324".split(" ").toSet()
-    val requests = ("0005 0023 10A1 10A4 10A5 10A6 10AB 10AE 10B1 10B2 10B3 10B4 10B5 10B6 10B7 10BE 10DE 10E3 10E5 10E6 10E8 10E9 10EE 10EF 110B 110C 110D 110E 1118 111B 111C 111F 1121 112C 1135 1136 114B 1155 11D0 122F 1230 1231 1232 1233 1234 124A 124C 1251 129C 12ED 1314 1315 1316 1317 1321 1322 1323 1324 307A".split(" ").map {
-        DiagnosticRequest("7A2", "7AA", "22$it", if (it == "1322") 4 else if (it in wide) 2 else 1)
-    } + listOf("10C8", "10CB", "10D2").map { DiagnosticRequest("7A3", "7AB", "22$it") })
+    // Format command[:minimum bytes]. 746/74E uses an unverified response filter.
+    // Additional 7B0/2121,2141 and ScanGauge TPMS Method 2 are same-platform candidates.
+    private fun module(header: String, rx: String, entries: String) = entries.split(" ").map {
+        DiagnosticRequest(header, rx, it.substringBefore(":"), it.substringAfter(":", "1").toInt())
+    }
+    val requests = buildList {
+        addAll(module("7E0", "7E8", "2101:29 2121:2 2151:10 220005 22002F 22101E:2 2210A3 2210E5:2 2210E7 2210EC 2210ED 221155 2211BE 2211BF 22122F 221233 221275 221276 221277 221278 221279 221289:2 22128A:2 22128B:2 22128C 22128D 22128E:2 22128F 221290 221291 221292 221295 221298:2 221299 2212CE 2212D1 221352 221353 221354 221355 221357:2 221358:2 221359:2 22135A:2"))
+        addAll(module("7E1", "7E9", "221067 2211CB:2"))
+        addAll(module("7A2", "7AA", "220005 220023:2 2210A1 2210A4 2210A5:2 2210A6 2210AB 2210AE 2210B1 2210B2 2210B3 2210B4 2210B5 2210B6 2210B7 2210BE 2210DE 2210E3 2210E5:2 2210E6:2 2210E8 2210E9 2210EE 2210EF 22110B 22110C 22110D 22110E 221118 22111B 22111C 22111F 221121:2 22112C 221135 221136 22114B 221155 2211D0 22122F 221230 221231 221232 221233 221234 22124A 22124C 221251 22129C:2 2212ED:2 221314:2 221315:2 221316:2 221317:2 221321:2 221322:4 221323:2 221324:2 22307A"))
+        addAll(module("7A3", "7AB", "2210C8 2210CB 2210D2"))
+        addAll(module("7B0", "7B8", "2103:4 2121 2141 2147:5 221024:2 221025:2 221026:2 221027:2 221029:2"))
+        addAll(module("7C0", "7C8", "2129"))
+        addAll(module("753", "75B", "221022:4 221028:12"))
+        addAll(module("746", "74E", "221032"))
+        addAll(module("750", "758", "2115:5 2116:5 211A 2130:5 2138 2190"))
+    }
+    val info = "0900 0904 0906 0908 090A 03 07 0A 020000 020200".split(" ")
+    val tests = "0600 0620 0640 0660 0680 06A0 0601 0602 0621 0635 0636 063C 063D 0641 0642 06A1 06A2 06A3 06A4 06A5 06B2 026500 026D00 027A00 027C00 029F00".split(" ")
+    val tcmStandard = "0100 0101 0105 010C 010D 011C 011F 0121 0130 0131 0141 0142 014D 014E 01A4".split(" ")
+    val pages = mapOf(
+        "7E0" to "221000 2210A0 221220 221280 221340".split(" "),
+        "7A2" to "221000 221020 221040 221060 221080 2210A0 2210C0 2210E0 221100 221120 221140 2211C0 221200 221220 221240 221280 2212E0 221300 221320 221340".split(" "),
+        "7A3" to "221000 2210C0 221100".split(" "),
+    )
+    fun respondingEcus(response: String): List<String> {
+        val frame = Regex("(7E[89A-F])064100[0-9A-F]{8}([0-9A-F]{2})?")
+        return response.replace(">", "").lines().mapNotNull { line ->
+            frame.matchEntire(line.uppercase().filterNot(Char::isWhitespace))?.groupValues?.get(1)
+        }.distinct().sorted()
+    }
+    fun moduleCommands(header: String, rx: String) = listOf(
+        "ATFCSM0", "ATSH$header", "ATCRA$rx", "ATFCSH$header",
+        if (header == "750") "ATFCSD2A300000" else "ATFCSD300000", "ATFCSM1"
+    )
 }
 fun norm(s: String): String {
     val v = s.uppercase().filterNot(Char::isWhitespace)
@@ -51,13 +83,13 @@ fun supportedBlock(reply: String, base: Int): Set<Int>? {
 private val groupWidths = mapOf(3 to 2, 4 to 1, 5 to 1, 12 to 2, 13 to 1,
     14 to 1, 15 to 1, 16 to 2, 17 to 1, 47 to 1, 66 to 2, 68 to 2, 92 to 1, 94 to 2)
 
-private fun numberedPayload(lines: List<String>, length: Int): ByteArray {
+private fun numberedPayload(lines: List<String>, length: Int, cf: Int = 7): ByteArray {
     val data = ByteArray(length)
     var pos = 0
     lines.drop(1).forEachIndexed { row, line ->
         require(pos < length && line.startsWith(row.toString(16) + ":", ignoreCase = true))
         val chunk = unhex(line.substring(line.indexOf(':') + 1))
-        val capacity = if (row == 0) 6 else 7
+        val capacity = if (row == 0) cf - 1 else cf
         val used = min(length - pos, capacity)
         require(chunk.size in used..capacity)
         chunk.copyInto(data, pos, 0, used)
@@ -93,16 +125,17 @@ fun hasMode01Data(pid: Int, command: String, response: String): Boolean {
 }
 
 fun hasEnhancedData(request: DiagnosticRequest, response: String): Boolean {
-    val prefix = unhex("62" + request.command.drop(2))
+    val prefix = unhex((if (request.command.startsWith("21")) "61" else "62") + request.command.drop(2))
+    val cf = if (request.header == "750") 6 else 7
     val lines = body(response, request.command).lines().map(String::trim).filter(String::isNotEmpty)
     return lines.indices.any { index -> runCatching {
         val line = lines[index]
         val data = if (line.length == 3) {
             val length = line.toInt(16)
-            require(length in 4..0xFFF)
-            val end = index + 2 + length / 7
+            require(length in (prefix.size + request.minDataBytes)..0xFFF)
+            val end = index + 2 + length / cf
             require(end <= lines.size)
-            numberedPayload(lines.subList(index, end), length)
+            numberedPayload(lines.subList(index, end), length, cf)
         } else unhex(line)
         data.size >= prefix.size + request.minDataBytes && data.take(prefix.size).toByteArray().contentEquals(prefix)
     }.getOrDefault(false) }
@@ -289,7 +322,7 @@ class ReplayElm(val tape: Tape,val speed: Double,val loop: Boolean,val clock: ()
             c=="ATI"->"ELM327 v1.5\r";c=="ATRV"->"NO DATA\r";c=="ATDPN"->"6\r";c=="ATDP"->"ISO 15765-4 (CAN 11/500)\r"
             c.matches(Regex("AT[EHSL][01]"))->{val on=c.last()=='1';when(c[2]){'E'->echo=on;'H'->headers=on;'S'->spaces=on;'L'->lf=on};"OK\r"}
             c.matches(Regex("ATSH[0-9A-F]{3}"))->{header=c.drop(4);"OK\r"}
-            c in listOf("ATSP0","ATSP6","ATSPA6","ATTP6","ATAL","ATPC","ATAR","ATCRA")||c.matches(Regex("AT(?:AT[012]|ST[0-9A-F]{2}|CAF[01]|CFC[01]|CRA[0-9A-F]{3}|FCSM[012]|FCSH[0-9A-F]{3}|FCSD[0-9A-F]{6})"))->"OK\r"
+            c in listOf("ATSP0","ATSP6","ATSPA6","ATTP6","ATAL","ATPC","ATAR","ATCRA")||c.matches(Regex("AT(?:AT[012]|ST[0-9A-F]{2}|CAF[01]|CFC[01]|CRA[0-9A-F]{3}|FCSM[012]|FCSH[0-9A-F]{3}|FCSD[0-9A-F]{6}|FCSD2A300000|CEA(?:2A)?|CER(?:2A|F1))"))->"OK\r"
             else->"?\r"
         } else {
             val key="$header/$c"

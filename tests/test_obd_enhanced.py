@@ -42,6 +42,7 @@ class Adapter:
 
     def __init__(self, *args, **kwargs):
         self.is_connected = True
+        self.cea = self.cer = self.headers = False
         self.header, self.rx, self.fc_header, self.fc_data = '7E0', None, None, None
         self.fc_mode, self.caf, self.cfc = 0, False, False
         chars = [SimpleNamespace(uuid=recorder.uuid16(0xFFF1), properties=['write', 'notify'])]
@@ -69,6 +70,12 @@ class Adapter:
                 asyncio.get_running_loop().call_soon(asyncio.current_task().cancel)
             return
         if command.startswith('AT'):
+            if command in ('ATH0', 'ATH1'):
+                self.headers = command == 'ATH1'
+            if command.startswith('ATCEA'):
+                self.cea = command == 'ATCEA2A'
+            if command.startswith('ATCER'):
+                self.cer = command == 'ATCER2A'
             if command.startswith('ATSH'):
                 self.header = command[4:]
             elif command.startswith('ATCRA'):
@@ -84,10 +91,15 @@ class Adapter:
             elif command == 'ATCFC1':
                 self.cfc = True
             result = b'OK\r>'
+        elif self.header == '7DF':
+            assert command == '0100' and self.headers and self.rx is None and not self.fc_mode
+            result = self.replies.get(('7DF', '0100'), b'7E8 06 41 00 00 10 00 00 00\r>')
         else:
-            expected = {'7E0': '7E8', '7A2': '7AA', '7A3': '7AB'}[self.header]
+            expected = f'{int(self.header, 16)+8:03X}'
+            assert not self.headers
+            assert self.cea == self.cer == (self.header == '750')
             if not (self.caf and self.cfc and self.fc_mode == 1 and self.rx == expected
-                    and self.fc_header == self.header and self.fc_data == '300000'):
+                    and self.fc_header == self.header and self.fc_data == ('2A300000' if self.header == '750' else '300000')):
                 raise AssertionError(f'Diagnostic sent with incomplete module settings: {self.header}/{command}')
             result = self.replies.get((self.header, command), b'NO DATA\r>')
         for index in range(0, len(result), 5):
@@ -95,12 +107,12 @@ class Adapter:
 
 
 class EnhancedTests(unittest.IsolatedAsyncioTestCase):
-    async def capture(self, folder, extras=None, **config):
+    async def capture(self, folder, extras=None, duration=.8, interval=0, **config):
         clock = Clock()
         adapter = type('ConfiguredAdapter', (Adapter,), dict(clock=clock, **config))
         path = Path(folder) / 'capture.jsonl'
         args = SimpleNamespace(address='FAKE', output=path, profile='all',
-            extra=['22122F', '22122F'] if extras is None else extras, duration=.8, interval=0, verbose=False)
+            extra=['22122F', '22122F'] if extras is None else extras, duration=duration, interval=interval, verbose=False)
         real_sleep = asyncio.sleep
         connection = recorder.ElmConnection
 
@@ -125,15 +137,15 @@ class EnhancedTests(unittest.IsolatedAsyncioTestCase):
             probe = [r for r in rows if r['kind'] == 'reply' and r['phase'] == 'enhanced_probe']
             self.assertEqual([(r['header'], r['command']) for r in probe],
                              [(r.header, r.command) for r in ENHANCED_REQUESTS])
-            self.assertEqual(len(probe), 62)
+            self.assertEqual(len(probe), 127)
             self.assertEqual(sum(r.header == '7A2' for r in ENHANCED_REQUESTS), 59)
-            self.assertTrue(all(r['response_filter'] == {'7A2': '7AA', '7A3': '7AB'}[r['header']] for r in probe))
+            self.assertTrue(all(r['response_filter'] == f"{int(r['header'], 16)+8:03X}" for r in probe))
             self.assertTrue(all(r['complete'] for r in probe))
             self.assertTrue(any(bytes.fromhex(r['hex']) == b'7F 22 31\r>' for r in probe))
             self.assertTrue(any(bytes.fromhex(r['hex']) == b'NO DATA\r>' for r in probe))
             result = next(r for r in rows if r['kind'] == 'enhanced_probe_end')
             expected = [('7A2', '22122F'), ('7A2', '221322'), ('7A3', '2210CB'), ('7A3', '2210D2')]
-            self.assertEqual([(r['header'], r['command']) for r in result['valid']], expected)
+            self.assertEqual([(r['header'], r['command']) for r in result['valid']], [('7E0', '22122F')] + expected)
             plan = next(r for r in rows if r['kind'] == 'poll_plan')
             self.assertEqual([(r['header'], r['command']) for r in plan['requests']],
                              [('7E0', '010C'), ('7E0', '22122F')] + expected)
@@ -160,6 +172,66 @@ class EnhancedTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([replay.reply_headers[i] for i in (1, 3, 5)], ['7A2', '7E0', '7A3'])
             for command in module_commands('7A2', '7AA'):
                 self.assertIn(b'OK', replay.command(command))
+
+    async def test_new_modules_discovery_and_no_snapshot_in_poll(self):
+        with tempfile.TemporaryDirectory() as folder:
+            rows = await self.capture(folder, extras=[], replies={
+                ('7DF', '0100'): b'7E806410000000000\r7EA 06 41 00 00 00 00 00 00\r7EB06410011\r>',
+                ('7E0', '010C'): b'41 0C 00 00\r>',
+                ('7E1', '010D'): b'41 0D 11\r>',
+                ('7E2', '01FF'): b'41 FF 01\r>',
+                ('7E0', '06A2'): b'46 A2 01 02 03\r>',
+                ('7A2', '221220'): b'62 12 20 FF FF FF FF\r>',
+                ('7B0', '221024'): b'62 10 24 03 48\r>',
+                ('7B0', '221025'): b'62 10 25 00\r>',
+                ('7B0', '2103'): b'61 03 01 02 03 04\r>',
+                ('7C0', '2129'): b'61 29 52\r>',
+                ('746', '221032'): b'62 10 32 22\r>',
+                ('753', '221022'): b'62 10 22 22 22 22 22\r>',
+                ('750', '2116'): b'007\r0: 61 16 3E 40 3D\r1: 3D 00\r>',
+            })
+            self.assertEqual(next(r for r in rows if r['kind']=='ecu_discovery')['response_ids'], ['7E8','7EA'])
+            self.assertEqual(next(r for r in rows if r['kind']=='ecu_probe_end')['targets'], ['7E1','7E2'])
+            summary = next(r for r in rows if r['kind']=='probe_summary')
+            self.assertEqual(summary['by_header']['7E1'],268)
+            self.assertEqual(summary['by_header']['7E2'],266)
+            self.assertEqual(summary['total'],sum(1 for r in rows if r['kind']=='reply'
+                                                  and r['phase']!='poll' and not r['command'].startswith('AT')))
+            snapshots = [(r['header'], r['command']) for r in rows if r.get('phase')=='snapshot']
+            self.assertIn(('7E0','06B2'), snapshots)
+            self.assertIn(('7E1','090A'), snapshots)
+            self.assertIn(('7A2','221220'), snapshots)
+            self.assertFalse(any(c.startswith(('04','08')) for _,c in snapshots))
+            expected = {('7E0','010C'),('7E1','010D'),('7E2','01FF'),('746','221032'),
+                        ('7B0','2103'),('7B0','221024'),('7C0','2129'),('753','221022'),('750','2116')}
+            self.assertEqual({(r['header'],r['command']) for r in rows if r.get('phase')=='poll'},expected)
+            self.assertTrue(any(r.get('command')=='ATCERF1' for r in rows))
+            self.assertFalse(has_enhanced_data(DiagnosticRequest('750','758','2116',5),
+                                               b'007\r0: 61 16 3E 40 3D\r>'))
+
+    async def test_full_duration_starts_after_slow_discovery_of_all_ecus(self):
+        replies = {('7DF', '0100'): (''.join(f'7E{i:X} 06 41 00 00 00 00 00\r'
+                                             for i in range(8, 16)) + '>').encode()}
+        replies.update({(f'7E{i}', '010C'): b'41 0C 1F 40\r>' for i in range(8)})
+        with tempfile.TemporaryDirectory() as folder:
+            rows = await self.capture(folder, extras=[], replies=replies, duration=600, interval=.39)
+        summary = next(r for r in rows if r['kind']=='probe_summary')
+        self.assertEqual(summary['total'], 1 + 8 * (256 + 10) + 26 + 28 + 127)
+        plan = next(r for r in rows if r['kind']=='poll_plan')
+        self.assertGreater(plan['t'], 600)
+        self.assertEqual(plan['seconds'], 600)
+        self.assertAlmostEqual(rows[-1]['t'] - plan['t'], 600, delta=.5)
+        self.assertEqual({r['header'] for r in rows if r.get('phase')=='poll'},
+                         {f'7E{i}' for i in range(8)})
+
+    async def test_unsupported_tpms_does_not_cancel_other_modules(self):
+        for command in ('ATFCSD2A300000','ATCEA2A','ATCER2A'):
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as folder:
+                rows = await self.capture(folder, reject=command)
+                self.assertEqual(next(r for r in rows if r['kind']=='module_skipped')['rejected'],command)
+                self.assertEqual(next(r for r in rows if r['kind']=='enhanced_probe_end')['tested'],121)
+                self.assertFalse(any(r.get('header')=='750' and r.get('phase')=='enhanced_probe' for r in rows))
+                self.assertTrue(any(r.get('phase')=='poll' for r in rows))
 
     async def test_enhanced_only_response_can_be_recorded(self):
         with tempfile.TemporaryDirectory() as folder:

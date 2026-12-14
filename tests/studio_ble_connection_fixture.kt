@@ -69,10 +69,10 @@ class BluetoothGatt(val callback:BluetoothGattCallback){
         val route = "${FakeBle.header}/$command"
         if (!command.startsWith("AT")) {
             FakeBle.routed.add(route)
-            if (FakeBle.strictRouting) {
+            if (FakeBle.strictRouting && FakeBle.header != "7DF") {
                 val response = (FakeBle.header.toInt(16) + 8).toString(16).uppercase()
                 check(FakeBle.filter == response) { "Wrong receive filter for $route: ${FakeBle.filter}" }
-                check(FakeBle.fcHeader == FakeBle.header && FakeBle.fcMode == "1" && FakeBle.fcData == "300000") { "Wrong flow control for $route" }
+                check(FakeBle.fcHeader == FakeBle.header && FakeBle.fcMode == "1" && FakeBle.fcData == (if(FakeBle.header=="750")"2A300000" else "300000")) { "Wrong flow control for $route" }
                 check(FakeBle.caf && FakeBle.cfc) { "CAN formatting/flow control disabled for $route" }
             }
         }
@@ -84,7 +84,7 @@ class BluetoothGatt(val callback:BluetoothGattCallback){
                 command == FakeBle.rejectCommand -> "?\r>"
                 route in FakeBle.moduleReplies -> FakeBle.moduleReplies.getValue(route)
                 command.startsWith("01") && FakeBle.mode01Replies != null ->
-                    FakeBle.mode01Replies?.get(command) ?: "NO DATA\r>"
+                    (if(FakeBle.header=="7E0")FakeBle.mode01Replies?.get(command) else null) ?: "NO DATA\r>"
                 command.startsWith("22") -> "NO DATA\r>"
                 else -> "OK\r>"
             }
@@ -177,7 +177,7 @@ fun main(args:Array<String>){
         BleCapture(Context(), journal) { false }.use { capture ->
             capture.connect(FakeBle.target.address)
             capture.run("all", emptyList(), 0.02, 0, probeAllStandardPids = true) {
-                check(FakeBle.commands.filter { it.startsWith("01") } == (0..255).map { "01%02X".format(it) })
+                check(FakeBle.routed.filter { it.startsWith("7E0/01") }.map { it.substringAfter("/") } == (0..255).map { "01%02X".format(it) })
                 checks++
             }
         }
@@ -196,7 +196,7 @@ fun main(args:Array<String>){
         BleCapture(Context(), journal) { false }.use { capture ->
             capture.connect(FakeBle.target.address)
             capture.run("all", listOf("019D", "2210E7"), 0.02, 0) {
-                check(FakeBle.commands.filter { it.startsWith("01") } == (0..255).map { "01%02X".format(it) })
+                check(FakeBle.routed.filter { it.startsWith("7E0/01") }.map { it.substringAfter("/") } == (0..255).map { "01%02X".format(it) })
                 checks++
             }
         }
@@ -207,7 +207,7 @@ fun main(args:Array<String>){
         BleCapture(Context(), journal) { false }.use { capture ->
             capture.connect(FakeBle.target.address)
             check(runCatching { capture.run("all", emptyList(), 0.02, 0) }.isFailure)
-            check(FakeBle.commands.filter { it.startsWith("01") }.size == 256)
+            check(FakeBle.routed.filter { it.startsWith("7E0/01") }.map { it.substringAfter("/") }.size == 256)
             checks++
         }
     }
@@ -236,6 +236,12 @@ fun main(args:Array<String>){
     FakeBle.reset();StudioState.reset("all");FakeBle.strictRouting=true
     FakeBle.mode01Replies=mapOf("010C" to "41 0C 1F 40\r>")
     FakeBle.moduleReplies=mapOf(
+        "7DF/0100" to "7E8 06 41 00 11 00 00 00 00\r7EA06410000000000\r>",
+        "7E2/01FF" to "41 FF 01\r>",
+        "7E1/010D" to "41 0D 01\r>",
+        "7B0/221024" to "62 10 24 03 48\r>",
+        "7C0/2129" to "61 29 52\r>",
+        "750/2116" to "007\r0: 61 16 3E 40 3D\r1: 3D 00\r>",
         "7E0/22122F" to "62 12 2F 11\r>",
         "7A2/22122F" to "62 12 2F FF\r>",
         "7A2/2210A6" to "62 10 A6 80\r>",
@@ -251,8 +257,8 @@ fun main(args:Array<String>){
             capture.connect(FakeBle.target.address)
             capture.run("all",listOf("22122F","22122F"),1.0,0) {
                 check(FakeBle.routed.count { it.startsWith("7E0/01") }==256)
-                check(FakeBle.routed.count { it.startsWith("7A2/") }==59)
-                check(FakeBle.routed.count { it.startsWith("7A3/") }==3)
+                check(FakeBle.routed.count { it.startsWith("7A2/") }==79)
+                check(FakeBle.routed.count { it.startsWith("7A3/") }==6)
                 checks++
             }
         }

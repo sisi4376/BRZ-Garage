@@ -40,6 +40,7 @@ class Adapter:
 
     def __init__(self, *args, **kwargs):
         self.is_connected = True
+        self.header = '7E0'
         chars = [SimpleNamespace(uuid=recorder.uuid16(0xFFF1), properties=['write', 'notify'])]
         self.services = SimpleNamespace(get_service=lambda uuid:
             SimpleNamespace(characteristics=chars) if uuid == recorder.uuid16(0xFFF0) else None)
@@ -62,7 +63,9 @@ class Adapter:
                 asyncio.get_running_loop().call_soon(asyncio.current_task().cancel)
             # Timeout case deliberately never delivers the ELM prompt.
             return
-        result = b'OK\r>' if command.startswith('AT') else self.replies.get(command, b'NO DATA\r>')
+        if command.startswith('ATSH'):
+            self.header = command[4:]
+        result = b'OK\r>' if command.startswith('AT') else (self.replies.get(command, b'NO DATA\r>') if self.header == '7E0' else b'NO DATA\r>')
         if self.no_positive and not command.startswith('AT'):
             result = b'NO DATA\r>'
         for offset in range(0, len(result), 5):

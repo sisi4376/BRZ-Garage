@@ -11,7 +11,8 @@ import time
 
 from obd_ble_simulator import StaticElm
 from obd_gauge_poll import GAUGE_PROFILES, GROUP_WIDTH, capture_gauge, split_group
-from obd_enhanced import DiagnosticRequest, ENHANCED_REQUESTS, has_enhanced_data, module_commands
+from obd_enhanced import (DiagnosticRequest, ENHANCED_REQUESTS, has_enhanced_data, module_commands,
+                          INFO, ENGINE_TESTS, TCM_STANDARD, PAGES, responding_ecus)
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE_PIDS = (3, 4, 5, 11, 12, 13, 14, 15, 16, 17, 31, 47, 51, 66, 68, 92, 94, 164, 166)
@@ -104,28 +105,100 @@ async def probe_standard_pids(elm, recording, interval):
     return valid
 
 
-async def configure_module(elm, header, response_header):
+async def setting(elm, command, optional=False):
+    response = await elm.query(command, 'module')
+    if body(response, command).strip() == 'OK':
+        return True
+    if optional:
+        return False
+    raise RuntimeError(f'ELM module configuration rejected {command}: {response!r}')
+
+
+async def configure_module(elm, header, response_header, optional=False):
     if elm.module == (header, response_header):
-        return
+        return True
+    if elm.module and elm.module[0] == '750':
+        await setting(elm, 'ATCEA')
+        await setting(elm, 'ATCERF1')
+    elm.module = None
     for command in module_commands(header, response_header):
-        response = await elm.query(command, 'module')
-        if body(response, command).strip() != 'OK':
-            raise RuntimeError(f'ELM module configuration rejected {command}: {response!r}')
+        if not await setting(elm, command, optional):
+            elm.recording.emit('module_skipped', header=header, rejected=command)
+            return False
+    if header == '750':
+        for command in ('ATCEA2A', 'ATCER2A'):
+            if not await setting(elm, command, optional):
+                if command == 'ATCER2A':
+                    await setting(elm, 'ATCEA')
+                elm.recording.emit('module_skipped', header=header, rejected=command)
+                return False
     elm.module = (header, response_header)
+    return True
+
+
+async def discover_ecus(elm, recording):
+    # Fresh ATZ session, before installing any physical CRA or flow control.
+    await setting(elm, 'ATSH7DF')
+    await setting(elm, 'ATH1')
+    for attempt in range(3):
+        ids = responding_ecus(await elm.query('0100', 'ecu_discovery'))
+        if ids:
+            break
+        if attempt < 2:
+            await asyncio.sleep(.15)
+    recording.emit('ecu_discovery', header='7DF', response_ids=ids)
+    await setting(elm, 'ATH0')
+    return ids
+
+
+async def probe_modules(elm, recording, interval, ids):
+    valid = []
+    # Always try the BRZ TCM even if it was silent on functional addressing.
+    targets = sorted({'7E1'} | {f'{int(rx, 16)-8:03X}' for rx in ids if rx != '7E8'})
+    for tx in targets:
+        rx = f'{int(tx, 16)+8:03X}'
+        await configure_module(elm, tx, rx)
+        online = rx in ids
+        all_pids = [f'01{p:02X}' for p in range(256)]
+        commands = all_pids if online else TCM_STANDARD + [c for c in all_pids if c not in TCM_STANDARD]
+        for index, command in enumerate(commands):
+            if not online and index >= len(TCM_STANDARD):
+                break
+            reply = await elm.query(command, 'ecu_probe')
+            pid = int(command[2:], 16)
+            if has_mode01_data(pid, command, reply):
+                online = True
+                if pid % 32:
+                    valid.append(DiagnosticRequest(tx, rx, command))
+            await asyncio.sleep(interval)
+    for tx in ['7E0', *targets, '7A2', '7A3']:
+        await configure_module(elm, tx, f'{int(tx, 16)+8:03X}')
+        commands = (INFO if tx.startswith('7E') else []) + (ENGINE_TESTS if tx == '7E0' else [])
+        for command in commands + PAGES.get(tx, []):
+            await elm.query(command, 'snapshot')
+            await asyncio.sleep(interval)
+    recording.emit('ecu_probe_end', targets=targets, valid=[r.fields() for r in valid])
+    return valid
 
 
 async def probe_enhanced_requests(elm, recording, interval):
-    valid = []
+    valid, skipped = [], elm.unavailable
     recording.emit('enhanced_probe_start', total=len(ENHANCED_REQUESTS))
     for index, request in enumerate(ENHANCED_REQUESTS, 1):
-        await configure_module(elm, request.header, request.response_header)
+        header = request.header
+        if header in skipped:
+            continue
+        if not await configure_module(elm, header, request.response_header, optional=header == '750'):
+            skipped.add(header)
+            continue
         response = await elm.query(request.command, 'enhanced_probe')
         if has_enhanced_data(request, response):
             valid.append(request)
         recording.emit('enhanced_probe_progress', tested=index, total=len(ENHANCED_REQUESTS),
-                       valid_count=len(valid), header=request.header, command=request.command)
+                       valid_count=len(valid), header=header, command=request.command)
         await asyncio.sleep(interval)
-    recording.emit('enhanced_probe_end', tested=len(ENHANCED_REQUESTS), valid=[r.fields() for r in valid])
+    tested = sum(r.header not in skipped for r in ENHANCED_REQUESTS)
+    recording.emit('enhanced_probe_end', tested=tested, skipped=sorted(skipped), valid=[r.fields() for r in valid])
     return valid
 
 
@@ -178,6 +251,8 @@ class ElmConnection:
         self.header = '7E0'
         self.response_filter = None
         self.module = None
+        self.probe_counts = {}
+        self.unavailable = set()
 
     def notify(self, sender, data):
         data = bytes(data)
@@ -208,6 +283,8 @@ class ElmConnection:
             raise
         self.recording.emit('reply', command=command, header=self.header, phase=phase,
                             response_filter=self.response_filter, started=started, hex=received.hex(), complete=True)
+        if phase != 'poll' and not command.startswith('AT'):
+            self.probe_counts[self.header] = self.probe_counts.get(self.header, 0) + 1
         if body(bytes(received), command).strip() == 'OK':
             if command.startswith('ATSH'):
                 self.header = command[4:]
@@ -266,8 +343,10 @@ async def capture(args, on_event=None):
                     response = await elm.query(command, 'init')
                     if body(response, command).strip() != 'OK':
                         raise RuntimeError(f'ELM initialization rejected {command}: {response!r}')
+                ids = await discover_ecus(elm, recording)
                 await configure_module(elm, '7E0', '7E8')
                 commands = await probe_standard_pids(elm, recording, args.interval)
+                modules = await probe_modules(elm, recording, args.interval, ids)
                 enhanced = await probe_enhanced_requests(elm, recording, args.interval)
             else:
                 supported = set()
@@ -291,10 +370,15 @@ async def capture(args, on_event=None):
             commands = list(dict.fromkeys(commands))
             requests = [DiagnosticRequest('7E0', '7E8', command) for command in commands]
             if args.profile == 'all':
-                requests += enhanced
+                by_id = {(r.header, r.command): r for r in requests + modules + enhanced}
+                requests = sorted(by_id.values(), key=lambda r: (r.header != '7E0', r.header == '750', r.header))
+                recording.emit('probe_summary', by_header=elm.probe_counts, total=sum(elm.probe_counts.values()),
+                               skipped=sorted(elm.unavailable), poll_count=len(requests))
             if not requests:
                 raise RuntimeError('No PIDs available for this profile.')
-            recording.emit('poll_plan', commands=[r.command for r in requests], requests=[r.fields() for r in requests])
+            if args.profile == 'all':
+                await configure_module(elm, requests[0].header, requests[0].response_header)
+            recording.emit('poll_plan', seconds=args.duration, commands=[r.command for r in requests], requests=[r.fields() for r in requests])
             print(f'Polling {len(requests)} requests. Ctrl+C saves and stops.', flush=True)
             start, count = time.monotonic(), 0
             while not args.duration or time.monotonic() - start < args.duration:
@@ -441,7 +525,7 @@ def main():
     record.add_argument('--output', type=Path)
     record.add_argument('--profile', choices=('all', 'gauge', 'zc6', *GAUGE_PROFILES), default='all')
     record.add_argument('--extra', action='append', type=read_request, default=[])
-    record.add_argument('--duration', type=float, default=0)
+    record.add_argument('--duration', type=float, help='Seconds after discovery (all: 600, other: unlimited, 0: unlimited)')
     record.add_argument('--interval', type=float, default=.03, help='Pause after each reply, seconds')
     record.add_argument('-v', '--verbose', action='store_true')
     replay = sub.add_parser('replay', help='Serve a recording to the gauge over BLE')
@@ -450,6 +534,8 @@ def main():
     replay.add_argument('--loop', action='store_true')
     replay.add_argument('-v', '--verbose', action='store_true')
     args = parser.parse_args()
+    if args.action == 'record' and args.duration is None:
+        args.duration = 600 if args.profile == 'all' else 0
     import math
     for name in ('duration', 'interval', 'speed'):
         value = getattr(args, name, 0)

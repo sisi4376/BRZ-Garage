@@ -12,9 +12,15 @@ fun main(args:Array<String>){
     runStudioDeviceSelectionTests()
     equal(supportedBlock("41 00 00 00 00 00\r>",0),emptySet<Int>())
     equal(supportedBlock("NO DATA\r>",0),null)
-    equal(EnhancedProbes.requests.size,62)
-    equal(EnhancedProbes.requests.map{it.header to it.command}.toSet().size,62)
+    equal(EnhancedProbes.requests.size,127)
+    equal(EnhancedProbes.requests.map{it.header to it.command}.toSet().size,127)
     File(dir,"enhanced-candidates.tsv").writeText(EnhancedProbes.requests.joinToString("\n"){"${it.header}\t${it.responseHeader}\t${it.command}\t${it.minDataBytes}"})
+    equal(stageProgress(1,438),"7:18 / 10:00")
+    equal(stageProgress(2,350),"5:00 / 5:00")
+    equal(EnhancedProbes.respondingEcus("7E8 06 41 00 11 22 33 44 00\r7EA06410001020304\r7E9064100AA\r>"),listOf("7E8","7EA"))
+    val tpms=EnhancedProbes.requests.first{it.command=="2116"}
+    equal(hasEnhancedData(tpms,"007\r0: 61 16 3E 40 3D\r1: 3D 00\r>"),true)
+    equal(hasEnhancedData(tpms,"007\r0: 61 16 3E 40 3D\r>"),false)
     val clutch=DiagnosticRequest("7A2","7AA","22122F")
     for(text in listOf("62 12 2F 00\r>","22122F\r62 12 2F FF\r>","62122FFF\r>"))equal(hasEnhancedData(clutch,text),true)
     for(text in listOf("NO DATA\r>","7F 22 31\r>","62 12 2F\r>","62 12 30 FF\r>","41 12 2F FF\r>"))equal(hasEnhancedData(clutch,text),false)
@@ -27,7 +33,7 @@ fun main(args:Array<String>){
     for(mode in modes){
         val captures=mutableListOf<String>()
         runQuickCapture(mode,{false}){index,stage->
-            equal(index,captures.size+1);equal(stage.seconds,300.0);captures.add(stage.profile)
+            equal(index,captures.size+1);equal(stage.seconds,if(index==1)600.0 else 300.0);captures.add(stage.profile)
         }
         equal(captures,listOf("all",mode))
         var cancelled=false;val partial=mutableListOf<String>()

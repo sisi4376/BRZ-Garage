@@ -66,28 +66,39 @@ class StudioBleConnectionTest(unittest.TestCase):
             self.assertEqual(next(r for r in rows if r['kind']=='poll_plan')['commands'], ['2210E7'])
             self.assertTrue(any(r['kind']=='reply' and r['command']=='2210E7' and r['phase']=='poll' for r in rows))
             rows=[json.loads(s) for s in (folder/'enhanced-all.jsonl').read_text(encoding='utf-8').splitlines()]
-            probe=[r for r in rows if r['kind']=='reply' and r['phase']=='enhanced_probe' and r['command'].startswith('22')]
-            self.assertEqual(len(probe),62)
-            self.assertEqual(len({(r['header'],r['command']) for r in probe}),62)
-            self.assertEqual([r['header'] for r in probe], ['7A2']*59+['7A3']*3)
-            self.assertEqual([r['command'] for r in probe[-3:]], ['2210C8','2210CB','2210D2'])
-            self.assertEqual(bytes.fromhex(probe[-3]['hex']), b'7F 22 31\r>')
-            self.assertEqual(bytes.fromhex(probe[-1]['hex']), b'NO DATA\r>')
+            self.assertEqual(next(r for r in rows if r['kind']=='ecu_discovery')['response_ids'], ['7E8','7EA'])
+            self.assertEqual(next(r for r in rows if r['kind']=='ecu_probe_end')['targets'], ['7E1','7E2'])
+            summary = next(r for r in rows if r['kind']=='probe_summary')
+            self.assertEqual(summary['by_header']['7E1'],268)
+            self.assertEqual(summary['by_header']['7E2'],266)
+            self.assertEqual(summary['total'],sum(1 for r in rows if r['kind']=='reply'
+                                                  and r['phase']!='poll' and not r['command'].startswith('AT')))
+            probe=[r for r in rows if r['kind']=='reply' and r['phase']=='enhanced_probe']
+            self.assertEqual(len(probe),127)
+            self.assertEqual(len({(r['header'],r['command']) for r in probe}),127)
+            self.assertEqual([r['header'] for r in probe], ['7E0']*44+['7E1']*2+['7A2']*59+['7A3']*3+
+                             ['7B0']*9+['7C0']+['753']*2+['746']+['750']*6)
+            at=[r for r in probe if r['header']=='7A3']
+            self.assertEqual([r['command'] for r in at], ['2210C8','2210CB','2210D2'])
+            self.assertEqual(bytes.fromhex(at[0]['hex']), b'7F 22 31\r>')
+            self.assertEqual(bytes.fromhex(at[-1]['hex']), b'NO DATA\r>')
             result=next(r for r in rows if r['kind']=='enhanced_probe_end')
-            self.assertEqual(result['tested'],62)
-            valid=[('7A2','2210A6'),('7A2','22122F'),('7A2','221322'),('7A3','2210CB')]
+            self.assertEqual(result['tested'],127)
+            valid=[('7E0','22122F'),('7A2','2210A6'),('7A2','22122F'),('7A2','221322'),('7A3','2210CB'),
+                   ('7B0','221024'),('7C0','2129'),('750','2116')]
             self.assertEqual([(r['header'],r['command']) for r in result['valid']],valid)
             plan=next(r for r in rows if r['kind']=='poll_plan')
-            planned=[('7E0','010C'),('7E0','22122F')]+valid
+            planned=[('7E0','010C')]+valid[:-1]+[('7E1','010D'),('7E2','01FF'),valid[-1]]
             self.assertEqual([(r['header'],r['command']) for r in plan['requests']],planned)
             self.assertEqual(plan['commands'],[c for h,c in planned])
             polled=[r for r in rows if r['kind']=='reply' and r['phase']=='poll']
             self.assertEqual({(r['header'],r['command']) for r in polled},set(planned))
             self.assertGreaterEqual(len(polled),2*len(planned))
             selected=[r['header'] for r in rows if r['kind']=='module_selected']
-            self.assertEqual(selected[:6],['7E0','7A2','7A3','7E0','7A2','7A3'])
+            self.assertTrue({'7E0','7E1','7E2','7A2','7A3','7B0','7C0','750','753','746'} <= set(selected))
+            self.assertTrue(any(r.get('command')=='ATCERF1' for r in rows))
             for r in rows:
-                if r['kind'] in ('tx','reply') and not r['command'].startswith('AT'):
+                if r['kind'] in ('tx','reply') and not r['command'].startswith('AT') and r['header']!='7DF':
                     self.assertEqual(r['response_filter'],f"{int(r['header'],16)+8:03X}")
             self.assertFalse(any(r.get('command','').startswith('ATMA') for r in rows))
             rows=[json.loads(s) for s in (folder/'enhanced-only.jsonl').read_text(encoding='utf-8').splitlines()]

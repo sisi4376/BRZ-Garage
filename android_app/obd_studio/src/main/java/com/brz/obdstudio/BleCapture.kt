@@ -34,6 +34,8 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
     private var writeType=BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
     private var requestHeader="7E0"
     private var responseFilter:String?=null
+    private val probeCounts=linkedMapOf<String,Int>()
+    private val unavailable=mutableSetOf<String>()
     private var configuredModule:Pair<String,String>?=null
     private class LinkFailure(val step:String,val code:Int,message:String):IllegalStateException(message)
     private class ResponseTimeout(val received:Int,command:String):IllegalStateException("ELM 响应超时，命令 $command（收到 $received 字节）；录制已保存")
@@ -186,6 +188,8 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
         } finally {
             val text=buffer.toString("US-ASCII")
             journal.emit("reply",mapOf("command" to c,"header" to header,"response_filter" to filter,"phase" to phase,"started" to start,"hex" to buffer.toByteArray().hex(),"complete" to complete))
+            if(complete && !c.startsWith("AT") && phase!="poll")
+                probeCounts[header]=(probeCounts[header] ?: 0)+1
             if(phase=="poll")StudioState.reply(c,text,journal.time(),complete,header=header)
             if(complete && c=="ATZ"){requestHeader="7E0";responseFilter=null;configuredModule=null}
             if(complete && body(text,c).trim()=="OK"){
@@ -194,17 +198,88 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
             }
         }
     }
-    private fun setting(command:String){
+    private fun setting(command:String, optional:Boolean=false):Boolean {
         val response=query(command,"module_setup")
-        check(body(response,command).trim()=="OK"){"ELM 拒绝模块配置 $command：$response；已保存录制"}
+        val ok=body(response,command).trim()=="OK"
+        check(ok || optional){"ELM 拒绝模块配置 $command，已保存录制"}
+        return ok
     }
-    private fun selectModule(request:DiagnosticRequest){
+    private fun selectModule(request:DiagnosticRequest, optional:Boolean=false):Boolean {
         val target=request.header to request.responseHeader
-        if(configuredModule==target)return
-        for(command in listOf("ATFCSM0","ATSH${request.header}","ATCRA${request.responseHeader}",
-            "ATFCSH${request.header}","ATFCSD300000","ATFCSM1"))setting(command)
+        if(configuredModule==target)return true
+        if(configuredModule?.first=="750"){
+            setting("ATCEA")
+            setting("ATCERF1")
+        }
+        configuredModule=null
+        val commands=EnhancedProbes.moduleCommands(request.header,request.responseHeader) +
+            if(request.header=="750")listOf("ATCEA2A","ATCER2A") else emptyList()
+        for(command in commands){
+            if(!setting(command,optional)){
+                if(command=="ATCER2A")setting("ATCEA")
+                unavailable.add(request.header)
+                StudioState.message("已跳过 ${request.header}，适配器拒绝 $command")
+                journal.emit("module_skipped",mapOf("header" to request.header,"rejected" to command))
+                return false
+            }
+        }
         configuredModule=target
         journal.emit("module_selected",mapOf("header" to request.header,"response_filter" to request.responseHeader))
+        return true
+    }
+    private fun discoverEcus():List<String>{
+        // Fresh ATZ session, before installing any physical CRA or manual flow control.
+        StudioState.message("正在通过 7DF 识别应答模块")
+        setting("ATSH7DF")
+        setting("ATH1")
+        var ids=emptyList<String>()
+        for(attempt in 1..3){
+            ids=EnhancedProbes.respondingEcus(query("0100","ecu_discovery"))
+            if(ids.isNotEmpty())break
+            if(attempt<3)Thread.sleep(150)
+        }
+        StudioState.message("7DF 应答地址 "+ids.joinToString().ifEmpty{"未识别，继续物理寻址"})
+        journal.emit("ecu_discovery",mapOf("header" to "7DF","response_ids" to org.json.JSONArray(ids)))
+        setting("ATH0")
+        return ids
+    }
+    private fun probeModules(ids:List<String>,interval:Long):List<DiagnosticRequest>{
+        val valid=mutableListOf<DiagnosticRequest>()
+        val targets=(listOf("7E1")+ids.filter{it!="7E8"}.map{"%03X".format(it.toInt(16)-8)}).distinct()
+        for(tx in targets){
+            val rx="%03X".format(tx.toInt(16)+8)
+            selectModule(DiagnosticRequest(tx,rx,"0100"))
+            var online=rx in ids
+            val first=EnhancedProbes.tcmStandard
+            val all=(0..255).map{"01%02X".format(it)}
+            val order=if(online)all else first+(all-first.toSet())
+            for((index,command) in order.withIndex()){
+                if(!online && index>=first.size)break
+                if(index%16==0)StudioState.message("正在探测 $tx · $index/${if(online)256 else first.size}")
+                val response=query(command,"ecu_probe")
+                val pid=command.drop(2).toInt(16)
+                if(hasMode01Data(pid,command,response)){
+                    online=true
+                    if(pid%32!=0)valid.add(DiagnosticRequest(tx,rx,command))
+                }
+                Thread.sleep(interval)
+            }
+        }
+        for(tx in listOf("7E0")+targets+listOf("7A2","7A3")){
+            StudioState.message("正在读取 $tx 诊断快照")
+            val commands=buildList {
+                if(tx.startsWith("7E"))addAll(EnhancedProbes.info)
+                if(tx=="7E0")addAll(EnhancedProbes.tests)
+                addAll(EnhancedProbes.pages[tx].orEmpty())
+            }
+            selectModule(DiagnosticRequest(tx,"%03X".format(tx.toInt(16)+8),commands.first()))
+            for(command in commands){
+                query(command,"snapshot")
+                Thread.sleep(interval)
+            }
+        }
+        journal.emit("ecu_probe_end",mapOf("targets" to org.json.JSONArray(targets),"valid" to org.json.JSONArray(valid.map{json(it.fields())})))
+        return valid
     }
     fun run(mode: String,extra: List<String>,duration: Double,interval: Long,probeAllStandardPids:Boolean=false,onPollingStarted: ()->Unit = {}){
         val gauge=Modes.gauge(mode)
@@ -224,9 +299,12 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
             val full=probeAllStandardPids || mode=="all"
             val requests = if (full) {
                 setting("ATCAF1");setting("ATCFC1")
+                val ids=discoverEcus()
                 selectModule(DiagnosticRequest("7E0","7E8","0100"))
                 val standard=(probeStandardPids(interval)+extra).distinct().map{DiagnosticRequest("7E0","7E8",it)}
-                standard+probeEnhanced(interval)
+                (standard+probeModules(ids,interval)+probeEnhanced(interval))
+                    .distinctBy{it.header to it.command}
+                    .sortedWith(compareBy({it.header!="7E0"},{it.header=="750"},{it.header}))
             } else {
                 val pids=mutableSetOf<Int>()
                 for(base in 0..224 step 32){var block:Set<Int>?=null;repeat(if(base==0)3 else 1){if(block==null){block=supportedBlock(query("01%02X".format(base),"discovery"),base);if(block==null)Thread.sleep(150)}}
@@ -234,9 +312,15 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
                 if(pids.isEmpty()){pids.addAll(Modes.core);StudioState.message("支持位图不可用，尝试仪表常用 PID")}
                 (pids.intersect(Modes.core.toSet()).sorted().map{"01%02X".format(it)}+(if(mode=="zc6")listOf("2101")else emptyList())+extra).distinct().map{DiagnosticRequest("7E0","7E8",it)}
             }
+            if(full){
+                journal.emit("probe_summary",mapOf("by_header" to json(probeCounts),"total" to probeCounts.values.sum(),
+                    "skipped" to org.json.JSONArray(unavailable),"poll_count" to requests.size))
+                StudioState.message("探测结束 · "+probeCounts.entries.joinToString {"${it.key} × ${it.value}"})
+            }
             check(requests.isNotEmpty()){"没有可采集的 PID"}
-            journal.emit("poll_plan",mapOf("commands" to org.json.JSONArray(requests.map{it.command}),"requests" to org.json.JSONArray(requests.map{json(it.fields())})))
-            StudioState.message("正在录制 · ${requests.size} 个请求"+(if(full)" · 标准与 7A 增强" else ""))
+            if(full)selectModule(requests.first())
+            journal.emit("poll_plan",mapOf("seconds" to duration,"commands" to org.json.JSONArray(requests.map{it.command}),"requests" to org.json.JSONArray(requests.map{json(it.fields())})))
+            StudioState.message("正在录制 · ${requests.size} 个请求"+(if(full)" · 多模块全量"+(if(unavailable.isEmpty())"" else " · 已跳过 ${unavailable.joinToString()}") else ""))
             onPollingStarted();val started=journal.time()
             while(duration==0.0||journal.time()-started<duration)for(request in requests){
                 check();if(duration>0&&journal.time()-started>=duration)return
@@ -249,15 +333,21 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
     private fun probeEnhanced(interval:Long):List<DiagnosticRequest>{
         val valid=mutableListOf<DiagnosticRequest>();val candidates=EnhancedProbes.requests
         journal.emit("enhanced_probe_start",mapOf("total" to candidates.size))
-        StudioState.message("正在探测 7A2 / 7A3 增强数据 · 0/${candidates.size}")
+        StudioState.message("正在探测多模块增强数据 · 0/${candidates.size}")
+        val skipped=unavailable
         candidates.forEachIndexed{index,request->
-            check();selectModule(request)
+            check()
+            if(request.header in skipped)return@forEachIndexed
+            if(!selectModule(request,optional=request.header=="750")){
+                skipped.add(request.header)
+                return@forEachIndexed
+            }
             if(hasEnhancedData(request,query(request.command,"enhanced_probe")))valid.add(request)
             journal.emit("enhanced_probe_progress",mapOf("tested" to index+1,"total" to candidates.size,"valid_count" to valid.size,"header" to request.header,"command" to request.command))
             StudioState.message("增强探测 ${index+1}/${candidates.size} · ${request.header} / ${request.command} · 有效 ${valid.size} 项")
             Thread.sleep(interval)
         }
-        journal.emit("enhanced_probe_end",mapOf("tested" to candidates.size,"valid" to org.json.JSONArray(valid.map{json(it.fields())})))
+        journal.emit("enhanced_probe_end",mapOf("tested" to candidates.count{it.header !in skipped},"skipped" to org.json.JSONArray(skipped),"valid" to org.json.JSONArray(valid.map{json(it.fields())})))
         return valid
     }
     private fun probeStandardPids(interval: Long): List<String> {

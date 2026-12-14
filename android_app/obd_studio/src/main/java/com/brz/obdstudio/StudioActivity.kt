@@ -34,7 +34,7 @@ class StudioActivity:Activity(){
     private val devices=linkedMapOf<String,Pair<String,Int>>()
     private var scanning=false
     private var scanCallback:ScanCallback?=null
-    private var address="";private var manualAddress="";private var modeIndex=0;private var extra="";private var duration="0";private var interval="30"
+    private var address="";private var manualAddress="";private var modeIndex=0;private var extra="";private var duration="";private var interval="30"
     private var speedIndex=2;private var looping=false;private var selectedFile="";private var exportSummary=false
     private var seenRecording=StudioState.savedFile
     private var fileList=listOf<File>()
@@ -89,14 +89,14 @@ class StudioActivity:Activity(){
                 content.addView(text(if(address.isBlank())"尚未选择 OBD，请先扫描并选择设备"else "已选 OBD：${obdName.ifBlank{"未命名设备"}}\n$address"))
                 content.addView(button(if(scanning)"结束扫描并选择 OBD"else "扫描并选择 OBD"){if(scanning)finishScan()else permissions{scan()}}.apply{isEnabled=!StudioState.active})
                 spinner("车型",Modes.labels.take(4).map{it.substringBefore(" ·")},vehicleIndex){vehicleIndex=it;capturePrefs.edit().putInt("vehicle",it).apply()}
-                content.addView(text("一键流程：探测全部标准 PID 和 7A2 / 7A3 增强数据 → 采集有有效回包的项目 5 分钟 → 车型轮询 5 分钟。每段保存 JSONL 和摘要，探测不占用采集时间。"))
+                content.addView(text("一键流程：7DF 发现与多模块探测 → 采集有效项目 10 分钟 → 车型轮询 5 分钟。每段保存 JSONL 和摘要，探测不占用采集时间。"))
                 content.addView(CheckBox(this).apply{text="高级手动采集";setTextColor(Color.WHITE);isChecked=advancedCapture;isEnabled=!StudioState.active;setOnCheckedChangeListener{_,v->advancedCapture=v;capturePrefs.edit().putBoolean("advanced",v).apply();render()}})
                 if(advancedCapture){
                 field("手动蓝牙地址（填写后优先于扫描选择）",manualAddress){manualAddress=it}
                 spinner("采集范围",Modes.labels,modeIndex){modeIndex=it}
-                content.addView(text("全量先询问 0100–01FF 全部标准 PID，再探测 62 条 7A2 / 7A3 增强请求；按实际回复建立轮询清单。探测耗时另计，增强数据按模块保留原始响应，尚待实车核验含义。"))
+                content.addView(text("全量通过 7DF 发现应答模块，逐项查询 7E0 的 0100–01FF，读取诊断快照并探测 127 条增强候选。探测时间另计，按地址保存原始回复。"))
                 field("额外只读请求（发送到 7E0；非仪表模式，如 221017,2101）",extra){extra=it}
-                field("采集时长 / 秒（0 = 手动停止）",duration){duration=it}
+                field("采集秒数（留空时全量 600 秒，其他不限，0 手动停止）",duration){duration=it}
                 field("普通轮询请求间隔 / 毫秒（仪表模式固定 1 ms 时隙间隔）",interval){interval=it}
                 }
                 content.addView(button("选择自动导出文件夹"){if(!StudioState.active)startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),12)})
@@ -132,7 +132,7 @@ class StudioActivity:Activity(){
         val s=StudioState.snapshot();status.text=s.status
         val phaseSeconds=if(StudioState.pollingStartedNs>0)(System.nanoTime()-StudioState.pollingStartedNs)/1_000_000_000L else -1L
         if(s.active&&StudioState.quickStage>0)status.text="${StudioState.quickStage}/2 · ${StudioState.quickLabel} · "+
-            (if(phaseSeconds<0)"准备中"else "${phaseSeconds.coerceAtMost(300)/60}:${(phaseSeconds.coerceAtMost(300)%60).toString().padStart(2,'0')} / 5:00")+"\n"+s.status
+            (if(phaseSeconds<0)"准备中"else stageProgress(StudioState.quickStage,phaseSeconds))+"\n"+s.status
         val seconds=if(s.active)(System.currentTimeMillis()-StudioState.startWall).coerceAtLeast(0)/1000 else 0
         stats.text="${seconds/3600}:${(seconds/60%60).toString().padStart(2,'0')}:${(seconds%60).toString().padStart(2,'0')} · ${s.count} 条响应 · %.1f KB".format(s.bytes/1024.0)
         start.isEnabled=!s.active&&!scanning;stop.isEnabled=s.active||scanning
@@ -200,7 +200,7 @@ class StudioActivity:Activity(){
         val mode=Modes.ids[modeIndex];val extras=extra.split(',', '，',';','；').map{norm(it.trim())}.filter{it.isNotEmpty()}
         check(extras.all{it.matches(Regex("(01[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4})"))}){"额外请求只允许 01xx / 21xx / 22xxxx"}
         check(!Modes.gauge(mode)||extras.isEmpty()){"仪表同款模式不插入额外请求"}
-        val d=duration.toDouble();val gap=interval.toLong();check(d.isFinite()&&d>=0&&gap>=0){"时长和间隔必须非负"}
+        val d=if(duration.isBlank()) { if(mode=="all") FULL_SECONDS.toDouble() else 0.0 } else duration.toDouble();val gap=interval.toLong();check(d.isFinite()&&d>=0&&gap>=0){"时长和间隔必须非负"}
         stopScan();val intent=Intent(this,StudioService::class.java).setAction("RECORD").putExtra("address",selectedAddress).putExtra("profile",mode).putStringArrayListExtra("extra",ArrayList(extras)).putExtra("duration",d).putExtra("interval",gap)
         getPreferences(0).getString("tree",null)?.let{intent.putExtra("tree",it)};startForegroundService(intent);page=2;render()
     }
