@@ -7,6 +7,7 @@ export struct StatisticsCard {
   @Prop color:string='#368FB5';
   @Prop values:number[]=[];
   @Prop target:string='';
+  @Prop trailingText:string='';
   @Prop note:string='';
   onOpen:(target:string)=>void=(_:string)=>{};
   private items():StatItem[] {
@@ -17,9 +18,17 @@ export struct StatisticsCard {
   }
   build(){
     Row(){
-      Rect().width(3).height(66).fill(this.color).radius(3)
+      Rect().width(3).height(66).margin({left:1}).fill(this.color).radius(3)
       Column({space:8}){
-        Row(){Text(this.title).fontFamily('GarageSans').fontSize(12).fontWeight(FontWeight.Medium).fontColor(readable(this.color)).layoutWeight(1);if(this.target){Text('›').fontFamily('GarageSans').fontSize(22).fontColor(readable(this.color)).width(28).textAlign(TextAlign.Center)}}.width('100%')
+        Row(){
+          Text(this.title).fontFamily('GarageSans').fontSize(12).fontWeight(FontWeight.Medium).fontColor(readable(this.color)).layoutWeight(1)
+          if(this.trailingText){
+            Text(this.trailingText).fontFamily('GarageSans').fontSize(12).fontColor(MUTED).fontWeight(FontWeight.Medium)
+          }
+          if(this.target){
+            Text('›').fontFamily('GarageSans').fontSize(22).fontColor(readable(this.color)).width(28).height(28).textAlign(TextAlign.Center)
+          }
+        }.width('100%')
         Row({space:6}){
           ForEach(this.items(),(item:StatItem)=>{
             Column(){

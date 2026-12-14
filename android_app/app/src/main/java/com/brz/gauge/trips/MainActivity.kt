@@ -545,6 +545,7 @@ class MainActivity : Activity() {
         parent: LinearLayout,
         title: String,
         color: Int,
+        trailingText: String? = null,
         action: (() -> Unit)? = null,
     ): HomeStatsViews {
         val card = LinearLayout(this).apply {
@@ -570,6 +571,7 @@ class MainActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, TypedValue.COMPLEX_UNIT_SP)
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (trailingText != null) head.addView(label(trailingText, 12f, muted, true))
         if (action != null) head.addView(label("›", 22f, color, true).apply {
             gravity = Gravity.CENTER
             contentDescription = "查看详情"
@@ -722,10 +724,7 @@ class MainActivity : Activity() {
         val heroView = (homeVehicleHero ?: Vehicle3DView(this)).apply {
             (parent as? android.view.ViewGroup)?.removeView(this)
             set3DEnabled(state.show3DVehicle)
-            loadVehicleHero(this, model, when (model) {
-                SupportedVehicleModel.ZD8, SupportedVehicleModel.ZD8_AT -> R.drawable.brz_zd8_hero
-                SupportedVehicleModel.ZC6, SupportedVehicleModel.ZC6_AT -> R.drawable.brz_zc6_hero
-            })
+            loadVehicleHero(this, model)
             showInstalledPlate(
                 state.customLicensePlate?.let { LicensePlateGenerator.parse(it).plate },
                 state.showCustomLicensePlate,
@@ -830,10 +829,7 @@ class MainActivity : Activity() {
         val heroView = (homeVehicleHero ?: Vehicle3DView(this)).apply {
             (parent as? android.view.ViewGroup)?.removeView(this)
             set3DEnabled(state.show3DVehicle)
-            loadVehicleHero(this, model, when (model) {
-                SupportedVehicleModel.ZD8, SupportedVehicleModel.ZD8_AT -> R.drawable.brz_zd8_hero
-                SupportedVehicleModel.ZC6, SupportedVehicleModel.ZC6_AT -> R.drawable.brz_zc6_hero
-            })
+            loadVehicleHero(this, model)
             showInstalledPlate(
                 state.customLicensePlate?.let { LicensePlateGenerator.parse(it).plate },
                 state.showCustomLicensePlate,
@@ -892,8 +888,11 @@ class MainActivity : Activity() {
     private fun loadVehicleHero(
         view: Vehicle3DView,
         model: SupportedVehicleModel,
-        resourceId: Int,
     ) {
+        val resourceId = when (model.body) {
+            BrzBody.ZD8 -> R.drawable.brz_zd8_hero
+            BrzBody.ZC6 -> R.drawable.brz_zc6_hero
+        }
         val decoded = vehicleHeroBitmaps[resourceId] ?: try {
             BitmapFactory.decodeResource(resources, resourceId, BitmapFactory.Options().apply {
                 inSampleSize = 2
@@ -1638,7 +1637,9 @@ class MainActivity : Activity() {
                 interval.manual -> "手动重置"
                 else -> "重置记录"
             }
-            val item = homeStatsCard(body, reason, bookkeepingMaintenance)
+            val mileage = interval.odometerX10Km.takeIf { interval.automatic && it in 1 until 0xFFFF_FFFFL }
+            val item = homeStatsCard(body, reason, bookkeepingMaintenance,
+                trailingText = mileage?.let { "${it / 10}km" })
             updateHomeStats(item, interval.distanceM, interval.durationS, interval.fuelMl)
             add(item.content, label(dateText, 11f, muted), 7)
             if (interval.dataRevised) add(item.content,
@@ -3241,9 +3242,7 @@ class MainActivity : Activity() {
         "inspection" to "年审", "paperwork" to "证件手续")
 
     private fun renderAssets(body: LinearLayout) {
-        val registrations=expenseRecords.filter { it.isAsset }
-        val exits=expenseRecords.filter { it.isAssetExit }
-        val held=registrations.filter { root -> exits.none { it.assetRef==root.transferId } }
+        val held = heldLedgerAssets(expenseRecords)
         add(body,primaryBookkeepingAction("＋  登记资产",bookkeepingStats) { editLedgerRecord(null,"asset") },14)
         val overview=card(body,"资产概览")
         addMetricPair(overview,bookkeepingMetric("当前持有","${held.size} 件",bookkeepingStats),
@@ -3346,10 +3345,11 @@ class MainActivity : Activity() {
         listOf(false,true).forEach { annual ->
             fun inPeriod(day: Long): Boolean { val date=LocalDate.ofEpochDay(day); return date.year==accountingYear && (annual || date.monthValue==accountingMonth) }
             val records=expenseRecords.filter { inPeriod(it.dateEpochDay) }
-            val outgoing=records.filter { !it.income }.sumOf { it.amount } + fuelRecords.filter { inPeriod(it.dateEpochDay) }.sumOf { it.cost }
+            val fuel = fuelRecords.filter { inPeriod(it.dateEpochDay) }.sumOf { it.cost }
+            val outgoing=records.filter { !it.income }.sumOf { it.amount } + fuel
             val incoming=records.filter { it.income }.sumOf { it.amount }
             val overview=column().apply {
-                setPadding(dp(13),dp(11),dp(13),dp(11)); background=rounded(Color.WHITE,18)
+                setPadding(dp(10),dp(8),dp(10),dp(8)); background=rounded(Color.WHITE,18)
                 isClickable=true; isFocusable=true; contentDescription=if(annual) "查看年度账本统计" else "查看月度账本统计"
                 setOnClickListener { ledgerStatisticsReturn=accountingSection.coerceAtMost(3); accountingSection=accountingStatisticsIndex; showTab(2) }
             }
@@ -3357,14 +3357,26 @@ class MainActivity : Activity() {
             fun metric(title: String,value: Double,color: Int) {
                 val line=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
                 line.addView(label(title,11f,muted),LinearLayout.LayoutParams(0,-2,1f))
-                line.addView(label(fmt("¥%.2f",value),14f,color,true))
-                add(overview,line,5)
+                line.addView(label(fmt("¥%.2f",value),13f,color,true))
+                add(overview,line,2)
             }
             metric("支出",outgoing,bookkeepingMaintenance); metric("收入",incoming,bookkeepingDaily)
             metric("净支出",outgoing-incoming,ink)
+            metric("非固资净支出", nonAssetNetExpense(records, fuel), ink)
             row.addView(overview,LinearLayout.LayoutParams(0,-2,1f).apply { if(annual) marginStart=dp(10) })
         }
-        add(body,row,9)
+        add(body,row,6)
+        val held = heldLedgerAssets(expenseRecords)
+        val assets = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12),dp(9),dp(12),dp(9))
+            background = rounded(Color.WHITE,18)
+        }
+        assets.addView(label("固定资产",13f,ink,true), LinearLayout.LayoutParams(0,-2,1f))
+        assets.addView(label("数目：${held.size}",12f,muted))
+        assets.addView(label(fmt("价值：¥%.2f",held.sumOf { it.amount }),12f,ink,true),
+            LinearLayout.LayoutParams(-2,-2).apply { marginStart = dp(12) })
+        add(body,assets,5)
     }
 
     private fun renderFixedSection(body: LinearLayout) {
@@ -5320,8 +5332,9 @@ class MainActivity : Activity() {
             "仪表当前：${state.firmwareVersion?.let { "v$it" } ?: "等待连接后读取"}\n" +
                 "App 内置：${embedded?.device?.version?.let { "v$it" } ?: "固件包不可用"}",
             15f, ink, true), 8)
-        val active = state.firmwareUpdateActive
-        val stageMessage = if (state.firmwareUpdateStage == "idle" && assessment != null)
+        val active = state.firmwareUpdateActive || state.bootMediaActive
+        val stageMessage = if (state.bootMediaActive) "正在设置开机画面，请稍候"
+            else if (state.firmwareUpdateStage == "idle" && assessment != null)
             assessment.message else state.firmwareUpdateMessage
         add(update, label(stageMessage, 13f,
             if (state.firmwareUpdateStage in setOf("failed")) accent else muted, true), 8)
@@ -5466,6 +5479,8 @@ class MainActivity : Activity() {
         settingsListGroup(body, listOf(
             settingsListRow(SettingsIconView.Icon.DISPLAY, "仪表页面设置", "表盘编排、默认启动页和仪表朝向",
                 bookkeepingMaintenance, action = { startActivity(Intent(this, GaugePagesActivity::class.java)) }),
+            settingsListRow(SettingsIconView.Icon.AUTOSTART, "开机动画自定义", "视频、GIF、图片与默认画面",
+                bookkeepingMaintenance, action = { startActivity(Intent(this, BootMediaActivity::class.java)) }),
         ))
 
         val basic = card(body, "基本设置")
@@ -5492,7 +5507,7 @@ class MainActivity : Activity() {
         frozenChoice(other, "仪表角色", listOf("MASTER", "SLAVE", "STANDALONE"), settings?.deviceRole)
         frozenChoice(other, "仪表位置", listOf("第 1 表", "第 2 表", "第 3 表"), settings?.devicePosition?.takeIf { it in 1..3 }?.minus(1))
         frozenChoice(other, "联动开机动画", listOf("关闭", "RACE", "VIDEO"), settings?.introMode)
-        frozenChoice(other, "启动画面", listOf("默认动画", "自定义图片", "视频动画"), settings?.bootMode)
+        frozenChoice(other, "启动画面", listOf("默认图片", "自定义图片", "自定义动画"), settings?.bootMode)
         frozenSwitch(other, "RaceChrono 服务", settings?.raceChronoEnabled)
         frozenValue(other, "主表 MAC", settings?.masterMac?.let(::formatMac))
         frozenValue(other, "行程合并间隔", settings?.let { "${it.tripMergeMinutes} 分钟" + if (it.tripMergeLocked) "（固件锁定）" else "" })

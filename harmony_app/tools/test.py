@@ -23,11 +23,16 @@ jars.extend((maven/'org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.0').gl
 jars += [SOURCE/'.toolchains/gradle9.5/lib/annotations-24.0.1.jar',SOURCE/'tmp/json-20240303.jar']
 cp=os.pathsep.join(map(str,jars))
 java=DEVECO/'jbr/bin/java.exe'
-run([java,'-cp',cp,'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',cp,'-d',OUT/'kotlin',SOURCE/'android_app/app/src/main/java/com/brz/gauge/trips/TransferArchive.kt',SOURCE/'android_app/app/src/main/java/com/brz/gauge/trips/TransferSchema.kt',ROOT/'tests/FixtureMain.kt'])
+kotlin_src = SOURCE/'android_app/app/src/main/java/com/brz/gauge/trips'
+codecs = ['TransferArchive', 'TransferSchema', 'TransferMerge', 'GaugeLayout', 'TripBleProtocol', 'TripRecord',
+          'SupportedVehicleModel', 'CustomTripInterval', 'RefuelInterval', 'VehicleState']
+run([java,'-cp',cp,'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',cp,'-d',OUT/'kotlin',*[kotlin_src/(name+'.kt') for name in codecs],ROOT/'tests/FixtureMain.kt'])
 runtime=str(OUT/'kotlin')+os.pathsep+cp
 run([java,'-cp',runtime,'com.brz.gauge.trips.FixtureMainKt',OUT])
 os.environ['BRZ_TRANSFER_FIXTURE_DIR'] = str(SOURCE/'tmp/transfer-fresh-phone')
 run([node,'--test',*sorted((ROOT/'tests').glob('*.test.cjs'))])
-run([java,'-cp',runtime,'com.brz.gauge.trips.FixtureMainKt',OUT,'verify'])
+# Optional positional paths are unmodified exports of android.zip from a Harmony test device.
+# Name compatibility exports *-v7.zip so the verifier expects the intentional layout omission.
+run([java,'-cp',runtime,'com.brz.gauge.trips.FixtureMainKt',OUT,'verify',*[Path(p).resolve() for p in sys.argv[1:]]])
 
 run([sys.executable,ROOT/'tools/check_android_parity.py'])

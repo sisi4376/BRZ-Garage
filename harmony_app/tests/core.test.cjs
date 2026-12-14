@@ -33,8 +33,32 @@ test('Android production ZIP -> Harmony -> Android fixture',async()=>{
  assert.equal(s.devices[gauge].vehicle_total_distance,456789);
  assert.equal(s.devices[gauge].vehicle_max_decel,-92);
  assert.equal(s.devices[gauge].firmware_version,'2.6.0');
+ fs.writeFileSync(root+'/harmony-legacy.zip',await A.encodeArchive(s,runtime,true));
  fs.writeFileSync(root+'/harmony.zip',await A.encodeArchive(s,runtime));
  assert.deepEqual(await A.decodeArchive(await A.encodeArchive(s,runtime),runtime),s);
+});
+test('same-gauge import moves rows, tombstones, preferences and caches together',async()=>{
+ const source=await A.decodeArchive(fs.readFileSync(root+'/android.zip'),runtime);
+ const address='C2:00:00:00:00:02';
+ const mapped=T.forBoundGauge(source,address);
+ assert.equal(mapped.tables.deleted_trips[0].device_id,address);
+ assert.deepEqual(mapped.tables.fuel,source.tables.fuel);
+ assert.deepEqual(mapped.preferences['page_layout_'+address],source.preferences['page_layout_'+gauge]);
+ assert.deepEqual(T.forBoundGauge(mapped,gauge),source);
+ fs.writeFileSync(root+'/harmony-mapped.zip',await A.encodeArchive(mapped,runtime));
+ mapped.devices[address].vehicle_total_distance=1;
+ mapped.preferences['page_layout_'+address].value='';
+ assert.equal(source.devices[gauge].vehicle_total_distance,456789);
+ assert.notEqual(source.preferences['page_layout_'+gauge].value,'');
+ for(const change of [
+   s=>s.devices[address]=s.devices[gauge],
+   s=>s.preferences['odometer_display_'+address]={type:'boolean',value:true},
+   s=>s.tables.trips.push({...s.tables.trips[0],device_id:address})
+ ]){
+   const collision=M.cloneSnapshot(source);
+   change(collision);
+   assert.throws(()=>T.forBoundGauge(collision,address),/独立记录/);
+ }
 });
 test('empty ZIP roundtrip and UTF8 with surrogate pairs',async()=>{
  const s=M.emptySnapshot();assert.deepEqual(await A.decodeArchive(await A.encodeArchive(s,runtime),runtime),s);
@@ -115,14 +139,25 @@ test('all trip versions, CRC and corrected values',()=>{
 test('vehicle v1/v2 and unavailable fuel',()=>{
  for(const [version,size] of [[1,64],[2,84]]){const b=new Uint8Array(size),d=new DataView(b.buffer);b[0]=version;d.setUint16(2,size,true);d.setUint16(size-2,P.crc16(b,size-2),true);assert.equal(P.parseVehicle(b).fuelPercent,null);}
 });
-function transport({failCommit=false,badCrc=false,localCursor=0,lastAck=1}={}) {
+function transport({failCommit=false,badCrc=false,localCursor=0,lastAck=1,version=4,oldest=1,overflow=false}={}) {
  const events=[],m=new Uint8Array(20),d=new DataView(m.buffer);
- m[0]=4;m[1]=1;d.setUint32(4,1,true);d.setUint32(8,1,true);d.setUint32(12,lastAck,true);d.setUint16(16,64,true);d.setUint16(18,56,true);
- const record=packet();if(badCrc)record[20]^=1;
+ const record=packet(version===4?3:version===1?1:2,oldest);if(badCrc)record[20]^=1;
+ m[0]=version;m[1]=1;m[2]=Number(overflow);d.setUint32(4,oldest,true);d.setUint32(8,oldest,true);d.setUint32(12,lastAck,true);d.setUint16(16,64,true);d.setUint16(18,record.length,true);
  return {events,t:{has:()=>false,readable:()=>true,read:async id=>id===2?P.timePacket(Math.floor(Date.now()/1000)):id===3?m:record,
  write:async(id,b)=>{events.push(id===4?(b[0]===2?'ack':'cursor'):'clock');}},
- sink:{cursor:()=>localCursor,commitTrips:async(g,r,c)=>{events.push('commit');if(failCommit)throw Error('disk full');assert.equal(c,1);}}};
+ sink:{cursor:()=>localCursor,commitTrips:async(g,r,c)=>{events.push('commit');if(failCommit)throw Error('disk full');assert.equal(c,oldest);}}};
 }
+test('overflow is reported for legacy loss or a gap after a known local rolling cursor',async()=>{
+ for(const version of [1,2,3,4]){
+  for(const [localCursor,overflow,legacyLost,rollingLost] of [[0,true,true,false],[8,false,false,true],[9,true,true,false]]){
+   const f=transport({version,oldest:10,localCursor,lastAck:0,overflow});
+   let lost;
+   f.sink.commitTrips=async(g,rows,c,flag)=>{assert.equal(g,gauge);assert.equal(rows[0].trip_id,10);assert.equal(c,10);lost=flag;};
+   await S.synchronize(gauge,f.t,f.sink,()=>{});
+   assert.equal(lost,version<3?legacyLost:rollingLost);
+  }
+ }
+});
 test('sync uses device-local cursor despite another phone ACK and commits before ACK',async()=>{
  const f=transport();await S.synchronize(gauge,f.t,f.sink,()=>{});assert.deepEqual(f.events,['clock','cursor','commit','ack']);
 });
@@ -163,6 +198,48 @@ test('explicit asset undo deletes the selected event and legacy cancel marker wh
  G.removeRow(s,'expenses',sale);
  assert.deepEqual(s.tables.expenses,[purchase]);assert.equal(s.tables.expenses_deleted.length,2);
  G.removeRow(s,'expenses',purchase);assert.equal(s.tables.expenses.length,0);
+});
+
+test('asset event branches and calibration groups resolve identically on both platforms',async()=>{
+ const left=snap(),right=snap();
+ const purchase={...T.LEDGER_DEFAULTS,transfer_id:'1'.repeat(32),device_id:gauge,date_epoch_day:21000,category:2,amount:500,title:'配件用品',note:'',odometer_km:null,maintenance_type:null,ledger_kind:'asset'};
+ const sale={...purchase,transfer_id:'2'.repeat(32),date_epoch_day:21001,title:'配件出售',ledger_kind:'asset_sale',income:1,amount:300,asset_ref:purchase.transfer_id};
+ const retire={...sale,transfer_id:'3'.repeat(32),title:'配件报废',ledger_kind:'asset_retire',amount:0,income:0};
+ const cancel={...retire,transfer_id:'4'.repeat(32),title:'撤销',ledger_kind:'asset_cancel',asset_ref:sale.transfer_id};
+ const other={...purchase,transfer_id:'5'.repeat(32),title:'停车',ledger_kind:'daily'};
+ left.tables.expenses=[purchase,sale];
+ right.tables.expenses=[purchase,retire,other];
+ const original=snap();original.tables.expenses=[purchase];
+ assert.equal(T.merge(original,left,false).snapshot.tables.expenses.length,2);
+ assert.equal(T.merge(left,original,true).snapshot.tables.expenses.length,2);
+ const undo=M.cloneSnapshot(left);undo.tables.expenses.push(cancel,retire);
+ assert.equal(T.merge(left,undo,false).snapshot.tables.expenses.length,4);
+ const deleted=snap();deleted.tables.expenses_deleted=[{transfer_id:purchase.transfer_id,deleted_at_s:123}];
+ assert.equal(T.merge(deleted,left,false).snapshot.tables.expenses.length,0);
+ assert.equal(T.merge(deleted,left,true).snapshot.tables.expenses.length,2);
+ const long=value=>({type:'long',value}),str=value=>({type:'string',value});
+ left.preferences={
+   manual_fuel_percent:str('66'),['odometer_calibration_m_'+gauge]:long(40000),
+   ['custom_base_distance_'+gauge]:long(1000),['custom_reset_at_'+gauge]:long(30000)
+ };
+ right.preferences={
+   manual_fuel_baseline_ml:long(987),manual_fuel_percent:str('33'),
+   ['odometer_anchor_trip_'+gauge]:long(89),['odometer_calibration_m_'+gauge]:long(20000),
+   ['custom_base_duration_'+gauge]:long(234),['custom_base_fuel_'+gauge]:long(567),['custom_base_distance_'+gauge]:long(2000)
+ };
+ for(const incoming of [false,true]){
+   const r=T.merge(left,right,incoming),s=r.snapshot;
+   assert.equal(r.recordConflicts,1);assert.equal(r.preferenceConflicts,3);
+   assert.deepEqual(s.tables.expenses,[purchase,incoming?retire:sale,other]);
+   assert.equal(s.preferences.manual_fuel_percent.value,incoming?'33':'66');
+   assert.equal(s.preferences.manual_fuel_baseline_ml?.value,incoming?987:undefined);
+   assert.equal(s.preferences['odometer_anchor_trip_'+gauge]?.value,incoming?89:undefined);
+   assert.equal(s.preferences['custom_reset_at_'+gauge].value,incoming?null:30000);
+   assert.equal(s.preferences['custom_base_duration_'+gauge]?.value,incoming?234:undefined);
+   fs.writeFileSync(root+'/merge-'+(incoming?'incoming':'local')+'.zip',await A.encodeArchive(s,runtime));
+ }
+ fs.writeFileSync(root+'/merge-left.zip',await A.encodeArchive(left,runtime));
+ fs.writeFileSync(root+'/merge-right.zip',await A.encodeArchive(right,runtime));
 });
 
 test('migration separates preferences and counts a whole refuel revision once',()=>{

@@ -5,10 +5,33 @@ import { view } from './Gauge';
 
 export interface CustomRequest { generation: string; token: number; values: number[]; pending: boolean; status: string; }
 export interface CustomReceipt { token: number; values: number[]; durable: boolean; }
+const counters = ['distance', 'duration', 'fuel'];
+export function customBaseline(s: Snapshot, gauge: string): number[] | null {
+  const values = counters.map((key: string) => pref(s, 'custom_base_' + key + '_' + gauge, null));
+  if (!values.every(value => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff)) return null;
+  return values as number[];
+}
+export function initializeCustom(s: Snapshot, gauge: string, v: Vehicle, at: number): void {
+  // Older packages can have just the distance, or typed null placeholders for
+  // every counter. Never interpret an unrecorded counter as a zero baseline.
+  if (pref(s, 'custom_base_distance_' + gauge, null) === null) {
+    archiveCustom(s, gauge, v, String(pref(s, 'custom_trip_name_' + gauge, '')), '', at);
+    return;
+  }
+  counters.forEach((field: string, i: number) => {
+    const key = 'custom_base_' + field + '_' + gauge;
+    const value = pref(s, key, null);
+    if (typeof value !== 'number' || value < 0 || value > 0xffffffff) {
+      putPref(s, key, [v.totalDistance, v.totalDuration, v.totalFuel][i]);
+    }
+  });
+}
 export function newCustomRequest(s: Snapshot, gauge: string): CustomRequest {
+  const baseline = customBaseline(s, gauge);
+  need(baseline !== null, '自定义行程起点不完整');
   const token = Math.max(1, Math.floor(Math.random() * 4294967296));
   return { generation: Date.now().toString(16) + '-' + token.toString(16) + '-' + Math.random().toString(16).substring(2), token,
-    values: ['distance', 'duration', 'fuel'].map((key: string) => Number(pref(s, 'custom_base_' + key + '_' + gauge, 0))), pending: true, status: 'pending' };
+    values: baseline!, pending: true, status: 'pending' };
 }
 export function sameCustomRequest(a: CustomRequest | undefined, b: CustomRequest): boolean {
   return a !== undefined && a.generation === b.generation && a.token === b.token && a.values.every((v: number, i: number) => v === b.values[i]);

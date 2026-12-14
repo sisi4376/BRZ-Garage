@@ -7,14 +7,15 @@ import { need } from '../core/Garage';
 export class PartnerWake {
   supported(): boolean { try { return partnerAgent.isPartnerAgentSupported(); } catch (_) { return false; } }
   registered(address: string): boolean {
-    try { return this.supported() && partnerAgent.getBoundDevices().some((d: partnerAgent.PartnerDeviceAddress) => d.bluetoothAddress?.address.toUpperCase() === address.toUpperCase()); } catch (_) { return false; }
+    try { return this.supported() && partnerAgent.getBoundDevices().some((d: partnerAgent.PartnerDeviceAddress) => d.bluetoothAddress?.address.toUpperCase() === (address === repository.binding() ? repository.radioAddress() : address).toUpperCase()); } catch (_) { return false; }
   }
   async enable(context: common.UIAbilityContext, address: string): Promise<void> {
     need(this.supported(), '系统设备唤醒需要 HarmonyOS 6.1（API 23）或更高版本');
     need(repository.consent() && repository.binding() === address && !!address, '请先确认使用须知并绑定仪表');
     await bluetooth.permission(context);
-    if (connection.getPairState(address) !== connection.BondState.BOND_STATE_BONDED) await this.pair(address);
-    const device: partnerAgent.PartnerDeviceAddress = { bluetoothAddress: {address, addressType: bluetoothCommon.BluetoothAddressType.VIRTUAL} };
+    const radio = repository.radioAddress();
+    if (connection.getPairState(radio) !== connection.BondState.BOND_STATE_BONDED) await this.pair(radio);
+    const device: partnerAgent.PartnerDeviceAddress = { bluetoothAddress: {address:radio, addressType: bluetoothCommon.BluetoothAddressType.VIRTUAL} };
     if (!this.registered(address)) await partnerAgent.bindDevice(device, { supportBR: false, supportBleAdvertiser: true }, { supportMediaControl: false, supportTelephonyControl: false }, 'PartnerAgentAbility');
     await repository.setAutomatic(true);
   }

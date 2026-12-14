@@ -14,16 +14,21 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PatternMatcher
 import android.os.PowerManager
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
+internal class BootMediaUpload(val device: TripBleProtocol.FirmwareInfo, val clip: BootOverlay?) : GaugeUpload {
+    val ssid = "OBD-Gauge-OTA-" + requireNotNull(device.bootId).takeLast(4)
+}
+
 @Suppress("DEPRECATION", "MissingPermission")
 class FirmwareWifiUploader(
     context: Context,
-    private val firmware: EmbeddedFirmwarePackage,
+    private val firmware: GaugeUpload,
     private val wifi: TripBleProtocol.OtaWifiInfo,
     private val callback: Callback,
 ) {
@@ -93,11 +98,16 @@ class FirmwareWifiUploader(
     }
 
     fun start() {
+        if (firmware is BootMediaUpload) {
+            require(wifi.ssid.isBlank() || wifi.ssid == firmware.ssid) { "热点与绑定的仪表不符" }
+            activeWifi = wifi.copy(ssid = firmware.ssid)
+        }
         require(wifi.password.length >= 8 && wifi.ip.isNotBlank() && wifi.port in 1..65535 &&
             (discoveryMode || wifi.ssid.isNotBlank() && wifi.token.isNotBlank())) {
             "仪表未返回完整的更新热点信息"
         }
-        callback.onStatus(if (discoveryMode) "BLE 握手已中断 · 正在寻找已启动的仪表更新热点…"
+        callback.onStatus(if (firmware is BootMediaUpload) "正在连接绑定仪表的 Wi-Fi 热点…"
+            else if (discoveryMode) "BLE 握手已中断 · 正在寻找已启动的仪表更新热点…"
             else "正在连接仪表更新热点 ${wifi.ssid}…")
         holdUpdateResources()
         try {
@@ -199,19 +209,38 @@ class FirmwareWifiUploader(
     }
 
     private fun upload(network: Network, generation: Int) {
+        var verified = false
         try {
             ensureCurrentNetwork(network, generation)
             if (activeWifi.ssid.isBlank() || activeWifi.token.isBlank()) {
                 callback.onStatus("已连接更新热点 · 正在恢复安全更新会话")
                 val bootstrap = get(network, "/ota/discover", authenticated = false)
-                activeWifi = TripBleProtocol.parseOtaWifiDiscovery(bootstrap.toByteArray())
+                val discovered = TripBleProtocol.parseOtaWifiDiscovery(bootstrap.toByteArray())
                     ?: error("更新热点未返回有效的安全会话")
+                if (firmware is BootMediaUpload) {
+                    require(discovered.ssid == firmware.ssid && discovered.ip == wifi.ip &&
+                        discovered.port == wifi.port) { "更新热点与绑定的仪表不符" }
+                }
+                activeWifi = discovered
             }
             ensureCurrentNetwork(network, generation)
             callback.onStatus("已连接更新热点 · 正在复核仪表型号")
             val remoteManifest = get(network, "/ota/info", authenticated = false)
             val remote = TripBleProtocol.parseFirmwareInfo(remoteManifest.toByteArray())
                 ?: error("无法识别热点返回的仪表信息")
+            if (firmware is BootMediaUpload) {
+                require(remote == firmware.device && activeWifi.ssid == firmware.ssid) {
+                    "热点与当前绑定仪表不符，未写入开机画面"
+                }
+                verified = true
+                uploadBootMedia(network, generation, firmware.clip)
+                if (finished.compareAndSet(false, true)) {
+                    callback.onComplete()
+                    finishNetwork()
+                }
+                return
+            }
+            check(firmware is EmbeddedFirmwarePackage)
             if (!EmbeddedFirmware.compatible(remote, firmware.metadata)) {
                 error("热点对应的仪表型号不匹配，已停止更新")
             }
@@ -230,7 +259,7 @@ class FirmwareWifiUploader(
                     ensureCurrentNetwork(network, generation)
                     // Older receivers refresh their idle timer at exact 64 KiB boundaries.
                     val length = minOf(CHUNK_BYTES - offset % CHUNK_BYTES, bytes.size - offset)
-                    offset = postChunk(network, bytes, offset, length)
+                    offset = postChunk(network, bytes, offset, length, firmware.metadata.sha256)
                     resumeOffset.set(offset)
                     reconnectAttempts = 0
                     failures = 0
@@ -256,8 +285,10 @@ class FirmwareWifiUploader(
             }
         } catch (error: Exception) {
             if (finished.get() || !isCurrentNetwork(network, generation)) return
-            requestGaugeNormalMode(network)
-            fail(error.message ?: "固件上传失败")
+            if (firmware !is BootMediaUpload || verified) requestGaugeNormalMode(network)
+            fail(if (firmware is BootMediaUpload && error !is IllegalArgumentException)
+                "传输异常，未收到仪表写入确认，请在重连后检查开机画面"
+            else error.message ?: "上传失败")
         }
     }
 
@@ -280,19 +311,66 @@ class FirmwareWifiUploader(
 
     private fun scheduleReconnect(reason: String) {
         if (finished.get()) return
+        if (firmware is BootMediaUpload) {
+            // The last reply may have been lost as the gauge restarted. Never replay a commit.
+            fail("未收到仪表写入确认，请在重连后检查开机画面")
+            return
+        }
         callback.onStatus("$reason · 将自动续传")
         mainHandler.removeCallbacks(reconnect)
         mainHandler.postDelayed(reconnect, NETWORK_RECONNECT_DELAY_MS)
     }
 
-    private fun postChunk(network: Network, bytes: ByteArray, offset: Int, length: Int): Int {
+    private fun uploadBootMedia(network: Network, generation: Int, clip: BootOverlay?) {
+        val bytes = clip?.bytes ?: ByteArray(0)
+        val path = if (clip == null) "/ota/bootmedia/default" else "/ota/bootmedia"
+        var offset = 0
+        do {
+            ensureCurrentNetwork(network, generation)
+            val length = minOf(CHUNK_BYTES, bytes.size - offset)
+            val last = offset + length == bytes.size
+            if (last) callback.onStatus(if (clip == null) "正在恢复默认图片" else "正在校验并写入开机画面")
+            val connection = open(network, path).apply {
+                requestMethod = "POST"
+                doOutput = true
+                if (last) readTimeout = 90_000
+                setFixedLengthStreamingMode(length)
+                setRequestProperty("Content-Type", "application/octet-stream")
+                setRequestProperty("X-OTA-Token", activeWifi.token)
+                if (clip != null) {
+                    setRequestProperty("X-OTA-SHA256", clip.id)
+                    setRequestProperty("X-OTA-Size", bytes.size.toString())
+                    setRequestProperty("X-OTA-Manifest-Size", BootOverlay.HEADER.toString())
+                    setRequestProperty("X-Offset", offset.toString())
+                    setRequestProperty("X-Last", if (last) "1" else "0")
+                }
+            }
+            try {
+                connection.outputStream.use { it.write(bytes, offset, length) }
+                val code = connection.responseCode
+                val body = readResponse(connection, code)
+                require(code == HttpURLConnection.HTTP_OK) { "仪表未接受开机画面，请重试（HTTP $code）" }
+                val reply = JSONObject(body)
+                require(reply.opt("ok") == true) { "仪表未确认写入" }
+                if (last) {
+                    require(reply.opt("installed") == true) { "未收到开机画面安装确认" }
+                    return
+                }
+                offset += length
+                require(reply.optInt("nextOffset", -1) == offset) { "仪表确认偏移异常" }
+                callback.onProgress(offset * 100 / bytes.size)
+            } finally { closeHttp(connection) }
+        } while (offset < bytes.size)
+    }
+
+    private fun postChunk(network: Network, bytes: ByteArray, offset: Int, length: Int, sha: String): Int {
         val last = offset + length == bytes.size
         val connection = open(network, "/ota/firmware").apply {
             requestMethod = "POST"
             doOutput = true
             setRequestProperty("Content-Type", "application/octet-stream")
             setRequestProperty("X-OTA-Token", activeWifi.token)
-            setRequestProperty("X-OTA-SHA256", firmware.metadata.sha256)
+            setRequestProperty("X-OTA-SHA256", sha)
             setRequestProperty("X-OTA-Size", bytes.size.toString())
             setRequestProperty("X-Offset", offset.toString())
             setRequestProperty("X-Last", if (last) "1" else "0")
@@ -370,6 +448,7 @@ class FirmwareWifiUploader(
         network.openConnection(URL("http://${activeWifi.ip}:${activeWifi.port}$path")).let { it as HttpURLConnection }
             .apply {
                 connectTimeout = 12_000
+                if (firmware is BootMediaUpload) instanceFollowRedirects = false
                 readTimeout = 45_000
                 useCaches = false
                 setRequestProperty("Connection", "close")

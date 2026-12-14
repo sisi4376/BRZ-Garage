@@ -120,6 +120,9 @@ fun main() {
  val ota=Fixture(); val og=BluetoothGatt(); ota.gatt=og; ota.otaSessionActive=true
  ota.otaStartCommandAttempted=true; ota.preparedFirmware=Any()
  ota.onConnectionStateChange(og,0,0); check(ota.events==listOf("ota-recover"))
+ val preparing=Fixture(); val pg=BluetoothGatt(); preparing.gatt=pg; preparing.connected=true
+ preparing.otaSessionActive=true; preparing.onConnectionStateChange(pg,0,0)
+ check(preparing.gatt==null && !preparing.connected) { "disconnected during media preparation" }
  val updating=Fixture(); updating.otaSessionActive=true; updating.signal()
  check(updating.events.isEmpty())
  f.closeConnection(); check(!f.servicesReady && !f.autoConnectPending && !f.connected && !f.busy)

@@ -557,6 +557,14 @@ class AppState(context: Context) {
     val firmwareUpdateTarget: String? get() = compatibleString("ota_target")
     val firmwareUpdateActive: Boolean get() = firmwareUpdateStage in setOf(
         "checking", "preparing", "wifi", "uploading", "installing", "verifying")
+    val bootMediaActive: Boolean get() = compatibleBoolean("boot_media_busy", false)
+    val bootMediaProgress: Int get() = compatibleInt("boot_media_progress", 0)
+    val bootMediaMessage: String get() = if (address == compatibleString("boot_media_address"))
+        compatibleString("boot_media_status").orEmpty() else ""
+    fun bootMediaUpdate(device: String, message: String, active: Boolean, progress: Int = 0) {
+        prefs.edit().putString("boot_media_address", device).putString("boot_media_status", message)
+            .putBoolean("boot_media_busy", active).putInt("boot_media_progress", progress).apply()
+    }
     fun odometerCalibrationM(deviceId: String = dataDeviceId): Long? =
         deviceId.takeIf { it.isNotBlank() }
             ?.let { compatibleLongOrNull(odometerKey("odometer_calibration_m", it)) }

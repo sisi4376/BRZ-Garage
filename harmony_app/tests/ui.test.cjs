@@ -79,13 +79,17 @@ test('production trip detail keeps local date and exact time visible on separate
  const start=new Date(2026,9,8,23,58,47),end=new Date(2026,9,9,0,12,9);
  const values=[formatter(start.getTime()/1000),formatter(end.getTime()/1000)];
  assert.deepEqual(values,['2026-10-08\n23:58:47','2026-10-09\n00:12:09']);
- // Execute the actual Text(value) modifier chain, so one-line clipping regresses this test.
+ // Exercise the production getter and modifier chain with both plain and live labels.
+ const resolveLabel=vm.runInNewContext('(value)=>{'+source.match(/function resolveLabel\(value: DisplayText\): string \{([^}]+)\}/)[1]+'}');
+ let current='old';
+ const read=()=>current;
+ assert.equal(resolveLabel(read),'old');current='updated';assert.equal(resolveLabel(read),'updated');
  const metric=source.slice(source.indexOf('@Builder private metricBox('),source.indexOf('@Builder private metricPair('));
- const chain=metric.match(/Text\(value\)[^;]+;/)[0];
+ const chain=metric.match(/Text\(resolveLabel\(value\)\)[^;]+;/)[0];
  for(const value of [...values,'8.2 L/100km']){
   const attributes={};let view;
   view=new Proxy({},{get:(_,key)=>(arg)=>{attributes[key]=arg;return view;}});
-  vm.runInNewContext(chain,{value,color:'#181D27',readable:U.readable,FontWeight:{Medium:500},TextHeightAdaptivePolicy:{MIN_FONT_SIZE_FIRST:0},Text:()=>view});
+  vm.runInNewContext(chain,{resolveLabel,value:value.includes('\n')?()=>value:value,color:'#181D27',readable:U.readable,FontWeight:{Medium:500},TextHeightAdaptivePolicy:{MIN_FONT_SIZE_FIRST:0},Text:()=>view});
   assert.equal(attributes.maxLines,value.includes('\n')?2:1);
   assert.ok(attributes.maxLines>=value.split('\n').length);
  }

@@ -61,6 +61,18 @@ test('production repository persists trips and cursor atomically, rolls back inj
  const reopened=new h.Repository();await reopened.open(h.context);
  assert.equal(reopened.cursor(gauge),1);assert.equal(reopened.snapshot().tables.trips.length,1);assert.equal(reopened.consent(),true);assert.equal(reopened.binding(),gauge);
 });
+test('history overflow survives restart, a later clean sync and archive migration only after a successful commit',async()=>{
+ const h=harness('overflow'),repo=new h.Repository();await repo.open(h.context);await repo.bind(gauge);
+ const key='overflow_'+gauge;
+ h.inject();await assert.rejects(repo.commitTrips(gauge,[trip(3)],3,true));h.reset();
+ assert.equal(repo.snapshot().preferences[key],undefined);
+ await repo.commitTrips(gauge,[trip(3)],3,true);
+ await repo.commitTrips(gauge,[trip(4)],4,false);
+ const reopened=new h.Repository();await reopened.open(h.context);
+ const pack=await A.decodeArchive(await A.encodeArchive(reopened.snapshot(),runtime),runtime);
+ const h2=harness('overflow-target'),target=new h2.Repository();await target.open(h2.context);await target.importData(pack,false);
+ assert.deepEqual(normalize(target.snapshot().preferences[key]),{type:'boolean',value:true});
+});
 test('production import backs up before merge, retains tombstones and does not transfer pairing',async()=>{
  const h=harness('import'),repo=new h.Repository();await repo.open(h.context);await repo.commitTrips(gauge,[trip()],1);
  const incoming=M.emptySnapshot(gauge);incoming.tables.deleted_trips=[{device_id:gauge,trip_id:1,deleted_at_s:1780000010}];
@@ -141,6 +153,26 @@ test('unbound multi-gauge imports never project another gauge cache onto the act
  const reopened=new h.Repository();await reopened.open(h.context);assert.equal(reopened.vehicle().totalDistance,456789);
 });
 
+test('unbinding preserves the same offline dashboard before and after restart without leaking it to another gauge',async()=>{
+ const h=harness('unbind-offline'),repo=new h.Repository();await repo.open(h.context);
+ await repo.bind('C2:00:00:00:00:02',gauge);await repo.setAutomatic(true);await repo.queueSetting('profile',1);
+ await repo.cacheVehicle({...vehicle,fuelPercent:57,fuelSequence:19});
+ await repo.cacheRefuelLive(fuelWindow([fuelRow(1)],4).meta);
+ const previous=normalize(repo.snapshot().devices[gauge]);
+ await repo.unbind();
+ const reopened=new h.Repository();await reopened.open(h.context);
+ for(const offline of [repo,reopened]){
+   assert.equal(offline.binding(),'');assert.equal(offline.radioAddress(),'');assert.equal(offline.automatic(),false);
+   assert.equal(offline.pendingProfile(),null);assert.equal(offline.snapshot().gauge,gauge);
+   assert.equal(offline.vehicle().totalDistance,vehicle.totalDistance);assert.equal(offline.vehicle().fuelPercent,57);
+   assert.equal(offline.refuelLive().distance,10);
+   assert.deepEqual(normalize(offline.snapshot().devices[gauge]),previous);
+ }
+ await reopened.bind('AA:BB:CC:DD:EE:02');
+ assert.equal(reopened.vehicle(),null);assert.equal(reopened.refuelLive(),null);
+ await reopened.bind(gauge);assert.equal(reopened.vehicle().fuelPercent,57);
+});
+
 test('live vehicle peaks and cache groups persist in exports after restarting',async()=>{
  const h=harness('live-cache-parity'),repo=new h.Repository();await repo.open(h.context);await repo.bind(gauge);
  await repo.cacheVehicle({epoch:1780000000,uptime:100,fuelPercent:62.5,currentDistance:12000,currentDuration:900,currentFuel:1250,
@@ -209,7 +241,7 @@ test('real Android database export -> fresh Harmony repository -> re-export for 
  const incoming=await A.decodeArchive(new Uint8Array(input),runtime);
  const h=harness('real-android-store'),repo=new h.Repository();await repo.open(h.context);await repo.importData(incoming,false);
  const cold=new h.Repository();await cold.open(h.context);const s=cold.snapshot(),G=require(root+'/core/Garage'),P=require(root+'/core/AndroidPresentation');
- assert.equal(cold.binding(),'');assert.equal(cold.refinedHome(),false);assert.equal(cold.groupedSettings(),false);assert.deepEqual(normalize(s.preferences),normalize({refined_accounting_ui:{type:'boolean',value:false},...incoming.preferences}));assert.equal(cold.vehicle().totalDistance,456789);assert.equal(cold.vehicle().maxDecel,-92);assert.equal(G.mileage(s,s.gauge),42000000);
+ assert.equal(cold.binding(),'');assert.equal(cold.refinedHome(),false);assert.equal(cold.groupedSettings(),false);assert.deepEqual(normalize(s.preferences),normalize(incoming.preferences));assert.equal(cold.vehicle().totalDistance,456789);assert.equal(cold.vehicle().maxDecel,-92);assert.equal(G.mileage(s,s.gauge),42000000);
  const costs=P.vehicleRows(s,'expenses',s.gauge);assert.equal(costs.length,2);assert.equal(costs.find(r=>r.category===1).amount,300);assert.equal(costs.find(r=>r.category===2).amount,25);
  assert.equal(s.tables.custom.length,55);assert.equal(cold.refuelLive().distance,12345);
  fs.writeFileSync(path.join(root,'harmony-store.zip'),await A.encodeArchive(s,runtime));
@@ -219,6 +251,33 @@ const H=require('../test-output/core/RefuelHistory'),C=require('../test-output/c
 function fuelRow(id){return {device_id:gauge,interval_id:id,start_epoch_s:id*100,end_epoch_s:(id+1)*100,duration_s:100,distance_m:1000,fuel_ml:100,odometer_x10_km:id*10,detected_added_ml:10000,flags:1,data_revised:0};}
 function fuelWindow(rows,revision=0){return {rows,meta:{version:2,count:rows.length,oldest:rows[0]?.interval_id||0,newest:rows.at(-1)?.interval_id||0,revision,start:3000,duration:10,distance:10,fuel:1}};}
 const vehicle={epoch:1780000000,uptime:10,fuelPercent:null,currentDistance:0,currentDuration:0,currentFuel:0,totalDistance:50000,totalDuration:1000,totalFuel:4000,rpm:null,speed:null,average:8,currentStart:0};
+test('Android null or partial custom counters cannot enqueue zeroed baselines, including after a cold start',async()=>{
+ for(const distance of [null,43000]){
+  const h=harness('android-counter-'+distance),repo=new h.Repository();await repo.open(h.context);
+  const incoming=M.emptySnapshot(gauge);
+  for(const key of ['distance','duration','fuel']) incoming.preferences['custom_base_'+key+'_'+gauge]={type:'long',value:key==='distance'?distance:null};
+  await repo.importData(incoming,true);assert.equal(repo.customRequest(gauge),null);
+  const cold=new h.Repository();await cold.open(h.context);assert.equal(cold.customRequest(gauge),null);
+  await cold.bind(gauge);await cold.cacheVehicle(vehicle);await cold.ensureCustom(gauge,vehicle);
+  assert.deepEqual(normalize(cold.customRequest(gauge).values),[distance??vehicle.totalDistance,vehicle.totalDuration,vehicle.totalFuel]);
+  assert.equal(cold.snapshot().tables.custom.length,0);
+ }
+});
+test('an unrelated import keeps confirmed custom baselines and local refuel requests until a history change',async()=>{
+ const h=harness('local-intents'),repo=new h.Repository();await repo.open(h.context);await repo.bind(gauge);
+ await repo.ensureCustom(gauge,vehicle);
+ const baseline=repo.customRequest(gauge);
+ await repo.updateCustom(gauge,baseline,{token:baseline.token,values:baseline.values,durable:true},'confirmed');
+ const window=fuelWindow([fuelRow(1),fuelRow(2)],3);
+ await repo.commitRefuel(gauge,window.rows,window);
+ await repo.queueRefuel(gauge,{id:1,discard:false,revision:3,issued:false});
+ await repo.importData(M.emptySnapshot('AA:BB:CC:DD:EE:02'),true);
+ const cold=new h.Repository();await cold.open(h.context);
+ assert.equal(cold.customGeneration(gauge),baseline.generation);assert.equal(cold.customStatus(gauge),'confirmed');
+ assert.equal(cold.pendingRefuel(gauge).id,1);
+ const changed=M.emptySnapshot(gauge);changed.preferences['refuel_history_revision_'+gauge]={type:'int',value:4};
+ await cold.importData(changed,true);assert.equal(cold.pendingRefuel(gauge),null);
+});
 test('rolling refuel window retains 25 archives; phone deletion survives repeated gauge sync exactly once',async()=>{
  const h=harness('window25'),repo=new h.Repository();await repo.open(h.context);await repo.bind(gauge);
  const all=Array.from({length:25},(_,i)=>fuelRow(i+1));await repo.edit(s=>s.tables.refuel=all);
@@ -274,7 +333,7 @@ test('custom v2 receipt validates CRC, token and persistence; legacy write remai
  assert.equal(repo.customStatus(gauge),'legacy_sent');assert.equal(repo.customRequest(gauge).pending,true);
 });
 function metaBytes(w){const b=new Uint8Array(36),d=new DataView(b.buffer);b[0]=2;b[1]=w.meta.count;d.setUint16(2,36,true);d.setUint32(4,w.meta.oldest,true);d.setUint32(8,w.meta.newest,true);d.setUint16(32,w.meta.revision,true);d.setUint16(34,P.crc16(b,34),true);return b;}
-function rowBytes(r){const b=new Uint8Array(48),d=new DataView(b.buffer);b[0]=1;b[1]=1;d.setUint16(2,48,true);d.setUint32(4,r.interval_id,true);d.setUint32(8,r.start_epoch_s,true);d.setUint32(16,r.end_epoch_s,true);d.setUint32(24,r.duration_s,true);d.setUint32(28,r.distance_m,true);d.setUint32(32,r.fuel_ml,true);d.setUint16(46,P.crc16(b,46),true);return b;}
+function rowBytes(r){const b=new Uint8Array(48),d=new DataView(b.buffer);b[0]=1;b[1]=r.flags;d.setUint16(2,48,true);d.setUint32(4,r.interval_id,true);d.setUint32(8,r.start_epoch_s,true);d.setUint32(16,r.end_epoch_s,true);d.setUint32(24,r.duration_s,true);d.setUint32(28,r.distance_m,true);d.setUint32(32,r.fuel_ml,true);d.setUint16(46,P.crc16(b,46),true);return b;}
 test('full refuel read rejects partial records and changed bounds before committing',async()=>{
  const w=fuelWindow([fuelRow(1),fuelRow(2)]);let meta=0,record=0;
  const t={has:()=>true,readable:()=>true,write:async()=>{},read:async(id)=>id===11?metaBytes(++meta===1?w:{...w,meta:{...w.meta,oldest:2}}):rowBytes(w.rows[record++])};
@@ -313,6 +372,37 @@ test('pending refuel deletion survives restart and requires missing target plus 
  await restarted.commitRefuel(gauge,after.rows,after);assert.equal(restarted.pendingRefuel(gauge),null);assert.equal(restarted.refuelRows(gauge)[0].distance_m,2000);
 });
 
+test('offline manual refuel reset survives restart and a lost response never creates a duplicate node',async()=>{
+ const h=harness('offline-reset'),repo=new h.Repository();await repo.open(h.context);await repo.bind(gauge);
+ await repo.queueRefuel(gauge,{id:0,discard:false,revision:-1,issued:false});
+ const restarted=new h.Repository();await restarted.open(h.context);assert.equal(restarted.pendingRefuel(gauge).id,0);
+ assert.equal(restarted.pendingRefuel('AA:BB:CC:DD:EE:02'),null);
+ let w=fuelWindow([]),writes=0,selected;
+ const t={write:async(id,b)=>{
+   if(b[1]===1){selected=w.rows.find(r=>r.interval_id>new DataView(b.buffer).getUint32(4,true));return;}
+   assert.equal(id,12);assert.equal(b[1],2);writes++;
+   w=fuelWindow([{...fuelRow(1),flags:2}]);throw Error('disconnected');
+ },read:async(id)=>id===11?metaBytes(w):rowBytes(selected)};
+ await assert.rejects(I.mutateRefuel(gauge,t,restarted,2,0),/disconnected/);
+ const afterDrop=new h.Repository();await afterDrop.open(h.context);
+ assert.equal(afterDrop.pendingRefuel(gauge).resetAfter,0);
+ await I.mutateRefuel(gauge,t,afterDrop,2,0);
+ assert.equal(afterDrop.pendingRefuel(gauge),null);assert.equal(writes,1);assert.equal(afterDrop.refuelRows(gauge).length,1);
+});
+
+test('manual refuel reset accepts a new manual record but ignores a deletion revision or automatic refuel',async()=>{
+ const h=harness('reset-receipt'),repo=new h.Repository();await repo.open(h.context);await repo.bind(gauge);
+ const manual={...fuelRow(1),flags:2},initial=fuelWindow([manual]);
+ await repo.commitRefuel(gauge,initial.rows,initial);
+ await repo.queueRefuel(gauge,{id:0,discard:false,revision:0,issued:true,resetAfter:1});
+ const auto=fuelWindow([manual,fuelRow(2)],1);
+ await repo.commitRefuel(gauge,auto.rows,auto);assert.equal(repo.pendingRefuel(gauge).resetAfter,1);
+ await assert.rejects(repo.queueRefuel(gauge,{id:1,discard:false,revision:-1,issued:false}),/另一个/);
+ const done=fuelWindow([...auto.rows,{...fuelRow(3),flags:2}],1);
+ await repo.commitRefuel(gauge,done.rows,done);assert.equal(repo.pendingRefuel(gauge),null);
+ assert.equal(repo.refuelRows(gauge).length,3);
+});
+
 
 test('offline queued archive deletion is not mistaken for a confirmed gauge mutation',async()=>{
  const h=harness('offline-refuel'),repo=new h.Repository();await repo.open(h.context);await repo.bind(gauge);
@@ -341,9 +431,107 @@ test('v7 bookkeeping mode survives restart and cross-device import while v6 abse
  const pack=await A.decodeArchive(await A.encodeArchive(source.snapshot(),runtime),runtime);
  assert.equal(pack.preferences.refined_accounting_ui.value,true);
  const h2=harness('mode-transfer-target'),target=new h2.Repository();await target.open(h2.context);
- await target.importData(pack,true);assert.equal(target.refinedAccounting(),true);
+ await target.importData(pack,false);assert.equal(target.refinedAccounting(),true);
  const reopened=new h2.Repository();await reopened.open(h2.context);assert.equal(reopened.refinedAccounting(),true);
  const old=M.cloneSnapshot(pack);delete old.preferences.refined_accounting_ui;
  await reopened.importData(old,true);assert.equal(reopened.refinedAccounting(),true);
- pack.preferences.refined_accounting_ui.value=false;await reopened.importData(pack,true);assert.equal(reopened.refinedAccounting(),false);
+ pack.preferences.refined_accounting_ui.value=false;
+ await reopened.importData(pack,false);assert.equal(reopened.refinedAccounting(),true);
+ await reopened.importData(pack,true);assert.equal(reopened.refinedAccounting(),false);
+});
+test('desktop migration preserves logical gauge after BLE address changes and stale replies cannot clear newer edits',async()=>{
+ const h=harness('radio-address'),repo=new h.Repository();await repo.open(h.context);
+ const {GaugeLayout,FACTORY_LAYOUT}=require('../test-output/core/GaugeLayout');
+ const layout=GaugeLayout.decode(FACTORY_LAYOUT).encode(),radio='AA:BB:CC:DD:EE:02';
+ await repo.queueDisplay('',4,layout,4);await repo.bind(radio,gauge);
+ assert.equal(repo.displayValue(gauge,4),layout);assert.equal(repo.displayValue('',4),undefined);
+ await repo.queueDisplay(gauge,2,'5');await repo.confirmDisplay(gauge,2,'4');
+ assert.equal(repo.displayValue(gauge,2),'5');await repo.confirmDisplay(gauge,4,layout,layout);
+ const reopened=new h.Repository();await reopened.open(h.context);
+ assert.equal(reopened.binding(),gauge);assert.equal(reopened.radioAddress(),radio);
+ assert.equal(reopened.cachedLayout(gauge),layout);assert.equal(reopened.displayValue(gauge,4),undefined);
+ const full=await A.decodeArchive(await A.encodeArchive(reopened.snapshot(),runtime),runtime);
+ const legacy=await A.decodeArchive(await A.encodeArchive(reopened.snapshot(),runtime,true),runtime);
+ assert.equal(full.preferences['page_layout_'+gauge].value,layout);
+ assert.equal(legacy.preferences['page_layout_'+gauge],undefined);assert.equal(full.gauge,gauge);
+ assert.ok(!JSON.stringify(full).includes(radio));
+});
+
+test('manual fuel starts at the first sample, follows counter resets and survives reopen and clearing',async()=>{
+ const G=require(root+'/core/Garage');
+ const h=harness('manual-fuel'),repo=new h.Repository();await repo.open(h.context);await repo.agree();await repo.bind(gauge);
+ const v={epoch:1780000060,uptime:600,currentStart:1780000000,currentDistance:1000,currentDuration:60,currentFuel:100,
+  totalDistance:10000,totalDuration:600,totalFuel:7000,fuelPercent:null,rpm:800,speed:0,average:10};
+ await repo.edit(s=>G.setManualFuel(s,60,null));
+ assert.equal(G.effectiveFuel(repo.snapshot(),null),60);
+ h.inject();await assert.rejects(repo.cacheVehicle(v));h.reset();
+ assert.equal(repo.vehicle(),null);
+ assert.equal(repo.snapshot().preferences.manual_fuel_baseline_ml.value,-1);
+ await repo.cacheVehicle(v);await repo.cacheVehicle({...v,totalFuel:8500});
+ const restored=new h.Repository();await restored.open(h.context);
+ assert.equal(G.effectiveFuel(restored.snapshot(),restored.vehicle()),57);
+ await restored.cacheVehicle({...v,totalFuel:100});await restored.cacheVehicle({...v,totalFuel:1100});
+ assert.equal(G.effectiveFuel(restored.snapshot(),restored.vehicle()),58);
+ await restored.edit(s=>G.setManualFuel(s,0,restored.vehicle()));
+ assert.equal(G.effectiveFuel(restored.snapshot(),restored.vehicle()),0);
+ await restored.cacheVehicle({...v,fuelPercent:46,fuelSequence:0});
+ const sampled=restored.snapshot().devices[gauge].last_fuel_at;
+ await new Promise(resolve=>setTimeout(resolve,12));
+ await restored.cacheVehicle({...v,fuelPercent:46,fuelSequence:0});
+ assert.equal(restored.snapshot().devices[gauge].last_fuel_at,sampled);
+ await restored.cacheVehicle({...v,fuelPercent:46,fuelSequence:1});
+ assert.ok(restored.snapshot().devices[gauge].last_fuel_at>sampled);
+ await restored.cacheVehicle(v);
+ assert.equal(G.effectiveFuel(restored.snapshot(),null),46);
+ assert.equal(G.effectiveFuel(restored.snapshot(),restored.vehicle()),46);
+ await restored.edit(s=>G.setManualFuel(s,null,null));
+ const reopened=new h.Repository();await reopened.open(h.context);
+ const cleared=await A.decodeArchive(await A.encodeArchive(reopened.snapshot(),runtime),runtime);
+ assert.equal(cleared.preferences.manual_fuel_baseline_ml.value,null);
+ assert.equal(cleared.preferences.manual_fuel_percent.value,null);
+ assert.equal(G.manualFuel(reopened.snapshot()),null);
+ assert.equal(G.effectiveFuel(reopened.snapshot(),reopened.vehicle()),46);
+});
+test('custom naming uses eight code points, archives the old label and permits an unnamed next trip',()=>{
+ const G=require(root+'/core/Garage'),s=M.emptySnapshot();
+ s.gauge=gauge;
+ G.putPref(s,'custom_base_distance_'+gauge,null);
+ const v={totalDistance:10000,totalDuration:600,totalFuel:7000};
+ G.resetCustom(s,gauge,v,'  雪山   🚙12345后  ','',1780000000);
+ assert.equal(s.tables.custom.length,0);
+ assert.equal(G.customTripTitle(s.preferences['custom_trip_name_'+gauge].value),'自定义行程-雪山 🚙1234');
+ G.resetCustom(s,gauge,{...v,totalDistance:10200},'',crypto.randomBytes(16).toString('hex'),1780001000);
+ assert.equal(s.tables.custom[0].name,'雪山 🚙1234');
+ assert.equal(s.tables.custom[0].distance_m,200);
+ assert.equal(G.customTripTitle(s.preferences['custom_trip_name_'+gauge].value),'自定义行程');
+});
+
+test('settings and pending writes are atomic and imports cancel only superseded commands',async()=>{
+ const G=require(root+'/core/Garage'),h=harness('atomic-settings'),repo=new h.Repository();
+ await repo.open(h.context);await repo.agree();
+ await assert.rejects(repo.queueSetting('mileage',1200),/绑定/);
+ await repo.bind(gauge);
+ h.inject();await assert.rejects(repo.queueSetting('mileage',1200));h.reset();
+ assert.equal(repo.pendingMileage(),null);
+ assert.equal(G.pref(repo.snapshot(),'odometer_calibration_m_'+gauge,null),null);
+ await repo.queueSetting('display',false);await repo.queueSetting('profile',1);await repo.queueSetting('mileage',1200);
+ await repo.confirmSetting(gauge,'mileage',900);
+ await repo.confirmSetting('AA:BB:CC:DD:EE:02','display',false);
+ await repo.adoptOdometerDisplay(gauge,true);
+ const local=repo.snapshot();assert.equal(G.pref(local,'odometer_display_'+gauge),false);
+ const incoming=M.cloneSnapshot(local);
+ G.putPref(incoming,'odometer_anchor_trip_'+gauge,20);
+ G.putPref(incoming,'selected_vehicle_profile',4);
+ await repo.importData(incoming,false);
+ assert.equal(repo.pendingMileage(),1200);assert.equal(repo.pendingDisplay(),false);assert.equal(repo.pendingProfile(),1);
+ await repo.importData(incoming,true);
+ const opened=new h.Repository();await opened.open(h.context);
+ assert.equal(opened.pendingMileage(),null);assert.equal(opened.pendingProfile(),null);assert.equal(opened.pendingDisplay(),false);
+ await opened.confirmSetting(gauge,'display',false);assert.equal(opened.pendingDisplay(),null);
+ await opened.adoptOdometerDisplay(gauge,true);assert.equal(G.pref(opened.snapshot(),'odometer_display_'+gauge),true);
+ await opened.queueSetting('display',false);await opened.queueSetting('mileage',1000);
+ const changed=M.cloneSnapshot(opened.snapshot());
+ G.putPref(changed,'odometer_display_'+gauge,true);await opened.importData(changed,true);
+ assert.equal(opened.pendingDisplay(),null);assert.equal(opened.pendingMileage(),1000);
+ await opened.bind('AA:BB:CC:DD:EE:02');await assert.rejects(opened.queueSetting('mileage',1000,gauge),/切换/);
 });

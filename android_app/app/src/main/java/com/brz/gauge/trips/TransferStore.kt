@@ -164,7 +164,8 @@ internal class TransferStore(private val context: Context) {
                 "boolean" -> when (value) { is Boolean -> value; is String -> value == "true" || value == "1"; is Number -> value.toInt() != 0; else -> null }
                 else -> value?.toString()
             }
-            mapOf("type" to type, "value" to (if (key == "refined_accounting_ui") normalized ?: false else normalized))
+            // Unset is different from an explicit choice of simplified bookkeeping.
+            mapOf("type" to type, "value" to normalized)
         }.toMutableMap()
         listOf("ZD8_color", "ZD8_finish", "ZC6_color", "ZC6_finish").forEach { key ->
             if (appearancePrefs.containsKey(key)) preferences["appearance.$key"] =
@@ -217,9 +218,36 @@ internal class TransferStore(private val context: Context) {
             // Journal the display vehicle with the data commit; Bluetooth binding stays local.
             db.execSQL("INSERT OR REPLACE INTO transfer_preferences(key,value) VALUES(?,?)",
                 arrayOf(ARCHIVE_GAUGE_KEY, JSONObject().put("value", merged.snapshot.gauge).toString()))
+            // Do not reissue a baseline retained from this phone when importing
+            // unrelated data. A complete imported baseline needs its own receipt.
+            val customKeys = mutableSetOf<String>()
+            merged.snapshot.preferences.keys.filter { it.startsWith("custom_base_") || it.startsWith("custom_reset_at_") }
+                .map { it.takeLast(17) }.toSet().forEach { device ->
+                    val fields = customCounters.map { "${it}_$device" } + "custom_reset_at_$device"
+                    val changed = fields.any { old.preferences[it]?.get("value") != merged.snapshot.preferences[it]?.get("value") }
+                    val imported = fields.take(3).all { incoming.preferences[it]?.get("value") != null } &&
+                        fields.all { incoming.preferences[it]?.get("value") == merged.snapshot.preferences[it]?.get("value") }
+                    if (changed || imported) {
+                        customKeys.addAll(fields)
+                        db.execSQL("DELETE FROM custom.custom_reset_state WHERE device_id=?", arrayOf(device))
+                    } else {
+                        val name = "custom_trip_name_$device"
+                        if (old.preferences[name]?.get("value") != merged.snapshot.preferences[name]?.get("value")) {
+                            db.execSQL("UPDATE custom.custom_reset_state SET name=? WHERE device_id=?",
+                                arrayOf(merged.snapshot.preferences[name]?.get("value") as? String ?: "", device))
+                        }
+                    }
+                }
             merged.snapshot.preferences.forEach { (key, value) ->
+                if ((key.startsWith("custom_base_") || key.startsWith("custom_reset_at_")) && key !in customKeys) return@forEach
+                val entry = TransferArchive.jsonObject(value)
+                // Keep this decision local to the crash-recovery journal. The
+                // archive neither supplies nor creates a gauge write request.
+                if (pendingKey(key) != null && old.preferences[key]?.get("value") != value["value"]) {
+                    entry.put("discardPending", true)
+                }
                 db.execSQL("INSERT OR REPLACE INTO transfer_preferences(key,value) VALUES(?,?)",
-                    arrayOf(key, TransferArchive.jsonObject(value).toString()))
+                    arrayOf(key, entry.toString()))
             }
             merged.snapshot.devices.forEach { (gauge, value) ->
                 db.execSQL("INSERT OR REPLACE INTO transfer_preferences(key,value) VALUES(?,?)",
@@ -234,7 +262,6 @@ internal class TransferStore(private val context: Context) {
             // baseline must not be used to calculate local correction deltas.
             db.execSQL("DELETE FROM refuel.refuel_gauge_records")
             db.execSQL("DELETE FROM refuel.refuel_sync_state")
-            db.execSQL("DELETE FROM custom.custom_reset_state")
             merged.snapshot.tables.getValue("refuel").map { it.getValue("device_id") as String }.toSet().forEach { gauge ->
                 db.execSQL("INSERT OR IGNORE INTO transfer_refuel_reconcile(device_id) VALUES(?)", arrayOf(gauge))
             }
@@ -245,8 +272,17 @@ internal class TransferStore(private val context: Context) {
     }
 
     companion object {
+        private val customCounters = listOf("custom_base_distance", "custom_base_duration", "custom_base_fuel")
         private const val DEVICE_PREFIX = "__device_state__"
         private const val ARCHIVE_GAUGE_KEY = "__archive_gauge__"
+
+        private fun pendingKey(key: String): String? = when {
+            key == "selected_vehicle_profile" -> "pending_vehicle_profile"
+            key.startsWith("odometer_display_") -> "pending_$key"
+            key.startsWith("odometer_calibration_m_") || key.startsWith("odometer_anchor_trip_") ->
+                "pending_gauge_odometer_m_${key.takeLast(17)}"
+            else -> null
+        }
 
         private fun encodedVehicle(value: JSONObject): String? {
             if (value.getLong("vehicle_at") <= 0L) return null
@@ -284,7 +320,15 @@ internal class TransferStore(private val context: Context) {
             }
             fun long(field: String, prefix: String = field) = edit.putLong(key(prefix), value.getLong(field))
             fun int(field: String, prefix: String = field) = edit.putInt(key(prefix), value.getInt(field))
-            val rawVehicle = if (value.isNull("vehicle_data")) encodedVehicle(value) else value.getString("vehicle_data")
+            // A syntactically valid Base64 string can still hold a truncated or
+            // CRC-invalid packet. Fall back to the portable dashboard readings.
+            val packet = if (value.isNull("vehicle_data")) null else value.getString("vehicle_data")
+            val rawVehicle = packet?.takeIf { raw ->
+                runCatching {
+                    val bytes = Base64.getDecoder().decode(raw)
+                    bytes.isNotEmpty() && bytes[0].toInt() in 1..2 && VehicleState.parse(bytes) != null
+                }.getOrDefault(false)
+            } ?: encodedVehicle(value)
             if (rawVehicle == null) edit.remove(key("vehicle")) else edit.putString(key("vehicle"), rawVehicle)
             long("vehicle_at")
             if (value.isNull("last_fuel_percent")) edit.remove(key("last_gauge_fuel_percent"))
@@ -318,12 +362,16 @@ internal class TransferStore(private val context: Context) {
                     val appearanceEdit = context.getSharedPreferences("vehicle_appearance", Context.MODE_PRIVATE).edit()
                     var count = 0
                     var appearanceCount = 0
-                    val customDevices = mutableSetOf<String>()
+                    val customDevices = mutableMapOf<String, Int>()
                     db.rawQuery("SELECT key,value FROM transfer_preferences", null).use { cursor ->
                         while (cursor.moveToNext()) {
                             val key = cursor.getString(0)
-                            if (key.startsWith("custom_base_distance_")) customDevices += key.removePrefix("custom_base_distance_")
                             val value = JSONObject(cursor.getString(1))
+                            if (key.startsWith("custom_base_")) {
+                                val device = key.takeLast(17)
+                                val valid = !value.isNull("value") && value.getLong("value") in 0L..0xffff_ffffL
+                                customDevices[device] = (customDevices[device] ?: 0) + if (valid) 1 else 0
+                            }
                             if (key == ARCHIVE_GAUGE_KEY) {
                                 val gauge = value.getString("value")
                                 require(gauge.isEmpty() || TransferSchema.gaugePattern.matches(gauge))
@@ -338,6 +386,7 @@ internal class TransferStore(private val context: Context) {
                                 appearanceCount++
                             } else {
                                 require(TransferSchema.preferenceType(key) == value.getString("type"))
+                                if (value.optBoolean("discardPending", false)) pendingKey(key)?.let { edit.remove(it) }
                                 if (value.isNull("value")) edit.remove(key) else when (value.getString("type")) {
                                     "string" -> edit.putString(key, value.getString("value"))
                                     "long" -> edit.putLong(key, value.getLong("value"))
@@ -351,10 +400,14 @@ internal class TransferStore(private val context: Context) {
                     if (count > 0) {
                         // An imported baseline is a new local synchronization intent.
                         // It must not inherit a previous device command's receipt.
-                        customDevices.forEach { device ->
+                        customDevices.forEach { (device, valid) ->
                             edit.remove("custom_generation_$device").remove("custom_wire_token_$device")
-                                .putBoolean("custom_sync_pending_$device", true)
-                                .putString("custom_sync_status_$device", "pending")
+                            if (valid == customCounters.size) {
+                                edit.putBoolean("custom_sync_pending_$device", true)
+                                    .putString("custom_sync_status_$device", "pending")
+                            } else {
+                                edit.remove("custom_sync_pending_$device").remove("custom_sync_status_$device")
+                            }
                         }
                         DataTransferSession.recoveryRequired = true
                         check(edit.commit()) { "配置尚未完成恢复，请重新打开 App" }

@@ -94,7 +94,7 @@ internal object TransferSchema {
         "custom_trip_name" to "string", "custom_reset_at" to "long",
         "custom_base_distance" to "long", "custom_base_duration" to "long", "custom_base_fuel" to "long",
         "refuel_history_revision" to "int", "odometer_calibration_m" to "long",
-        "odometer_anchor_trip" to "long", "odometer_display" to "boolean", "overflow" to "boolean",
+        "odometer_anchor_trip" to "long", "odometer_display" to "boolean", "page_layout" to "string", "overflow" to "boolean",
     )
     val deviceStateTypes = linkedMapOf(
         "vehicle_data" to "base64?", "vehicle_epoch" to "long", "vehicle_uptime" to "long",
@@ -206,7 +206,7 @@ internal object TransferSchema {
     }
 
     fun preferenceKeys(gauges: Set<String>): Set<String> = globalPrefs.keys +
-        gauges.flatMap { gauge -> devicePrefs.keys.map { "${it}_$gauge" } }
+        gauges.flatMap { gauge -> devicePrefs.keys.filterNot { it == "page_layout" }.map { "${it}_$gauge" } }
 }
 
 /** Process-local gate; a killed process cannot leave automatic connection permanently disabled. */

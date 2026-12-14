@@ -1,10 +1,10 @@
 # OBD Studio Android
 
-独立的 Android BLE OBD 数据采集、查看和仪表回放工具。Android 8.0+，包名 `com.brz.obdstudio`，可与 BRZ Garage 同时安装。当前公测版 **1.0.0-beta.13**，支持扫描选择 OBD 和一键双阶段采集。
+独立的 Android BLE OBD 数据采集、查看和仪表回放工具。Android 8.0+，包名 `com.brz.obdstudio`，可与 BRZ Garage 同时安装。当前公测版 **1.0.0-beta.15**，支持扫描选择 OBD 和一键双阶段采集。
 
-安装 [1.0.0-beta.13 APK](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-Android-v1.0.0-beta.13.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-Android-v1.0.0-beta.13.apk.sha256)），可使用原签名覆盖安装。上一公开版为 [1.0.0-beta.12 APK](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.7/BRZ-OBD-Studio-Android-v1.0.0-beta.12.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.7/BRZ-OBD-Studio-Android-v1.0.0-beta.12.apk.sha256)）。首次操作按系统提示授予蓝牙／附近设备权限；Android 11 及以下扫描还需要定位权限与系统定位开关。通知权限用于显示后台任务和停止入口。
+安装 [1.0.0-beta.15 APK](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk.sha256)），可使用原签名覆盖安装。上一公开版为 [1.0.0-beta.13 APK](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-Android-v1.0.0-beta.13.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-Android-v1.0.0-beta.13.apk.sha256)）。首次操作按系统提示授予蓝牙／附近设备权限；Android 11 及以下扫描还需要定位权限与系统定位开关。通知权限用于显示后台任务和停止入口。
 
-本地测试版 [1.0.0-beta.15 APK](../../BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk)（[SHA-256](../../BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk.sha256)）可原签名覆盖安装。一键第一段与高级手动“全量 PID + 7A 增强”均先询问 `0100–01FF` 全部 256 项，再探测 `7A2` 的 59 条与 `7A3` 的 3 条增强请求。依据完整正响应建立持续清单，保留发送到 `7E0` 的额外只读请求；`NO DATA` 和否定回复保留后继续探测，断线、超时或模块配置被拒绝则保存片段并停止。探测时间不计入采集时长。增强数据按模块显示原始回复，尚未核验字段含义，不代表已能直接读取挡位。候选清单与来源见[7A 增强探测说明](../../docs/OBD_RECORDER.zh-CN.md#7a-增强候选)。新版尚待实车验证。
+一键第一段与高级手动“全量 PID + 7A 增强”均先询问 `0100–01FF` 全部 256 项，再探测 `7A2` 的 59 条与 `7A3` 的 3 条增强请求。依据完整正响应建立持续清单，保留发送到 `7E0` 的额外只读请求；`NO DATA` 和否定回复保留后继续探测，断线、超时或模块配置被拒绝则保存片段并停止。探测时间不计入采集时长。增强数据按模块显示原始回复，尚未核验字段含义，不代表已能直接读取挡位。候选清单与来源见[7A 增强探测说明](../../docs/OBD_RECORDER.zh-CN.md#7a-增强候选)。新版尚待实车验证。
 
 beta.12 修复实时页显示百分比读数时的闪退，包括发动机负荷、节气门和燃油余量。
 
@@ -67,7 +67,7 @@ beta.12 修复实时页显示百分比读数时的闪退，包括发动机负荷
 
 全量模式没有总录制时长或样本年龄限制，保留最近采样值；累计里程和耗油按该值保持到下一份响应，属于采样间隔估算。其他模式统计样本有效期为 5 秒，卡片超过 15 秒未更新显示空值。平均油耗至少需要 10 米共同有效里程。`015E` 仅记录以供对照；耗油量使用 MAF 和指令 λ 估算。6MT 和 6AT 使用相同的断油进入与保持条件，状态缺失时需低负荷、低进气量同时持续 400 ms；即使全量模式保留采样，也不使用过期证据判零。详见[本地固件的计算规则](../../docs/FUEL_CALCULATION.md)。
 
-四车型模式与仪表固件 4.1.6-beta.1 共用 A/B 排布。两组都查转速、车速和 MAF。A 组另查节气门、负荷、燃油系统状态（已知不支持时改查指令 λ）。B 组另查指令 λ、点火提前角和一项慢数据。慢项依次为进气温度、水温、油温、电压、油箱液位、直接燃油流量和支持位。ZC6 油温 `2101` 和支持位 `0140` 在对应 B 组后单发。同一组连续两次收到不合格回包，该组改为单项查询，另一组独立运行。
+四车型模式与仪表固件 4.1.7-beta.1 共用 A/B 排布。两组都查转速、车速和 MAF。A 组另查节气门、负荷、燃油系统状态（已知不支持时改查指令 λ）。B 组另查指令 λ、点火提前角和一项慢数据。慢项依次为进气温度、水温、油温、电压、油箱液位、直接燃油流量和支持位。ZC6 油温 `2101` 和支持位 `0140` 在对应 B 组后单发。同一组连续两次收到不合格回包，该组改为单项查询，另一组独立运行。
 
 所有采集命令顺序等待 `>`，查询超时后保存并停止，防止迟到响应错配。全量包括标准 PID 和上述 62 条增强候选，不代表所有厂家参数或整车 CAN 广播。增强模块使用 `7A2→7AA`、`7A3→7AB` 候选寻址，切换时同步配置接收过滤和流控，适配器需支持这些 ELM 命令。实时原始数据与回放按“模块地址＋请求”区分，增强原始字段不混入标准油耗／里程统计。不支持经典蓝牙 SPP、Wi-Fi ELM 或被动 CAN 监听。
 

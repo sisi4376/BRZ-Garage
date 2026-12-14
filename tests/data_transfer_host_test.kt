@@ -96,6 +96,76 @@ fun main(args: Array<String>) {
     val portable = decode(bytes)
     check(normalized(initial) == normalized(portable) && initial.preferences == portable.preferences && initial.devices == portable.devices)
     passed("ZIP/JSON/SHA-256 roundtrip")
+    run {
+        val target = Context(File(root, "linked-settings"))
+        val store = TransferStore(target)
+        val state = AppState(target)
+        val prefs = target.getSharedPreferences("vehicle_companion", 0)
+        val mode = "refined_accounting_ui" to mapOf("type" to "boolean", "value" to true)
+        val partial = portable.copy(preferences = portable.preferences + mode)
+        store.import(partial, false)
+        check(prefs.getBoolean("refined_accounting_ui", false))
+        check(!state.pendingCustomTripSync && state.customTripSyncRequest() == null)
+        val full = partial.copy(preferences = partial.preferences + mapOf(
+            "custom_base_duration_$GAUGE" to mapOf("type" to "long", "value" to 100L),
+            "custom_base_fuel_$GAUGE" to mapOf("type" to "long", "value" to 200L)))
+        store.import(full, false)
+        check(state.pendingCustomTripSync)
+        val request = checkNotNull(state.customTripSyncRequest())
+        check(state.confirmCustomTripSync(request, Triple(10000L, 100L, 200L)))
+        check(!state.pendingCustomTripSync)
+        store.import(partial, false)
+        check(state.customTripGeneration() == request.generation && !state.pendingCustomTripSync)
+        store.import(full, true)
+        check(state.pendingCustomTripSync && state.customTripGeneration() != request.generation)
+        store.import(partial, true)
+        check(!state.pendingCustomTripSync && state.customTripBaseline() == null)
+        passed("fresh bookkeeping mode, partial counters and per-device custom baseline receipts")
+    }
+    run {
+        val path = File(root, "pending-settings")
+        val target = Context(path)
+        val settings = AppState(target)
+        val store = TransferStore(target)
+        val other = "AA:BB:CC:DD:EE:02"
+        settings.address = other
+        settings.requestOdometerDisplay(true)
+        settings.calibrateOdometer(other, 12_000, 10)
+        settings.requestGaugeOdometerCalibration(12_000)
+        settings.address = GAUGE
+        settings.requestVehicleModel(SupportedVehicleModel.ZC6)
+        settings.requestOdometerDisplay(false)
+        settings.calibrateOdometer(GAUGE, 40_000, 20)
+        settings.requestGaugeOdometerCalibration(40_000)
+        val local = store.snapshot()
+        val anchor = "odometer_anchor_trip_$GAUGE" to mapOf("type" to "long", "value" to 30L)
+        val changed = local.copy(preferences = mapOf(
+            anchor,
+            "odometer_calibration_m_$GAUGE" to mapOf("type" to "long", "value" to 58_000L),
+            "odometer_display_$GAUGE" to mapOf("type" to "boolean", "value" to true),
+            "selected_vehicle_profile" to mapOf("type" to "int", "value" to 17L)))
+        store.import(local, true)
+        store.import(changed, false)
+        check(settings.pendingVehicleProfile == 1 && settings.pendingOdometerDisplay == false)
+        check(settings.pendingGaugeOdometerCalibrationM == 40_000L)
+        store.import(local.copy(preferences = local.preferences + anchor), true)
+        check(settings.odometerAnchorTripId() == 30L && settings.pendingGaugeOdometerCalibrationM == null)
+        check(settings.pendingVehicleProfile == 1 && settings.pendingOdometerDisplay == false)
+        settings.requestGaugeOdometerCalibration(40_000)
+        target.getSharedPreferences("vehicle_companion", 0).failCommit = true
+        rejects { store.import(changed, true) }
+        check(DataTransferSession.recoveryRequired && settings.pendingGaugeOdometerCalibrationM == 40_000L)
+        val reboot = Context(path)
+        TransferStore.recoverPreferences(reboot)
+        val recovered = AppState(reboot)
+        check(recovered.address == GAUGE && recovered.selectedVehicleModel == SupportedVehicleModel.ZD8_AT)
+        check(recovered.odometerDisplayEnabled && recovered.odometerCalibrationM() == 58_000L)
+        check(recovered.pendingVehicleProfile == null && recovered.pendingOdometerDisplay == null)
+        check(recovered.pendingGaugeOdometerCalibrationM == null)
+        recovered.address = other
+        check(recovered.pendingOdometerDisplay == true && recovered.pendingGaugeOdometerCalibrationM == 12_000L)
+        passed("import clears only superseded local gauge writes and replays their cancellation after restart")
+    }
     // A genuinely unbound new phone must be usable without pairing, including after process death.
     aPrefs.edit().putLong("odometer_calibration_m_$GAUGE", 42_000_000)
         .putLong("odometer_anchor_trip_$GAUGE", 2)
@@ -183,6 +253,22 @@ fun main(args: Array<String>) {
     val restoredVehicle = fromHarmony.getSharedPreferences("vehicle_companion", 0).all["vehicle_$GAUGE"] as String
     check(VehicleState.parse(Base64.getDecoder().decode(restoredVehicle))?.totalDistanceM == 987_654L)
     passed("canonical Harmony dashboard state reconstructs an Android vehicle snapshot")
+    run {
+        val badCrc = vehicleBytes().also { it[82] = (it[82].toInt() xor 1).toByte() }
+        listOf(byteArrayOf(1, 2, 3, 4), badCrc).forEachIndexed { index, packet ->
+            val brokenCache = harmonyUpdated.devices.getValue(GAUGE) +
+                ("vehicle_data" to Base64.getEncoder().encodeToString(packet))
+            val source = harmonyUpdated.copy(devices = mapOf(GAUGE to brokenCache))
+            val path = File(root, "damaged-packet-$index")
+            TransferStore(Context(path)).import(decode(archive(source)), true)
+            val restored = AppState(Context(path))
+            check(restored.address.isEmpty() && restored.dataDeviceId == GAUGE)
+            val vehicle = checkNotNull(restored.vehicle())
+            check(vehicle.totalDistanceM == 987_654L && vehicle.fuelPercent == 62.5 && vehicle.maxDecelX100 == -92)
+        }
+        check(exportedAgain.devices.getValue(GAUGE)["vehicle_data"] == relocation.devices.getValue(GAUGE)["vehicle_data"])
+        passed("valid vehicle packets survive unchanged and truncated or CRC-invalid packets recover from canonical data")
+    }
     check(portable.tables.getValue("expenses").single()["maintenance_type"] == 1L)
     val v1Data = JSONObject().put("tables", JSONObject().also { tables ->
         initial.tables.forEach { (name, rows) ->
@@ -205,6 +291,30 @@ fun main(args: Array<String>) {
     rejects { decode(rewrite(v1Bytes) { name, content -> if (name == "manifest.json")
         JSONObject(content.toString(Charsets.UTF_8)).put("version", 2).toString().toByteArray() else content }) }
     passed("v2 headings roundtrip, v1 archives upgrade without losing details, malformed v2 rejected")
+    run {
+        val device = TransferArchive.jsonObject(initial.devices.getValue(GAUGE))
+            .put("vehicle_fuel_percent", "87.5").put("vehicle_average", -1)
+            .put("last_fuel_percent", "unavailable").put("vehicle_rpm", "4200")
+            .put("time_verified", "1")
+        val data = JSONObject(v1Data.toString(Charsets.UTF_8)).put("devices", JSONObject().put(GAUGE, device))
+        data.getJSONObject("tables").getJSONArray("expenses").getJSONObject(0).put("maintenance_type", 1)
+        fun legacyDevice(): TransferRow {
+            val payload = data.toString().toByteArray()
+            val pack = rewrite(bytes) { name, content ->
+                if (name == "data.json") payload else JSONObject(content.toString(Charsets.UTF_8))
+                    .put("version", 3).put("bytes", payload.size).put("sha256", TransferArchive.digest(payload))
+                    .toString().toByteArray()
+            }
+            return decode(pack).devices.getValue(GAUGE)
+        }
+        val restored = legacyDevice()
+        check(restored["vehicle_fuel_percent"] == 87.5 && restored["vehicle_average"] == null)
+        check(restored["last_fuel_percent"] == null && restored["vehicle_rpm"] == 4200L)
+        check(restored["time_verified"] == true && restored["vehicle_data"] == initial.devices.getValue(GAUGE)["vehicle_data"])
+        device.put("vehicle_total_distance", "broken")
+        rejects { legacyDevice() }
+        passed("v3 cache normalization matches Harmony while retaining raw packets and rejecting invalid required counters")
+    }
     rejects { decode(bytes.copyOf(bytes.size / 2)) }
     rejects { decode(rewrite(bytes) { name, content -> if (name == "data.json") content + ' '.code.toByte() else content }) }
     rejects { decode(rewrite(bytes) { name, content -> if (name == "manifest.json")
@@ -597,6 +707,15 @@ fun main(args: Array<String>) {
     val reportMonth=java.time.YearMonth.of(2030,1)
     val reportDay=reportMonth.atDay(1).toEpochDay()
     val reportAsset=ExpenseRecord(deviceId=GAUGE,dateEpochDay=reportDay,category=ExpenseCategory.DAILY,amount=500.0,title="配件用品",ledgerKind="asset")
+    val purchase = reportAsset.copy(id=1L).apply { transferId="a".repeat(32) }
+    val assetSale = purchase.copy(id=2L,assetRef=purchase.transferId,ledgerKind="asset_sale",income=true,amount=400.0).apply { transferId="b".repeat(32) }
+    val parking = reportAsset.copy(ledgerKind="daily",title="停车",amount=30.0)
+    val refund = parking.copy(ledgerKind="income",income=true,amount=80.0)
+    val active = effectiveAssetLedger(listOf(purchase,assetSale,parking,refund))
+    check(nonAssetNetExpense(active,25.0) == -25.0 && heldLedgerAssets(active).isEmpty())
+    val cancelSale = assetSale.copy(id=3L,assetRef=assetSale.transferId,ledgerKind="asset_cancel",income=false,amount=0.0)
+    val restored = effectiveAssetLedger(active + cancelSale)
+    check(heldLedgerAssets(restored) == listOf(purchase) && nonAssetNetExpense(restored,25.0) == -25.0)
     val reportRows=listOf(reportAsset,
         reportAsset.copy(amount=200.0,title="保险",ledgerKind="insurance"),
         reportAsset.copy(amount=20.0,title="停车",ledgerKind="daily"),

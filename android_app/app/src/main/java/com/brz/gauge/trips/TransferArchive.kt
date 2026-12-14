@@ -18,7 +18,11 @@ internal object TransferArchive {
     fun jsonObject(values: Map<String, Any?>): JSONObject = JSONObject().also { json ->
         values.forEach { (key, value) -> json.put(key, value ?: JSONObject.NULL) }
     }
-    fun write(snapshot: TransferSnapshot, stream: OutputStream) {
+    fun write(source: TransferSnapshot, stream: OutputStream, legacy: Boolean = false) {
+        val snapshot = source.copy(preferences = source.preferences.filter { (key, entry) ->
+            !key.startsWith("page_layout_") || (!legacy && entry["value"] != null)
+        })
+        val version = if (snapshot.preferences.keys.any { it.startsWith("page_layout_") }) 8 else 7
         TransferSchema.validate(snapshot)
         val tables = JSONObject()
         snapshot.tables.forEach { (name, rows) -> tables.put(name, JSONArray().also { array -> rows.forEach { array.put(jsonObject(it)) } }) }
@@ -29,7 +33,7 @@ internal object TransferArchive {
         val bytes = JSONObject().put("tables", tables).put("preferences", prefs).put("devices", devices)
             .toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_BYTES) { "数据超过 32 MiB 上限" }
-        val manifest = JSONObject().put("format", "brz-garage-transfer").put("version", 7)
+        val manifest = JSONObject().put("format", "brz-garage-transfer").put("version", version)
             .put("appVersion", BuildConfig.VERSION_NAME).put("createdAt", snapshot.createdAt)
             .put("gauge", snapshot.gauge).put("bytes", bytes.size).put("sha256", digest(bytes))
         ZipOutputStream(stream).use { zip ->
@@ -59,7 +63,7 @@ internal object TransferArchive {
         require(entries.keys == setOf("manifest.json", "data.json")) { "数据包不完整" }
         val manifest = parseObject(entries.getValue("manifest.json"))
         val version = manifest.getInt("version")
-        require(manifest.getString("format") == "brz-garage-transfer" && version in 1..7) { "不支持的数据包版本，请升级 App" }
+        require(manifest.getString("format") == "brz-garage-transfer" && version in 1..8) { "不支持的数据包版本，请升级 App" }
         val bytes = entries.getValue("data.json")
         require(manifest.getLong("bytes") == bytes.size.toLong() && manifest.getString("sha256") == digest(bytes)) { "数据包校验失败，文件可能损坏" }
         val data = parseObject(bytes)
@@ -109,17 +113,41 @@ internal object TransferArchive {
             })
         }
         val devices = if (version >= 3) data.getJSONObject("devices").let { root -> root.keySet().associateWith { gauge ->
-            val state=root.getJSONObject(gauge)
-            state.keySet().associateWith { key -> if(state.isNull(key))null else when(TransferSchema.deviceStateTypes[key]) {
-                "boolean" -> state.get(key) as? Boolean ?: error("仪表缓存布尔值无效")
-                "real", "real?" -> (state.get(key) as? Number)?.toDouble() ?: error("仪表缓存数值无效")
-                "int", "int?", "long", "long?", "signed?" -> integer(state.get(key))
-                else -> state.get(key) as? String ?: error("仪表缓存文本无效")
-            } }
+            val state = root.getJSONObject(gauge)
+            require(state.keySet() == TransferSchema.deviceStateTypes.keys) { "仪表缓存字段不完整：$gauge" }
+            TransferSchema.deviceStateTypes.mapValues { (key, type) ->
+                val value = if (state.isNull(key)) null else deviceValue(type, state.get(key))
+                require(value != null || type.endsWith('?')) { "仪表缓存字段无效：$gauge / $key" }
+                value
+            }
         } } else emptyMap()
         val result = TransferSnapshot(rows, preferences, manifest.getString("gauge"), integer(manifest.get("createdAt")), devices)
         TransferSchema.validate(result)
         return result
+    }
+    // Older v3+ exporters stored numeric strings and sentinel values such as
+    // -1 for unavailable optional readings. Match Harmony's cache-only repair.
+    private val decimal = Regex("-?(?:0|[1-9][0-9]*)(?:[.][0-9]+)?")
+    private val base64 = Regex("[A-Za-z0-9+/]*={0,2}")
+    private fun deviceValue(type: String, raw: Any): Any? {
+        when (type.removeSuffix("?")) {
+            "text" -> return (raw as? String)?.takeIf { it.length <= 256 }
+            "base64" -> return (raw as? String)?.takeIf { it.length <= 16384 && base64.matches(it) }
+            "boolean" -> return when (raw) {
+                true, "true", "1" -> true
+                false, "false", "0" -> false
+                is Number -> when (raw.toDouble()) { 0.0 -> false; 1.0 -> true; else -> null }
+                else -> null
+            }
+        }
+        val number = when (raw) {
+            is Number -> raw.toDouble()
+            is String -> raw.takeIf(decimal::matches)?.toDoubleOrNull()
+            else -> null
+        } ?: return null
+        if (type.startsWith("real")) return number.takeIf { it in 0.0..1.0e12 }
+        val range = if (type.startsWith("signed")) -32768L..32767L else 0L..9007199254740991L
+        return number.toLong().takeIf { it in range && it.toDouble() == number }
     }
     private fun integer(value: Any): Long {
         require(value is Int || value is Long) { "整数类型无效" }

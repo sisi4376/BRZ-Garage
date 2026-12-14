@@ -1,8 +1,8 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const ts=require('C:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/ets/build-tools/ets-loader/node_modules/typescript');
-function setup({consent=true,automatic=true,binding='AA:BB:CC:DD:EE:01',busy=false}={}){
+function setup({consent=true,automatic=true,binding='AA:BB:CC:DD:EE:01',radio=binding,busy=false}={}){
  const calls=[],exports={};
- const repository={open:async()=>calls.push('open'),reload:async()=>{},consent:()=>consent,automatic:()=>automatic,binding:()=>binding};
+ const repository={open:async()=>calls.push('open'),reload:async()=>{},consent:()=>consent,automatic:()=>automatic,binding:()=>binding,radioAddress:()=>radio};
  const bluetooth={isBusy:()=>busy,syncBackground:async(c,a)=>calls.push(a),cancelBackground:()=>calls.push('cancel')};
  const source=fs.readFileSync(path.join(__dirname,'../entry/src/main/ets/entryability/PartnerAgentAbility.ets'),'utf8');
  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText,{exports,require:id=>id==='@kit.ConnectivityKit'?{PartnerAgentExtensionAbility:class{context={filesDir:'test'};}}:id.endsWith('Repository')?{repository}:{bluetooth}});

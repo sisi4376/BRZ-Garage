@@ -1,7 +1,7 @@
 import { GaugeTransport } from './Sync';
 import { Row } from './Models';
 import { parseRefuel, parseRefuelMeta, refuelPacket, customPacket, parseSettings } from './Gauge';
-import { RefuelWindow, RefuelMutation, sameWindow, validateWindow } from './RefuelHistory';
+import { RefuelWindow, RefuelMutation, sameWindow, validateWindow, resetConfirmed } from './RefuelHistory';
 import { CustomRequest, CustomReceipt, customConfirmedPacket, parseCustomReceipt } from './CustomTrip';
 import { need } from './Garage';
 
@@ -33,8 +33,14 @@ export async function syncRefuel(gauge: string, transport: GaugeTransport, store
   await store.commitRefuel(gauge, window.rows, window); return window;
 }
 export async function mutateRefuel(gauge: string, transport: GaugeTransport, store: IntervalStore, command: number, id: number): Promise<void> {
+  const queued = store.pendingRefuel(gauge);
   const before = await syncRefuel(gauge, transport, store);
-  if (command !== 2) {
+  const reset: RefuelMutation = {id:0,discard:false,revision:before.meta.revision,issued:true,resetAfter:before.meta.newest};
+  if (command === 2) {
+    need(id === 0 && (!queued || queued.id === 0), '另一个加油节点操作等待确认，请先同步');
+    if (queued && resetConfirmed(queued,before)) return;
+    await store.queueRefuel(gauge,reset);
+  } else {
     const oldIntent = store.pendingRefuel(gauge);
     need(!oldIntent || oldIntent.id === id && oldIntent.discard === (command === 5), '另一个加油节点操作等待确认，请先同步');
     const rows = store.refuelRows(gauge), target = rows.find((r: Row) => r.interval_id === id);
@@ -54,7 +60,7 @@ export async function mutateRefuel(gauge: string, transport: GaugeTransport, sto
   for (let i = 0; i < 5; i++) {
     await delay(400);
     const after = await syncRefuel(gauge, transport, store);
-    if (command === 2 ? after.meta.newest !== before.meta.newest : after.meta.revision !== before.meta.revision && !after.rows.some((r: Row) => r.interval_id === id)) return;
+    if (command === 2 ? resetConfirmed(reset,after) : after.meta.revision !== before.meta.revision && !after.rows.some((r: Row) => r.interval_id === id)) return;
   }
   throw new Error('仪表尚未确认变更，已保存待核对操作，请重新同步');
 }

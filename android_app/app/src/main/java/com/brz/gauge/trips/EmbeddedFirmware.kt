@@ -22,7 +22,9 @@ data class EmbeddedFirmwareCatalogEntry(
     val isRollback: Boolean,
 )
 
-data class EmbeddedFirmwarePackage(val metadata: EmbeddedFirmwareMetadata, val bytes: ByteArray)
+sealed interface GaugeUpload
+
+data class EmbeddedFirmwarePackage(val metadata: EmbeddedFirmwareMetadata, val bytes: ByteArray) : GaugeUpload
 
 data class FirmwareAssessment(val canUpdate: Boolean, val updateAvailable: Boolean, val message: String)
 

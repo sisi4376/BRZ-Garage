@@ -111,6 +111,15 @@ fun effectiveAssetLedger(records: List<ExpenseRecord>): List<ExpenseRecord> {
     return records.filter { !it.isAssetCancellation && it.transferId !in cancelled }
 }
 
+/** Both projections use the effective ledger, after cancellations have been applied. */
+fun heldLedgerAssets(effective: List<ExpenseRecord>): List<ExpenseRecord> {
+    val exited = effective.filter { it.isAssetExit }.map { it.assetRef }.toSet()
+    return effective.filter { it.isAsset && it.transferId !in exited }
+}
+
+fun nonAssetNetExpense(effective: List<ExpenseRecord>, fuel: Double): Double =
+    fuel + effective.filterNot { it.isAssetEvent }.sumOf { if (it.income) -it.amount else it.amount }
+
 /** Map sections by meaning, not by their different tab positions. */
 fun accountingSectionAfterSwitch(section: Int, fromRefined: Boolean, fixedSection: String = ""): Int =
     if(fromRefined) when(section) { 0 -> 0; 1 -> if(fixedSection in setOf("insurance","inspection","paperwork")) 2 else 1; 2,3 -> 2; else -> 3 }

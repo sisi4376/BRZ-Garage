@@ -26,6 +26,7 @@ class GaugePagesActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
         }
         web.addJavascriptInterface(object {
+            @JavascriptInterface fun isAutomatic() = state.selectedVehicleModel.isAutomatic
             @JavascriptInterface fun initial() = state.editorLayout(device).encode()
             @JavascriptInterface fun status(): String {
                 val pending = state.pendingDisplay(4, device)

@@ -2,17 +2,17 @@
 
 ## Android 版
 
-本地测试版：[Android beta.15](../BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk)（[SHA-256](../BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk.sha256)）。一键第一段与高级手动“全量 PID + 7A 增强”均询问 `0100–01FF` 全部 256 项，再探测 62 条 `7A2/7A3` 增强候选，按完整正响应建立持续清单。探测时间另计，全部原始回包和模块地址写入 JSONL。可原签名覆盖安装，新版尚待实车验证。
+本版下载：[Android beta.15](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk.sha256)）。一键第一段与高级手动“全量 PID + 7A 增强”均询问 `0100–01FF` 全部 256 项，再探测 62 条 `7A2/7A3` 增强候选，按完整正响应建立持续清单。探测时间另计，全部原始回包和模块地址写入 JSONL。可原签名覆盖安装，新版尚待实车验证。
 
-安装 [OBD Studio Android 1.0.0-beta.13](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-Android-v1.0.0-beta.13.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-Android-v1.0.0-beta.13.apk.sha256)）。点击“扫描并选择 OBD”，点选适配器并选择车型，再点击“一键探测并采集”。逐条探测 `0100` 至 `01FF` 后，采集有有效回包的 PID 和所选车型轮询，各 5 分钟。两段分别保存 JSONL 和摘要，第一段还保留探测回包和有效 PID 清单。连接、初始化和探测时间另计。中途停止或连接失败时保留已采片段；设备和车型会记住。
+安装 [OBD Studio Android 1.0.0-beta.15](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk.sha256)）。点击“扫描并选择 OBD”，点选适配器并选择车型，再点击“一键探测并采集”。完成标准与增强探测后，采集有有效回包的 PID 和所选车型轮询，各 5 分钟。两段分别保存 JSONL 和摘要，第一段还保留探测回包和有效 PID 清单。连接、初始化和探测时间另计。中途停止或连接失败时保留已采片段；设备和车型会记住。
 
 独立包名，可与 BRZ Garage 同时安装，支持四车型轮询、全量保留采集、实时数据与曲线、JSONL/摘要导出、电脑版文件导入、倍速循环及 BLE 仪表回放；后台任务通过前台服务运行。功能对应、安装和手机限制见 [Android OBD Studio 使用说明](../android_app/obd_studio/README.md)。手机蓝牙与实车联调尚未完成。
 
 ## Windows 图形版（推荐）
 
-本地测试版：[Windows 1.8](../BRZ-OBD-Studio-v1.8.exe)（[SHA-256](../BRZ-OBD-Studio-v1.8.exe.sha256)）。选择“全量 PID + 7A 增强”后先逐条询问全部 256 个标准 PID，再按模块探测 62 条增强候选；不按支持位图或公开样本的支持年款排除请求，实际正响应决定后续轮询清单。7A 增强主要面向 ZD8，ZC6 也可尝试；无回复的候选只保留探测结果。已发布版入口如下。
+本版下载：[Windows 1.8](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-v1.8.exe)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-v1.8.exe.sha256)）。选择“全量 PID + 7A 增强”后先逐条询问全部 256 个标准 PID，再按模块探测 62 条增强候选；不按支持位图或公开样本的支持年款排除请求，实际正响应决定后续轮询清单。7A 增强主要面向 ZD8，ZC6 也可尝试；无回复的候选只保留探测结果。
 
-直接双击 [BRZ-OBD-Studio-v1.6.exe](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.8/BRZ-OBD-Studio-v1.6.exe)（支持 ZC6/ZD8 的 6MT、6AT 四车型仪表轮询），无需安装 Python 或联网下载依赖。旧版文件保留，已有录制文件兼容。
+直接双击 [BRZ-OBD-Studio-v1.8.exe](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-v1.8.exe)（支持 ZC6/ZD8 的 6MT、6AT 四车型仪表轮询），无需安装 Python 或联网下载依赖。旧版文件保留，已有录制文件兼容。
 
 窗口按 Windows 缩放后的可用屏幕尺寸启动；支持缩小到 640×420，左右区域可独立滚动，中间分隔条可拖动。数据卡片按区域宽度自动切换两列或四列。停止按钮固定在底部，日志默认折叠，可通过“显示运行日志”展开，发生错误时自动展开。
 
@@ -36,7 +36,7 @@ ECU 总里程来自 `01A6`（0.1 km/count），不支持或返回不可用值时
 
 ## 采集模式选择
 
-- **四车型仪表轮询**　四车型模式与仪表固件 4.1.6-beta.1 共用 A/B 排布。两组都查转速、车速和 MAF。A 组另查节气门、负荷、燃油系统状态（已知不支持时改查指令 λ）。B 组另查指令 λ、点火提前角和一项慢数据。慢项依次为进气温度、水温、油温、电压、油箱液位、直接燃油流量和支持位。ZC6 油温 `2101` 和支持位 `0140` 在对应 B 组后单发。同一组连续两次收到不合格回包，该组改为单项查询，另一组独立运行。
+- **四车型仪表轮询**　四车型模式与仪表固件 4.1.7-beta.1 共用 A/B 排布。两组都查转速、车速和 MAF。A 组另查节气门、负荷、燃油系统状态（已知不支持时改查指令 λ）。B 组另查指令 λ、点火提前角和一项慢数据。慢项依次为进气温度、水温、油温、电压、油箱液位、直接燃油流量和支持位。ZC6 油温 `2101` 和支持位 `0140` 在对应 B 组后单发。同一组连续两次收到不合格回包，该组改为单项查询，另一组独立运行。
 - **全量 PID + 7A 增强**（Windows 1.8 / Android beta.15）：先发送 `0100–01FF` 全部 256 项，再发送下节 62 条增强请求。位图只作记录，不限制请求范围；增强请求不依据别的年款样本跳过。随后按 `7E0→7A2→7A3` 分组持续查询有完整正响应的项目，减少模块切换。`NO DATA`、否定响应保留原文，不加入持续清单；链路超时、取消或必要模块配置被拒绝时保存并停止，避免回包错配。手动额外只读请求仍发往 `7E0`，与其他模块相同 DID 分开保留。探测耗时不计入指定采集时长。全量显示仍保留最近值，统计摘要标记为 `last_sample_hold`，旧录制文件兼容。
 - **仪表常用 PID**：保留原来的精简 PID 循环方式；它与“仪表同款轮询”是不同选项。
 

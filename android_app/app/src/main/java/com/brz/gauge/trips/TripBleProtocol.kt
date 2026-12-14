@@ -92,6 +92,8 @@ object TripBleProtocol {
         val colorBits: Int,
         val flashMb: Int,
         val otaSlots: Int,
+        // Ephemeral only. Recheck the exact device when BLE hands off to Wi-Fi.
+        val bootId: String? = null,
     )
 
     data class OdometerConfig(
@@ -166,7 +168,7 @@ object TripBleProtocol {
         return packet
     }
 
-    /** Only the two BRZ 6MT profiles exposed by the app may be selected. */
+    /** Only the supported BRZ profiles may be selected. */
     fun vehicleProfilePacket(profileIndex: Int): ByteArray {
         require(SupportedVehicleModel.fromProfileIndex(profileIndex) != null) {
             "unsupported vehicle profile"
@@ -331,6 +333,10 @@ object TripBleProtocol {
             colorBits = jsonInt(screen, "bpp"),
             flashMb = jsonInt(device, "flash_mb"),
             otaSlots = jsonInt(device, "ota_slots"),
+            bootId = jsonString(device, "boot_id")?.takeIf {
+                jsonInt(device, "boot_overlay") == 1 && it.length == 12 &&
+                    it.all { ch -> ch in '0'..'9' || ch in 'A'..'F' }
+            },
         )
     }
 

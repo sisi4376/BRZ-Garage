@@ -16,8 +16,8 @@ android {
         applicationId = "com.brz.gauge.trips"
         minSdk = 26
         targetSdk = 37
-        versionCode = 201
-        versionName = "4.6.8"
+        versionCode = 209
+        versionName = "4.6.9"
     }
 
     signingConfigs {

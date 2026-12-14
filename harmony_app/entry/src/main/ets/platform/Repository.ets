@@ -1,12 +1,13 @@
 import { adoptLocalRegistration } from '../core/Registration';
 import { LEDGER_DEFAULTS } from '../core/Transfer';
-import { RefuelWindow, RefuelMutation, reconcileRefuel, deleteArchived } from '../core/RefuelHistory';
-import { CustomRequest, CustomReceipt, newCustomRequest, sameCustomRequest, archiveCustom, applyCustomReceipt } from '../core/CustomTrip';
-import { pref, putPref, need } from '../core/Garage';
+import { RefuelWindow, RefuelMutation, reconcileRefuel, deleteArchived, resetConfirmed } from '../core/RefuelHistory';
+import { CustomRequest, CustomReceipt, newCustomRequest, sameCustomRequest, archiveCustom, applyCustomReceipt,
+  customBaseline, initializeCustom } from '../core/CustomTrip';
+import { pref, putPref, need, needsFuelBaseline, calibrate } from '../core/Garage';
 import { RefuelMeta } from '../core/Gauge';
 import { common } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
-import { Snapshot, Row, Vehicle, DeviceState, emptySnapshot, cloneSnapshot, rowKey } from '../core/Models';
+import { Snapshot, Row, Vehicle, DeviceState, emptySnapshot, cloneSnapshot, rowKey, rowEqual } from '../core/Models';
 import { validate, merge, GAUGE, archiveGauge, MAX_DATA, toJson } from '../core/Transfer';
 import { mergeGaugeTrip } from '../core/Protocol';
 import { currentDrivingRecord, archivedCurrentDriving, vehicleFingerprint } from '../core/CurrentDriving';
@@ -14,14 +15,17 @@ import { decodeArchive, encodeArchive, utf8Encode } from '../core/Archive';
 import { HarmonyArchiveRuntime, readFile, writeFile, listBackupFiles } from './ArchiveRuntime';
 
 class LocalMeta {
+  displayQueue: Record<string, string | undefined> = {};
   revision: number = 0;
   refuelWindows: Record<string, RefuelWindow> = {};
   refuelPending: Record<string, RefuelMutation | null> = {};
   customRequests: Record<string, CustomRequest> = {};
   archivedVehicles: Record<string, string> = {};
   binding: string = '';
+  radioAddress: string = '';
   archiveGauge: string = '';
   consent: boolean = false;
+  noticeAcceptedAt: number = 0;
   cursors: Record<string, number> = {};
   lastSync: number = 0;
   backup: string = '';
@@ -96,7 +100,14 @@ export class Repository {
     // Older local_state payloads predate these caches; JSON parsing does not apply class defaults.
     this.meta.refuelWindows = this.meta.refuelWindows || {};
     this.meta.refuelPending = this.meta.refuelPending || {};
-    this.meta.customRequests = this.meta.customRequests || {};
+    const requests = this.meta.customRequests || {};
+    this.meta.customRequests = {};
+    Object.keys(requests).forEach((gauge: string) => {
+      const baseline = customBaseline(state, gauge);
+      if (baseline && baseline.every((n: number, i: number) => n === requests[gauge].values[i])) {
+        this.meta.customRequests[gauge] = requests[gauge];
+      }
+    });
     this.meta.archivedVehicles = this.meta.archivedVehicles || {};
     this.meta.vehicle = this.meta.vehicle ?? null;
     this.meta.vehicleAt = this.meta.vehicleAt ?? 0;
@@ -104,6 +115,7 @@ export class Repository {
     this.meta.lastGaugeFuelAt = this.meta.lastGaugeFuelAt ?? 0;
     this.meta.lastGaugeFuelSequence = this.meta.lastGaugeFuelSequence ?? null;
     this.meta.refuelLive = this.meta.refuelLive ?? null;
+    this.meta.displayQueue = this.meta.displayQueue ?? {};
     this.meta.refuelAt = this.meta.refuelAt ?? 0;
     state.gauge = this.meta.binding || this.meta.archiveGauge || ''; state.gauge = archiveGauge(state);
     this.meta.archiveGauge = state.gauge;
@@ -119,7 +131,7 @@ export class Repository {
     value.gauge=gauge || archiveGauge(value); value.createdAt=Date.now();
     if(!value.preferences.refined_home_ui && !this.refinedHome())value.preferences.refined_home_ui={type:'boolean',value:false};
     if(!value.preferences.grouped_settings_ui && !this.groupedSettings())value.preferences.grouped_settings_ui={type:'boolean',value:false};
-    if(!value.preferences.refined_accounting_ui || value.preferences.refined_accounting_ui.value===null)value.preferences.refined_accounting_ui={type:'boolean',value:this.refinedAccounting()};
+    if(!value.preferences.refined_accounting_ui && this.refinedAccounting())value.preferences.refined_accounting_ui={type:'boolean',value:true};
     if(value.gauge)value.devices[value.gauge]=this.portableDevice(value.gauge,value.devices[value.gauge]); return value;
   }
   refuelLive(): RefuelMeta | null { return this.meta.refuelLive || null; }
@@ -138,14 +150,74 @@ export class Repository {
       meta.archivedVehicles[gauge] = vehicleFingerprint(meta.vehicle);
     }
   }
+  cachedLayout(device: string): string { return String(pref(this.state,'page_layout_'+device,'')); }
+  displayValue(device: string, command: number): string | undefined { return this.meta.displayQueue[device + '/' + command]; }
+  queueDisplay(device: string, command: number, value: string, startup: number = -1): Promise<void> {
+    return this.serial(async () => {
+      const meta = this.copyMeta();
+      need(device === (meta.binding || this.state.gauge), '当前车辆已变更');
+      meta.displayQueue[device + '/' + command] = value;
+      if (startup >= 0) meta.displayQueue[device + '/2'] = String(startup);
+      await this.saveMeta(meta);
+    });
+  }
+  confirmDisplay(device: string, command: number, expected: string | undefined, layout: string = ''): Promise<void> {
+    return this.serial(async () => {
+      const key = device + '/' + command;
+      const clear = expected !== undefined && this.meta.displayQueue[key] === expected;
+      if (!clear && (!layout || this.cachedLayout(device) === layout)) return;
+      const meta = this.copyMeta();
+      if (clear) meta.displayQueue[key] = undefined;
+      if (layout && this.cachedLayout(device) !== layout) {
+        const snapshot = this.snapshot();
+        putPref(snapshot,'page_layout_'+device,layout);
+        await this.save(snapshot,meta);
+      } else await this.saveMeta(meta);
+    });
+  }
   pendingDisplay(): boolean | null { return this.meta.pendingDisplay ?? null; }
   pendingProfile(): number | null { return this.meta.pendingProfile ?? null; }
   pendingMileage(): number | null { return this.meta.pendingMileage ?? null; }
-  queueSetting(kind: string, value: number | boolean | null): Promise<void> { return this.serial(async () => {
-    const meta=this.copyMeta(); if(kind==='display') meta.pendingDisplay=value as boolean | null;
-    else if(kind==='profile') meta.pendingProfile=value as number | null; else if(kind==='mileage') meta.pendingMileage=value as number | null;
-    await this.saveMeta(meta);
-  }); }
+  // Persist the user-visible setting and its local sync intent in the same transaction.
+  queueSetting(kind: string, value: number | boolean, expected: string = this.binding()): Promise<void> {
+    return this.serial(async () => {
+      const meta = this.copyMeta(), s = this.snapshot();
+      need(meta.binding === expected, '仪表已切换，请重新打开设置');
+      if (kind === 'profile' && typeof value === 'number') {
+        putPref(s, 'selected_vehicle_profile', value);
+        meta.pendingProfile = expected ? value : null;
+      } else if (kind === 'display' && typeof value === 'boolean') {
+        need(!!s.gauge, '请先绑定仪表或导入仪表数据');
+        putPref(s, 'odometer_display_' + s.gauge, value);
+        meta.pendingDisplay = expected ? value : null;
+      } else if (kind === 'mileage' && typeof value === 'number') {
+        need(!!expected, '请先绑定仪表，再校准里程');
+        calibrate(s, expected, value);
+        meta.pendingMileage = value;
+      } else throw new Error('未知仪表设置');
+      await this.save(s, meta);
+    });
+  }
+  confirmSetting(address: string, kind: string, value: boolean | number): Promise<void> {
+    return this.serial(async () => {
+      const meta = this.copyMeta();
+      if (!address || address !== meta.binding) return;
+      if (kind === 'display' && meta.pendingDisplay === value) meta.pendingDisplay = null;
+      else if (kind === 'profile' && meta.pendingProfile === value) meta.pendingProfile = null;
+      else if (kind === 'mileage' && meta.pendingMileage === value) meta.pendingMileage = null;
+      else return;
+      await this.saveMeta(meta);
+    });
+  }
+  adoptOdometerDisplay(address: string, enabled: boolean): Promise<void> {
+    return this.serial(async () => {
+      const key = 'odometer_display_' + address;
+      if (this.binding() !== address || this.pendingDisplay() !== null || pref(this.state, key, true) === enabled) return;
+      const s = this.snapshot();
+      putPref(s, key, enabled);
+      await this.save(s, this.copyMeta());
+    });
+  }
   groupedSettings(): boolean { return this.meta.groupedSettings !== false; }
   setGroupedSettings(value: boolean): Promise<void> { return this.edit((s:Snapshot)=>{s.preferences.grouped_settings_ui={type:'boolean',value};}); }
   refinedAccounting(): boolean { return this.meta.refinedAccounting === true; }
@@ -181,18 +253,46 @@ export class Repository {
     Object.keys(values).forEach((key:string)=>device[key]=values[key]);
     s.devices[gauge]=device;
   });}
-  cacheVehicle(vehicle: Vehicle): Promise<void> { return this.serial(async () => { const meta = this.copyMeta(); meta.vehicle = vehicle; this.markArchivedVehicle(meta, meta.binding || this.state.gauge, this.state.tables.trips); if(vehicle.fuelPercent!==null){meta.lastGaugeFuel=vehicle.fuelPercent;meta.lastGaugeFuelAt=Date.now();meta.lastGaugeFuelSequence=vehicle.fuelSequence??null;} meta.vehicleAt = Date.now(); await this.saveMeta(meta); }); }
+  cacheVehicle(vehicle: Vehicle): Promise<void> { return this.serial(async () => {
+    const meta = this.copyMeta();
+    meta.vehicle = vehicle;
+    this.markArchivedVehicle(meta, meta.binding || this.state.gauge, this.state.tables.trips);
+    meta.vehicleAt = Date.now();
+    if (vehicle.fuelPercent !== null) {
+      meta.lastGaugeFuel = vehicle.fuelPercent;
+      if (vehicle.fuelSequence == null || vehicle.fuelSequence !== meta.lastGaugeFuelSequence) {
+        meta.lastGaugeFuelAt = meta.vehicleAt;
+        if (vehicle.fuelSequence != null) meta.lastGaugeFuelSequence = vehicle.fuelSequence;
+      }
+    } else if (meta.lastGaugeFuel === null && needsFuelBaseline(this.state, vehicle)) {
+      // Persist the first usable counter and its sample together, including after a gauge reset.
+      const s = this.snapshot();
+      putPref(s, 'manual_fuel_baseline_ml', vehicle.totalFuel);
+      await this.save(s, meta);
+      return;
+    }
+    await this.saveMeta(meta);
+  }); }
   edit(action: (snapshot: Snapshot) => void): Promise<void> {
     return this.serial(async () => { const snapshot = this.snapshot(), meta = this.copyMeta(); this.markArchivedVehicle(meta, meta.binding || snapshot.gauge, snapshot.tables.trips); action(snapshot); snapshot.createdAt = Date.now(); await this.save(snapshot, meta); });
   }
-  unbind(): Promise<void> { return this.serial(async () => { const meta = this.copyMeta(); meta.binding = ''; meta.pendingDisplay=null;meta.pendingProfile=null;meta.pendingMileage=null; meta.automatic = false; meta.vehicle = null; meta.lastGaugeFuel=null;meta.lastGaugeFuelAt=0;meta.lastGaugeFuelSequence=null; meta.vehicleAt = 0; meta.refuelLive = null;meta.refuelAt=0; await this.save(this.snapshot(), meta); }); }
+  unbind(): Promise<void> { return this.serial(async () => {
+    // Keep the selected offline vehicle, just as opening the saved archive
+    // would. A later bind to another gauge loads that gauge's own cache.
+    const snapshot = this.snapshot(), meta = this.copyMeta();
+    meta.binding = ''; meta.radioAddress = ''; meta.automatic = false;
+    meta.pendingDisplay = null; meta.pendingProfile = null; meta.pendingMileage = null;
+    await this.save(snapshot, meta);
+  }); }
   refuelRows(gauge: string): Row[] { return this.snapshot().tables.refuel.filter((r: Row) => r.device_id === gauge); }
   pendingRefuel(gauge: string): RefuelMutation | null { const v = this.meta.refuelPending[gauge]; return v ? JSON.parse(JSON.stringify(v)) as RefuelMutation : null; }
   queueRefuel(gauge: string, mutation: RefuelMutation): Promise<void> { return this.serial(async () => {
     const meta = this.copyMeta(), existing = meta.refuelPending[gauge];
     need(!existing || existing.id === mutation.id && existing.discard === mutation.discard, '另一个加油节点操作等待同步');
     if (existing && mutation.issued === false) return;
-    need(this.refuelRows(gauge).some((r: Row) => r.interval_id === mutation.id), '节点已变化，请刷新后重试');
+    if (mutation.id === 0) {
+      need(!mutation.discard && gauge === meta.binding && (!mutation.issued || mutation.resetAfter !== undefined), '重置请求与当前仪表不一致');
+    } else need(this.refuelRows(gauge).some((r: Row) => r.interval_id === mutation.id), '节点已变化，请刷新后重试');
     meta.refuelPending[gauge] = mutation; await this.saveMeta(meta);
   }); }
   clearRefuel(gauge: string, id: number): Promise<void> { return this.serial(async () => {
@@ -207,12 +307,12 @@ export class Repository {
   }); }
   commitRefuel(gauge: string, rows: Row[], window: RefuelWindow): Promise<void> { return this.serial(async () => {
     const s = this.snapshot(), meta = this.copyMeta(), pending = meta.refuelPending[gauge];
-    const confirmed = pending && pending.issued !== false && pending.revision !== window.meta.revision && !rows.some((r: Row) => r.interval_id === pending.id) ? pending : null;
+    const confirmed = pending && pending.id !== 0 && pending.issued !== false && pending.revision !== window.meta.revision && !rows.some((r: Row) => r.interval_id === pending.id) ? pending : null;
     const result = reconcileRefuel(gauge, this.refuelRows(gauge), meta.refuelWindows[gauge], window, confirmed);
     s.tables.refuel = s.tables.refuel.filter((r: Row) => r.device_id !== gauge).concat(result);
     putPref(s, 'refuel_history_revision_' + gauge, window.meta.revision);
     meta.refuelWindows[gauge] = window;
-    if (confirmed) meta.refuelPending[gauge] = null;
+    if (confirmed || pending && resetConfirmed(pending,window)) meta.refuelPending[gauge] = null;
     if (gauge === (meta.binding || meta.archiveGauge)) { meta.refuelLive = window.meta; meta.refuelAt = Date.now(); }
     await this.save(s, meta);
   }); }
@@ -222,7 +322,7 @@ export class Repository {
   ensureCustom(gauge: string, v: Vehicle): Promise<void> { return this.serial(async () => {
     if (this.meta.customRequests[gauge]) return;
     const s = this.snapshot(), meta = this.copyMeta();
-    if (!s.preferences['custom_base_distance_' + gauge]) archiveCustom(s, gauge, v, String(pref(s, 'custom_trip_name_' + gauge, '')), '', this.meta.vehicleAt);
+    initializeCustom(s, gauge, v, this.meta.vehicleAt);
     meta.customRequests[gauge] = newCustomRequest(s, gauge); await this.save(s, meta);
   }); }
   archiveCustom(gauge: string, expected: string, v: Vehicle, name: string, id: string, at: number): Promise<void> { return this.serial(async () => {
@@ -238,8 +338,10 @@ export class Repository {
     current.pending = receipt === null; current.status = status; await this.save(s, meta);
   }); }
 
+  radioAddress(): string { return this.meta.binding ? this.meta.radioAddress || this.meta.binding : ''; }
   binding(): string { return this.meta.binding; }
   consent(): boolean { return this.meta.consent; }
+  noticeAcceptedAt(): number { return this.meta.noticeAcceptedAt || 0; }
   lastSync(): number { return this.meta.lastSync; }
   backupPaths(): string[] { return listBackupFiles(this.filesDir); }
   backupPath(): string { return this.meta.backup; }
@@ -249,7 +351,7 @@ export class Repository {
     adoptLocalRegistration(snapshot,meta.binding||snapshot.gauge);
     validate(snapshot);
     // Keep portable preferences and the active UI in the same transaction.
-    if(snapshot.preferences.refined_accounting_ui?.value!==null && snapshot.preferences.refined_accounting_ui!==undefined)meta.refinedAccounting=snapshot.preferences.refined_accounting_ui.value===true;
+    if(snapshot.preferences.refined_accounting_ui !== undefined)meta.refinedAccounting=snapshot.preferences.refined_accounting_ui.value===true;
     meta.refinedHome=snapshot.preferences.refined_home_ui ? snapshot.preferences.refined_home_ui.value !== false : meta.refinedHome;
     meta.groupedSettings=snapshot.preferences.grouped_settings_ui ? snapshot.preferences.grouped_settings_ui.value !== false : meta.groupedSettings;
     if (utf8Encode(toJson(snapshot)).length > MAX_DATA) throw new Error('Combined data exceeds the 32 MiB archive limit');
@@ -291,21 +393,29 @@ export class Repository {
     return next;
   }
   private copyMeta(): LocalMeta { return JSON.parse(JSON.stringify(this.meta)) as LocalMeta; }
-  revoke():Promise<void>{return this.serial(async()=>{const meta=this.copyMeta();meta.consent=false;meta.automatic=false;await this.saveMeta(meta);});}
+  revoke():Promise<void>{return this.serial(async()=>{const meta=this.copyMeta();meta.consent=false;meta.noticeAcceptedAt=0;meta.automatic=false;await this.saveMeta(meta);});}
   agree(): Promise<void> {
-    return this.serial(async () => { const meta = this.copyMeta(); meta.consent = true; await this.save(this.snapshot(), meta); });
+    return this.serial(async () => { const meta = this.copyMeta(); meta.consent = true; meta.noticeAcceptedAt = Date.now(); await this.save(this.snapshot(), meta); });
   }
-  bind(address: string): Promise<void> {
+  bind(radioAddress: string, address: string = radioAddress): Promise<void> {
     return this.serial(async () => {
-      if (!GAUGE.test(address)) throw new Error('请输入有效的仪表蓝牙地址');
-      const meta = this.copyMeta(); if (meta.binding !== address) { meta.pendingDisplay=null;meta.pendingProfile=null;meta.pendingMileage=null; meta.vehicle = null; meta.lastGaugeFuel=null;meta.lastGaugeFuelAt=0;meta.lastGaugeFuelSequence=null; meta.vehicleAt = 0; meta.refuelLive = null;meta.refuelAt=0; this.hydrateMeta(meta,this.state.devices[address]); } meta.binding = address;
+      if (!GAUGE.test(radioAddress) || !GAUGE.test(address)) throw new Error('请输入有效的仪表蓝牙地址');
+      const meta = this.copyMeta(); if (meta.binding !== address) { meta.pendingDisplay=null;meta.pendingProfile=null;meta.pendingMileage=null; meta.vehicle = null; meta.lastGaugeFuel=null;meta.lastGaugeFuelAt=0;meta.lastGaugeFuelSequence=null; meta.vehicleAt = 0; meta.refuelLive = null;meta.refuelAt=0; this.hydrateMeta(meta,this.state.devices[address]); } meta.binding = address; meta.radioAddress = radioAddress;
+      for (let command = 1; command <= 4; command++) {
+        const key = '/' + command;
+        if (meta.displayQueue[key] !== undefined) {
+          meta.displayQueue[address + key] = meta.displayQueue[address + key] ?? meta.displayQueue[key];
+          meta.displayQueue[key] = undefined;
+        }
+      }
       const snapshot = this.snapshot(); snapshot.gauge = address; snapshot.createdAt = Date.now();
       await this.save(snapshot, meta);
     });
   }
-  commitTrips(gauge: string, rows: Row[], cursor: number): Promise<void> {
+  commitTrips(gauge: string, rows: Row[], cursor: number, overflow: boolean = false): Promise<void> {
     return this.serial(async () => {
       const snapshot = this.snapshot();
+      if (overflow) putPref(snapshot, 'overflow_' + gauge, true);
       const tombs = new Set<string>(snapshot.tables['deleted_trips'].map((row: Row) => rowKey('deleted_trips', row)));
       const indices = new Map<string, number>();
       snapshot.tables['trips'].forEach((row: Row, i: number) => indices.set(rowKey('trips', row), i));
@@ -324,15 +434,49 @@ export class Repository {
   }
   importData(incoming: Snapshot, preferIncoming: boolean): Promise<void> {
     return this.serial(async () => {
-      const report = merge(this.snapshot(), incoming, preferIncoming);
-      const backup = await encodeArchive(this.snapshot(), this.archive);
+      const local = this.snapshot();
+      const report = merge(local, incoming, preferIncoming);
+      const backup = await encodeArchive(local, this.archive);
       const path = this.filesDir + '/before-import-' + Date.now() + '-' + Math.random().toString(16).substring(2) + '.zip';
       writeFile(path, backup);
       await decodeArchive(readFile(path), this.archive);
       const meta = this.copyMeta(); meta.backup = path; meta.cursors = {};
-      meta.refuelWindows = {}; meta.refuelPending = {}; meta.customRequests = {};
+      // Never replay an obsolete local write after accepting a different value from a backup.
+      const changedSetting = (key: string): boolean => pref(local, key, null) !== pref(report.snapshot, key, null);
+      if (changedSetting('selected_vehicle_profile')) meta.pendingProfile = null;
+      if (changedSetting('odometer_display_' + meta.binding)) meta.pendingDisplay = null;
+      if (changedSetting('odometer_calibration_m_' + meta.binding) || changedSetting('odometer_anchor_trip_' + meta.binding)) {
+        meta.pendingMileage = null;
+      }
+      // Discard local correction windows and commands only if the selected
+      // history changed. An import for another vehicle cannot cancel local work.
+      const changed = new Set<string>();
+      const previous = new Map<string, Row>();
+      local.tables.refuel.forEach((row: Row) => previous.set(rowKey('refuel', row), row));
+      report.snapshot.tables.refuel.forEach((row: Row) => {
+        const key = rowKey('refuel', row), before = previous.get(key);
+        if (!before || !rowEqual(before, row)) changed.add(String(row.device_id));
+        previous.delete(key);
+      });
+      previous.forEach((row: Row) => changed.add(String(row.device_id)));
+      const windows = meta.refuelWindows, pending = meta.refuelPending;
+      meta.refuelWindows = {}; meta.refuelPending = {};
+      Object.keys(windows).concat(Object.keys(pending)).forEach((gauge: string) => {
+        const key = 'refuel_history_revision_' + gauge;
+        if (changed.has(gauge) || pref(local, key, null) !== pref(report.snapshot, key, null)) return;
+        if (windows[gauge]) meta.refuelWindows[gauge] = windows[gauge];
+        if (pending[gauge]) meta.refuelPending[gauge] = pending[gauge];
+      });
+      const requests = meta.customRequests;
+      meta.customRequests = {};
       Object.keys(report.snapshot.preferences).filter((key: string) => key.startsWith('custom_base_distance_')).forEach((key: string) => {
-        const gauge = key.substring('custom_base_distance_'.length); meta.customRequests[gauge] = newCustomRequest(report.snapshot, gauge);
+        const gauge = key.substring('custom_base_distance_'.length), selected = customBaseline(report.snapshot, gauge);
+        if (!selected) return;
+        const offered = customBaseline(incoming, gauge), reset = 'custom_reset_at_' + gauge;
+        const imported = offered && offered.every((value: number, i: number) => value === selected[i]) &&
+          pref(incoming, reset, null) === pref(report.snapshot, reset, null);
+        if (imported) meta.customRequests[gauge] = newCustomRequest(report.snapshot, gauge);
+        else if (requests[gauge]) meta.customRequests[gauge] = requests[gauge];
       });
       this.hydrateMeta(meta,report.snapshot.devices[meta.binding||report.snapshot.gauge]);
       report.snapshot.gauge = meta.binding || report.snapshot.gauge;

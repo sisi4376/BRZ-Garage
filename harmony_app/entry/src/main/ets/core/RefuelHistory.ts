@@ -3,7 +3,14 @@ import { RefuelMeta } from './Gauge';
 import { need } from './Garage';
 
 export interface RefuelWindow { meta: RefuelMeta; rows: Row[]; }
-export interface RefuelMutation { id: number; discard: boolean; revision: number; issued?: boolean; }
+// The gauge reserves id 0 for a manual reset. New nodes do not advance the
+// deletion revision, so remember the last node before issuing a reset.
+export interface RefuelMutation { id: number; discard: boolean; revision: number; issued?: boolean; resetAfter?: number; }
+export function resetConfirmed(mutation: RefuelMutation, window: RefuelWindow): boolean {
+  const newest = mutation.resetAfter;
+  return mutation.id === 0 && mutation.issued === true && newest !== undefined &&
+    window.rows.some((r: Row) => Number(r.interval_id) > newest && (Number(r.flags) & 2) !== 0);
+}
 const metrics: string[] = ['duration_s', 'distance_m', 'fuel_ml'];
 function id(row: Row): number { return Number(row.interval_id); }
 export function sameWindow(a: RefuelMeta, b: RefuelMeta): boolean {

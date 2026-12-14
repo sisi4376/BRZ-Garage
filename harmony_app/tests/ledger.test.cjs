@@ -6,7 +6,62 @@ const E=require('../test-output/core/Editor');
 const G=require('../test-output/core/Garage');
 const T=require('../test-output/core/Transfer');
 const gauge='AA:BB:CC:DD:EE:01';
+const D=require('../test-output/core/Maintenance');
+
+test('legacy service labels and repairs follow the Android record type and override rules',()=>{
+ const oil={category:1,title:'机油机滤',maintenance_type:null};
+ assert.equal(L.ledgerHeading(oil,[]),'A保');
+ assert.equal(L.ledgerRepair(oil),false);
+ assert.equal(L.ledgerHeading({...oil,title:'更换制动液'},[]),'B保');
+ assert.equal(L.ledgerHeading({...oil,title:'换轮胎'},[]),'轮胎更换');
+ assert.equal(L.ledgerHeading({...oil,maintenance_type:2},[]),'B保');
+ assert.equal(L.ledgerRepair({...oil,ledger_kind:'repair'}),true);
+ assert.equal(L.ledgerRepair({...oil,title:'修复异响'}),true);
+ assert.equal(L.ledgerRepair({category:2,title:'维修'}),true);
+});
+test('editing maintenance checkboxes preserves custom items and separates unsupported vehicle services',()=>{
+ const manual=D.SERVICES.filter(s=>s.title!=='自动变速箱油');
+ const extra=D.customServices('更换发动机油、检查胶套、机油机滤、换轮胎、更换自动变速箱油',manual);
+ assert.equal(extra,'检查胶套、更换自动变速箱油');
+ assert.equal(D.serviceTitle(['更换轮胎'],extra,false),'更换轮胎、检查胶套、更换自动变速箱油');
+ assert.equal(D.serviceTitle([], '',true),'维修');
+ assert.equal(D.serviceTitle([], '',false),'');
+});
+test('tire usage follows the latest replacement service, not an arbitrary tire heading',()=>{
+ const s=M.emptySnapshot(gauge);G.calibrate(s,gauge,36000000);
+ const tire={category:1,date_epoch_day:20500,device_id:gauge,title:'更换轮胎',maintenance_type:2,odometer_km:30000};
+ s.tables.expenses=[tire,{...tire,odometer_km:31000},{...tire,maintenance_type:3,title:'执行轮胎换位',odometer_km:33000,date_epoch_day:20503}];
+ assert.equal(D.maintenanceItems(s,gauge,20505).find(item=>item.title==='轮胎').usedKm,5000);
+ G.putPref(s,'odometer_display_'+gauge,false);
+ assert.equal(D.maintenanceItems(s,gauge,20505).find(item=>item.title==='轮胎').usedKm,null);
+ assert.equal(D.maintenanceItems(s,gauge,20505).find(item=>item.title==='发动机油').progress,-1);
+});
+test('maintenance urgency uses the first expiring distance or date and distinguishes first service intervals',()=>{
+ const s=M.emptySnapshot(gauge);
+ assert.match(D.maintenanceItems(s,gauge,20500).find(item=>item.title==='发动机冷却液').subtitle,/首次 220000 km \/ 132个月，之后 100000 km \/ 60个月/);
+ G.calibrate(s,gauge,4000000);assert.equal(D.nextMaintenance(s,gauge,20500).color,'#E08426');
+ G.calibrate(s,gauge,5001000);assert.equal(D.nextMaintenance(s,gauge,20500).color,'#C6304B');
+ G.putPref(s,'odometer_display_'+gauge,false);
+ s.tables.expenses=[{category:1,date_epoch_day:20500,device_id:gauge,title:'机油机滤',odometer_km:null}];
+ const due=D.addMonths(20500,6);
+ assert.equal(D.nextMaintenance(s,gauge,due-31).color,'#DA466F');
+ assert.equal(D.nextMaintenance(s,gauge,due-30).color,'#E08426');
+ assert.equal(D.nextMaintenance(s,gauge,due+1).color,'#C6304B');
+});
 function registration(s){const f=E.fields('expenses',null);const v={category:'2',title:'配件用品',amount:'1000',date:'2026-01-01',ledger_kind:'asset',item_name:'轮毂'};f.forEach(x=>{if(x.key in v)x.value=v[x.key]});E.applyEdit(s,'expenses',null,f,'1'.repeat(32),gauge);return s.tables.expenses[0];}
+test('non-asset net counts fuel, ordinary income and expenses in the selected period',()=>{
+ const s=M.emptySnapshot(gauge),root=registration(s);
+ L.disposeAsset(s,root.transfer_id,'2'.repeat(32),G.parseDay('2026-02-01'),400,true,'出售');
+ const day=G.parseDay('2026-01-04');
+ const expense={date_epoch_day:day,category:2,title:'停车',amount:30,income:0};
+ const income={...expense,title:'收入',amount:80,income:1};
+ const rows=[...s.tables.expenses,expense,income];
+ const fuel=[{date_epoch_day:day,cost:25}];
+ assert.equal(L.ledgerTotal(fuel,rows,'2026-01',true).nonAssetNet,-25);
+ assert.equal(L.ledgerTotal(fuel,rows,'2026-02',true).nonAssetNet,0);
+ assert.equal(L.ledgerTotal(fuel,rows,'2026',true).nonAssetNet,-25);
+});
+
 test('asset sale retains purchase; deleting sale restores holding and propagates tombstone',()=>{
  const s=M.emptySnapshot(gauge),root=registration(s);
  L.disposeAsset(s,root.transfer_id,'2'.repeat(32),G.parseDay('2026-02-01'),400,true,'出售');

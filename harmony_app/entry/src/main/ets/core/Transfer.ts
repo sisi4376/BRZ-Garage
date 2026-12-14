@@ -51,7 +51,7 @@ const devicePrefs: Record<string, string> = {
   show_since_refuel: 'boolean', show_custom_trip: 'boolean', custom_trip_name: 'string', custom_reset_at: 'long',
   custom_base_distance: 'long', custom_base_duration: 'long', custom_base_fuel: 'long',
   refuel_history_revision: 'int', odometer_calibration_m: 'long', odometer_anchor_trip: 'long',
-  odometer_display: 'boolean', overflow: 'boolean'
+  odometer_display: 'boolean', page_layout: 'string', overflow: 'boolean'
 };
 export const DELETIONS: Record<string, string> = { trips: 'deleted_trips', fuel: 'fuel_deleted',
   expenses: 'expenses_deleted', custom: 'custom_deleted' };
@@ -70,6 +70,26 @@ const DEVICE_GROUPS: string[][] = [
   ['vehicle','vehicle_at'],['last_fuel','last_fuel_at'],['refuel','refuel_meta_at'],
   ['gauge_settings','gauge_settings_at'],['firmware','firmware_at'],['time','time_at']
 ];
+export function forBoundGauge(source: Snapshot, gauge: string): Snapshot {
+  ensure(GAUGE.test(source.gauge) && GAUGE.test(gauge),'仪表地址无效');
+  const result = cloneSnapshot(source);
+  if (source.gauge === gauge) return result;
+  ensure(!source.devices[gauge] && !Object.keys(source.preferences).some(k => k.endsWith('_'+gauge)) &&
+    !TABLES.some(t => source.tables[t].some(r => r.device_id === gauge)), '数据包已包含当前地址的独立记录，请按原地址导入');
+  result.gauge = gauge;
+  TABLES.forEach(t => result.tables[t].forEach(r => { if (r.device_id === source.gauge) r.device_id = gauge; }));
+  for (const key of Object.keys(result.preferences)) {
+    if (!key.endsWith('_' + source.gauge)) continue;
+    result.preferences[key.slice(0, -source.gauge.length) + gauge] = result.preferences[key];
+    delete result.preferences[key];
+  }
+  if (result.devices[source.gauge]) {
+    result.devices[gauge] = result.devices[source.gauge];
+    delete result.devices[source.gauge];
+  }
+  validate(result);
+  return result;
+}
 export function preferenceType(key: string): string | null {
   if (key.startsWith('vehicle_registration_') && (key.substring(21) === 'local' || GAUGE.test(key.substring(21)))) return 'string';
   if (Object.prototype.hasOwnProperty.call(globalPrefs, key)) return globalPrefs[key];
@@ -203,7 +223,7 @@ export function validate(snapshot: Snapshot): void {
   });
 }
 export function fromJson(dataText: string, gauge: string, createdAt: number, version: number): Snapshot {
-  ensure(version === 1 || version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === 7, '数据包版本不支持');
+  ensure(version === 1 || version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8, '数据包版本不支持');
   const data = object(JSON.parse(dataText));
   ensure(keysEqual(data, version >= 3 ? ['tables', 'preferences', 'devices'] : ['tables', 'preferences']), '数据内容不完整');
   const tables = object(data.tables);
@@ -233,23 +253,62 @@ export function fromJson(dataText: string, gauge: string, createdAt: number, ver
 export function toJson(snapshot: Snapshot): string {
   validate(snapshot); return JSON.stringify({ tables: snapshot.tables, preferences: snapshot.preferences, devices: snapshot.devices });
 }
-function groupRows(snapshot: Snapshot, table: string, names: string[]): Map<string, Record<string, Row[]>> {
+// An asset, its exits and cancellation markers can carry different IDs on two
+// phones. Include links from both sides so tombstones follow the original event.
+function assetFamilies(local: Snapshot, incoming: Snapshot): Map<string, string> {
+  const parents = new Map<string, string>();
+  function root(id: string): string {
+    let current = id;
+    while (parents.has(current)) current = parents.get(current)!;
+    while (parents.has(id)) {
+      const next = parents.get(id)!;
+      parents.set(id, current);
+      id = next;
+    }
+    return current;
+  }
+  local.tables.expenses.concat(incoming.tables.expenses).forEach((row: Row) => {
+    if (!['asset_sale', 'asset_retire', 'asset_cancel'].includes(String(row.ledger_kind)) ||
+        !/^[0-9a-f]{32}$/.test(String(row.asset_ref))) return;
+    const event = root(String(row.transfer_id)), target = root(String(row.asset_ref));
+    if (event !== target) parents.set(event, target);
+  });
+  parents.forEach((_parent: string, id: string) => root(id));
+  return parents;
+}
+function groupRows(snapshot: Snapshot, table: string, names: string[], assets: Map<string, string>): Map<string, Record<string, Row[]>> {
   const groups = new Map<string, Record<string, Row[]>>();
   names.forEach((name: string) => snapshot.tables[name].forEach((row: Row) => {
-    const key = table === 'trips' ? tripFamily(row) : rowKey(table, row);
+    const id = rowKey(table, row);
+    const key = table === 'trips' ? tripFamily(row) : table === 'expenses' ? assets.get(id) || id : id;
     let group = groups.get(key);
     if (!group) { group = {}; names.forEach((n: string) => { group![n] = []; }); groups.set(key, group); }
     group[name].push(row);
   }));
   return groups;
 }
-function groupsEqual(a: Record<string, Row[]>, b: Record<string, Row[]>, names: string[]): boolean {
+function containsGroup(a: Record<string, Row[]>, b: Record<string, Row[]>, names: string[]): boolean {
   return names.every((name: string) => {
+    if (a[name].length < b[name].length) return false;
     const indexed = new Map(a[name].map((r: Row) => [rowKey(name, r), r]));
-    return a[name].length === b[name].length && b[name].every((r: Row) => {
+    return b[name].every((r: Row) => {
       const old = indexed.get(rowKey(name, r)); return old !== undefined && rowEqual(old, r);
     });
   });
+}
+// Calibration values and their anchors describe one measurement. Reading the
+// percentage from one phone and the consumption counter from the other is unsafe.
+function preferenceGroup(key: string): string[] {
+  if (key === 'manual_fuel_percent' || key === 'manual_fuel_baseline_ml') return ['manual_fuel_percent', 'manual_fuel_baseline_ml'];
+  const suffix = key.slice(-18);
+  if (suffix[0] !== '_' || !GAUGE.test(suffix.slice(1))) return [key];
+  const prefix = key.slice(0, -18);
+  const groups = [['odometer_calibration_m', 'odometer_anchor_trip'],
+    ['custom_base_distance', 'custom_base_duration', 'custom_base_fuel', 'custom_reset_at']];
+  for (const group of groups) {
+    if (group.includes(prefix)) return group.map((p: string) => p + suffix);
+  }
+  return [key];
 }
 function preferencesEqual(key: string, a: Preference, b: Preference): boolean {
   if (a.type !== b.type) return false;
@@ -262,6 +321,7 @@ function preferencesEqual(key: string, a: Preference, b: Preference): boolean {
 export function merge(local: Snapshot, incoming: Snapshot, preferIncoming: boolean): MergeReport {
   validate(local); validate(incoming);
   const output = cloneSnapshot(local); const handled = new Set<string>();
+  const assets = assetFamilies(local, incoming);
   let recordConflicts = 0; let preferenceConflicts = 0; let cacheConflicts = 0;
   const revisionGauges = new Set<string>();
   Object.keys(incoming.preferences).forEach((key: string) => {
@@ -273,16 +333,27 @@ export function merge(local: Snapshot, incoming: Snapshot, preferIncoming: boole
     if (handled.has(table)) return;
     const names = [table]; if (DELETIONS[table]) names.push(DELETIONS[table]);
     names.forEach((name: string) => handled.add(name));
-    const a = groupRows(local, table, names); const b = groupRows(incoming, table, names);
+    const a = groupRows(local, table, names, assets); const b = groupRows(incoming, table, names, assets);
     b.forEach((value: Record<string, Row[]>, key: string) => {
       const old = a.get(key);
-      if (old && !groupsEqual(old, value, names)) {
+      if (old) {
+        const sameSize = names.every((name: string) => old[name].length === value[name].length);
+        if ((sameSize || table === 'expenses') && containsGroup(old, value, names)) return;
+        // A single phone added an event to an unchanged asset. Keep it even
+        // when the user chose to keep local records on actual conflicts.
+        if (table === 'expenses' && !sameSize && containsGroup(value, old, names)) {
+          a.set(key, value);
+          return;
+        }
         if (table !== 'refuel' || !revisionGauges.has(String(value[table][0]?.device_id))) recordConflicts++;
         if (!preferIncoming) return;
       }
       a.set(key, value);
     });
-    names.forEach((name: string) => { output.tables[name] = []; a.forEach((group: Record<string, Row[]>) => output.tables[name].push(...group[name])); });
+    names.forEach((name: string) => {
+      output.tables[name] = [];
+      a.forEach((group: Record<string, Row[]>) => group[name].forEach((row: Row) => output.tables[name].push({ ...row })));
+    });
   });
   const revisions = new Set(Object.keys(local.preferences).concat(Object.keys(incoming.preferences)));
   revisions.forEach((key: string) => {
@@ -294,13 +365,24 @@ export function merge(local: Snapshot, incoming: Snapshot, preferIncoming: boole
         .concat((preferIncoming ? incoming : local).tables.refuel.filter((r: Row) => r.device_id === gauge));
     }
   });
+  const mergedPreferences = new Set<string>();
   Object.keys(incoming.preferences).forEach((key: string) => {
-    const value = incoming.preferences[key]; const old = local.preferences[key];
-    if (old && old.value !== null && !preferencesEqual(key, old, value)) {
+    if (mergedPreferences.has(key)) return;
+    const group = preferenceGroup(key);
+    group.forEach((k: string) => mergedPreferences.add(k));
+    const conflict = group.some((k: string) => {
+      const old = local.preferences[k], value = incoming.preferences[k];
+      return !!old && old.value !== null && (!value || !preferencesEqual(k, old, value));
+    });
+    if (conflict) {
       if (!key.startsWith('refuel_history_revision_') || !revisionGauges.has(key.substring('refuel_history_revision_'.length))) preferenceConflicts++;
       if (!preferIncoming) return;
     }
-    output.preferences[key] = { type: value.type, value: value.value };
+    group.forEach((k: string) => {
+      const value = incoming.preferences[k], old = local.preferences[k];
+      if (value) output.preferences[k] = { type: value.type, value: value.value };
+      else if (old) output.preferences[k] = { type: old.type, value: null };
+    });
   });
   Object.keys(incoming.devices).forEach((gauge: string) => {
     const a=output.devices[gauge],b=incoming.devices[gauge]; if(!a){output.devices[gauge]={...b};return;}

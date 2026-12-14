@@ -36,6 +36,8 @@ function gpsFieldAllowed(order, index) {
   return page === undefined || allowsGps(typeOf(page), field);
 }
 const phone = window.GaugePhone;
+const automatic = phone?.isAutomatic?.() === true;
+if (automatic) names[4] = "转速";
 function stored(key) {
   try { return localStorage.getItem(key); } catch { return null; }
 }
@@ -142,7 +144,7 @@ async function draw(id) {
   canvas.hidden = fixed;
   if (fixed) {
     const frame = subpage && subpageFrames[id] ? subpageFrames[id] : "page-" + (id === systemPage ? 12 : id);
-    img.src = frame + ".png";
+    img.src = frame + (automatic && id === 4 ? "-at.png" : ".png");
     return;
   }
 

@@ -9,7 +9,7 @@ export interface GaugeTransport {
 }
 export interface TripSink {
   cursor(gauge: string): number;
-  commitTrips(gauge: string, rows: Row[], cursor: number): Promise<void>;
+  commitTrips(gauge: string, rows: Row[], cursor: number, overflow?: boolean): Promise<void>;
 }
 export interface SyncResult { saved: number; clockVerified: boolean; warning: string; vehicle: Vehicle | null; }
 export async function synchronize(gauge: string, transport: GaugeTransport, sink: TripSink,
@@ -25,6 +25,9 @@ export async function synchronize(gauge: string, transport: GaugeTransport, sink
   const meta = parseMeta(await transport.read(3));
   const localCursor = sink.cursor(gauge);
   let cursor = meta.version >= 3 ? localCursor : Math.max(localCursor, meta.lastAck);
+  // Legacy queues report lost records directly. A rolling history is shared
+  // across phones, so only a gap after this phone's known cursor proves loss.
+  const overflow = meta.version < 3 ? meta.overflow : localCursor > 0 && meta.oldest > localCursor + 1;
   let warning = '';
   if (meta.version < 3) warning = '旧固件只能读取尚未确认的行程；更早记录请从旧手机导入。';
   if (meta.overflow || (meta.oldest > cursor + 1)) warning += ' 仪表历史可能已覆盖，请合并旧手机数据包补齐。';
@@ -44,7 +47,7 @@ export async function synchronize(gauge: string, transport: GaugeTransport, sink
     }
   }
   // No ACK can be emitted until the database has durably accepted this exact cursor.
-  await sink.commitTrips(gauge, rows, cursor);
+  await sink.commitTrips(gauge, rows, cursor, overflow);
   if (cursor > 0 && (rows.length > 0 || meta.lastAck < cursor)) await transport.write(4, controlPacket(2, cursor));
   let vehicle: Vehicle | null = null;
   if (transport.has(6)) {

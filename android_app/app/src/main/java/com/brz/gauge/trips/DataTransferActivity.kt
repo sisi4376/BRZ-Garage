@@ -59,16 +59,17 @@ class DataTransferActivity : Activity() {
         text(body, "数据迁移", 28f)
         text(body, "切换设备前，先让旧手机与仪表同步，再导出数据包。新手机导入后，绑定同一仪表并补齐后续记录。", 15f)
         text(body, "包含行程与修订、删除标记、加油记录、保养及日常费用、加油区间、自定义行程和车辆参数。系统权限、蓝牙配对与待执行仪表命令需要在新手机重新设置。", 14f)
-        text(body, "新导出使用 v7 格式，包含精简／精细记账偏好；接收端需使用支持 v7 的版本。仍可导入旧版 v1–v6 数据包。", 13f)
+        text(body, "含仪表页面编排的完整数据包使用 v8；旧版接收端请选择 v7 兼容导出。可导入 v1–v8 数据包。", 13f)
         button(body, "导出完整数据包") {
             backupToExport = null
             prepareExport(null)
         }
+        button(body, "导出 v7 兼容包（不含页面编排）") { prepareExport(null, legacy = true) }
         button(body, "导入并合并数据包") {
             openImportPicker()
         }
         button(body, "导入前备份") { showBackups() }
-        text(body, "导入前会自动保留本机数据包。冲突可选择以数据包为准或保留本机；不会仅因数据包缺少某条记录就删除本机记录。手动拆分和加油历史版本冲突按整组处理。", 13f)
+        text(body, "导入前会自动保留本机数据包。冲突可选择以数据包为准或保留本机；不会仅因数据包缺少某条记录就删除本机记录。拆分行程、加油历史版本、资产处置及校准起点发生冲突时，按整组处理。", 13f)
         text(body, "操作期间暂时断开手机与仪表的数据连接，完成后恢复。仪表继续自行记录。仪表仅保留最近 64 条行程，已被覆盖且未导出的记录无法补回。", 13f)
         progress = ProgressBar(this).apply { visibility = View.GONE }
         body.addView(progress)
@@ -105,14 +106,14 @@ class DataTransferActivity : Activity() {
             }, 102) } catch (_: RuntimeException) { showError("无法打开文件选择器，请检查系统文件应用") }
         } catch (_: RuntimeException) { showError("无法打开文件选择器") }
     }
-    private fun prepareExport(backup: File?) = pauseSync {
+    private fun prepareExport(backup: File?, legacy: Boolean = false) = pauseSync {
         ioActive = true
         worker.execute {
             val result = runCatching {
                 val file = File.createTempFile("BRZ-Garage-", ".zip", cacheDir)
                 try {
                     file.outputStream().use { out ->
-                        if (backup == null) TransferArchive.write(store.snapshot(), out)
+                        if (backup == null) TransferArchive.write(store.snapshot(), out, legacy)
                         else backup.inputStream().use { it.copyTo(out) }
                     }
                     file.inputStream().use(TransferArchive::read)
@@ -156,7 +157,10 @@ class DataTransferActivity : Activity() {
     private fun pauseSync(next: () -> Unit) {
         if (working) return
         if (DataTransferSession.busy) { showError("另一项数据迁移尚未完成，请稍后重试"); return }
-        if (AppState(this).firmwareUpdateActive) { showError("请等待仪表固件更新完成后再迁移数据"); return }
+        if (AppState(this).let { it.firmwareUpdateActive || it.bootMediaActive }) {
+            showError("请等待仪表固件更新或开机画面设置完成后再迁移数据")
+            return
+        }
         ownsSession = true
         DataTransferSession.busy = true
         setWorking(true, "正在暂停仪表连接…")
@@ -207,11 +211,38 @@ class DataTransferActivity : Activity() {
             ioActive = false
             handler.post {
                 if (isDestroyed) { endSession(); return@post }
-                result.fold({ (snapshot, incoming, local) -> confirmImport(snapshot, incoming, local) }, {
+                result.fold({ (snapshot, incoming, local) -> chooseGauge(snapshot, incoming, local) }, {
                     endSession(); showError("未导入任何记录：${it.message ?: "文件无效"}")
                 })
             }
         }
+    }
+    private fun chooseGauge(snapshot: TransferSnapshot, incoming: TransferMergeResult, local: TransferMergeResult) {
+        val bound = AppState(this).address
+        if (bound.isBlank() || snapshot.gauge.isBlank() || bound == snapshot.gauge) {
+            confirmImport(snapshot, incoming, local)
+            return
+        }
+        AlertDialog.Builder(this).setTitle("这是同一块仪表吗？")
+            .setMessage("数据包地址为 ${snapshot.gauge}，本机绑定地址为 $bound。同一仪表在两个系统上可能显示不同地址。")
+            .setNegativeButton("按原地址导入") { _, _ -> confirmImport(snapshot, incoming, local) }
+            .setPositiveButton("关联到已绑定仪表") { _, _ ->
+                ioActive = true
+                worker.execute {
+                    val review = runCatching {
+                        val mapped = TransferMerge.forBoundGauge(snapshot, bound)
+                        val current = store.snapshot()
+                        Triple(mapped, TransferMerge.merge(current,mapped,true), TransferMerge.merge(current,mapped,false))
+                    }
+                    ioActive = false
+                    handler.post {
+                        if (isDestroyed) endSession()
+                        else review.fold({ (mapped,a,b) -> confirmImport(mapped,a,b) }, {
+                            endSession(); showError(it.message ?: "无法关联仪表记录")
+                        })
+                    }
+                }
+            }.setOnCancelListener { endSession() }.show()
     }
     private fun confirmImport(snapshot: TransferSnapshot, incoming: TransferMergeResult, local: TransferMergeResult) {
         var preferIncoming = true

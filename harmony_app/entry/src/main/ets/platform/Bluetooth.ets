@@ -1,28 +1,44 @@
+import { GaugeLayout } from '../core/GaugeLayout';
 import { syncRefuel, syncCustom, mutateRefuel } from '../core/IntervalSync';
-import { parseSettings, settingPacket, parseOdometer, odometerPacket } from '../core/Gauge';
+import { bootSettingPacket, GaugeSettings, parseSettings, settingPacket, parseOdometer, odometerPacket } from '../core/Gauge';
 import { util } from '@kit.ArkTS';
 import { utf8Decode } from '../core/Archive';
 import { parseFirmware } from '../core/Gauge';
-import { ble, constant } from '@kit.ConnectivityKit';
+import { access, ble, constant } from '@kit.ConnectivityKit';
 import { abilityAccessCtrl, common } from '@kit.AbilityKit';
 import { Row, Snapshot, ScanItem } from '../core/Models';
 import { INFO_SERVICE, characteristic } from '../core/Protocol';
 import { GaugeTransport, SyncResult, synchronize } from '../core/Sync';
 import { parseRefuelMeta, readRefuel, customPacket } from '../core/Gauge';
-import { pref, need } from '../core/Garage';
+import { need } from '../core/Garage';
 import { repository } from './Repository';
+import { firmwareVerification } from './FirmwareVerification';
 
 export class Bluetooth implements GaugeTransport {
   private client: ble.GattClientDevice | undefined = undefined;
+  private sessionContext: common.Context | undefined = undefined;
   private characteristics: ble.BLECharacteristic[] = [];
   private generation: number = 0;
+  private lastGattAt: number = 0;
   private scanListener: ((items: ble.ScanResult[]) => void) | undefined = undefined;
   private stopScanWait: (() => void) | undefined = undefined;
-  private disconnectWait: (() => void) | undefined = undefined;
+  private disconnectWait: ((reason: string) => void) | undefined = undefined;
   private cancelled: boolean = false;
   private occupied: boolean = false;
   private background: boolean = false;
   isBusy(): boolean { return this.occupied; }
+  permissionGranted(context: common.Context): boolean {
+    try { return abilityAccessCtrl.createAtManager().checkAccessTokenSync(context.applicationInfo.accessTokenId,'ohos.permission.ACCESS_BLUETOOTH') === 0; }
+    catch (_) { return false; }
+  }
+  adapterState(): string {
+    try {
+      const state = access.getState();
+      if (state === access.BluetoothState.STATE_ON || state === access.BluetoothState.STATE_BLE_ON) return '已开启';
+      if (state === access.BluetoothState.STATE_OFF) return '已关闭';
+      return '状态切换中';
+    } catch (_) { return '无法读取'; }
+  }
   isConnected(): boolean { return this.client !== undefined && this.characteristics.length > 0; }
   cancelBackground(): void { if (this.background) this.close(); }
   async syncBackground(context: common.Context, address: string): Promise<void> {
@@ -64,10 +80,10 @@ export class Bluetooth implements GaugeTransport {
       this.scanListener = undefined;
     }
   }
-  close(): void {
+  close(reason: string = '连接已取消'): void {
     this.cancelled = true; this.generation++; this.stopScan();
-    if (this.disconnectWait) { this.disconnectWait(); this.disconnectWait = undefined; }
-    const client = this.client; this.client = undefined; this.characteristics = [];
+    if (this.disconnectWait) { this.disconnectWait(reason); this.disconnectWait = undefined; }
+    const client = this.client; this.client = undefined; this.characteristics = []; this.services = []; this.sessionContext = undefined;
     if (client) {
       try { client.off('BLEConnectionStateChange'); } catch (_) {}
       try { client.disconnect(); } catch (_) {}
@@ -77,25 +93,31 @@ export class Bluetooth implements GaugeTransport {
   private bounded<T>(operation: Promise<T>, token: number): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('蓝牙操作超时，请靠近仪表后重试')), 25000);
+      this.disconnectWait = (reason: string) => { clearTimeout(timer); reject(new Error(reason)); };
       operation.then((value: T) => {
         clearTimeout(timer);
         if (token !== this.generation) reject(new Error('连接已取消'));
         else resolve(value);
       }).catch((error: Error) => { clearTimeout(timer); reject(error); });
-    });
+    }).finally(() => { if (token === this.generation) this.disconnectWait = undefined; });
   }
   async readOta(): Promise<Uint8Array> {
+    await this.waitGatt();
     const service = this.services.find((s: ble.GattService) => s.serviceUuid.toLowerCase() === '00001ffb-0000-1000-8000-00805f9b34fb');
     const item = service?.characteristics.find((c: ble.BLECharacteristic) => c.characteristicUuid.toLowerCase() === characteristic(3));
     if (!item || !this.client) throw new Error('仪表不支持 Wi-Fi 升级');
-    return new Uint8Array((await this.bounded(this.client.readCharacteristicValue(item), this.generation)).characteristicValue);
+    const result = await this.bounded(this.client.readCharacteristicValue(item), this.generation);
+    this.lastGattAt = Date.now();
+    return new Uint8Array(result.characteristicValue);
   }
   async startOta(): Promise<void> {
+    await this.waitGatt();
     const service = this.services.find((s: ble.GattService) => s.serviceUuid.toLowerCase() === '00001ffb-0000-1000-8000-00805f9b34fb');
     const item = service?.characteristics.find((c: ble.BLECharacteristic) => c.characteristicUuid.toLowerCase() === characteristic(1));
     if (!item || !this.client) throw new Error('仪表不支持 Wi-Fi 升级');
     item.characteristicValue = Uint8Array.of(79, 84, 65, 49, 4).buffer as ArrayBuffer;
     await this.bounded(this.client.writeCharacteristicValue(item, ble.GattWriteType.WRITE), this.generation);
+    this.lastGattAt = Date.now();
   }
   has(id: number): boolean { return this.characteristics.some((item: ble.BLECharacteristic) => item.characteristicUuid.toLowerCase() === characteristic(id)); }
   private find(id: number): ble.BLECharacteristic {
@@ -104,15 +126,25 @@ export class Bluetooth implements GaugeTransport {
     return item;
   }
   readable(id: number): boolean { return this.has(id) && this.find(id).properties?.read === true; }
+  private async waitGatt(): Promise<void> {
+    const token = this.generation;
+    const remaining = this.lastGattAt + 400 - Date.now();
+    if (remaining > 0) await new Promise<void>((resolve) => setTimeout(resolve,remaining));
+    need(token === this.generation && !this.cancelled, '连接已取消');
+  }
   async read(id: number): Promise<Uint8Array> {
+    await this.waitGatt();
     const item = this.find(id); const client = this.client!;
     const result = await this.bounded(client.readCharacteristicValue(item), this.generation);
+    this.lastGattAt = Date.now();
     return new Uint8Array(result.characteristicValue);
   }
   async write(id: number, bytes: Uint8Array): Promise<void> {
+    await this.waitGatt();
     const item = this.find(id); const client = this.client!;
     item.characteristicValue = bytes.slice().buffer as ArrayBuffer;
     await this.bounded(client.writeCharacteristicValue(item, ble.GattWriteType.WRITE), this.generation);
+    this.lastGattAt = Date.now();
   }
   async syncConnected(address: string, progress: (message: string) => void): Promise<SyncResult> {
     const result = await synchronize(address, this, repository, progress);
@@ -125,42 +157,111 @@ export class Bluetooth implements GaugeTransport {
     await repository.cacheDevice(address,{time_at:Date.now(),time_verified:result.clockVerified});
     try { await this.cacheGaugeInfo(address); }
     catch (_) { result.warning+=' 仪表设置或固件信息读取失败，已保存的历史与车辆数据不受影响。'; }
-    const snapshot = repository.snapshot();
     if (result.vehicle) await repository.ensureCustom(address, result.vehicle);
     try { const warning = await syncCustom(address, this, repository); if (warning) result.warning += ' ' + warning; }
     catch (_) { result.warning += ' 自定义起点已在手机保存，等待下次连接确认。'; }
     const pendingNode = repository.pendingRefuel(address);
-    if (pendingNode) await mutateRefuel(address, this, repository, pendingNode.discard ? 5 : 3, pendingNode.id);
+    if (pendingNode) {
+      try { await mutateRefuel(address, this, repository, pendingNode.id === 0 ? 2 : pendingNode.discard ? 5 : 3, pendingNode.id); }
+      catch (error) { result.warning += ' 加油区间操作等待确认：' + (error as Error).message; }
+    }
 
     const pendingProfile=repository.pendingProfile();
-    if(pendingProfile!==null && this.has(9) && this.has(7)) {
+    if(pendingProfile!==null && this.has(9) && this.has(this.settingsId())) {
       await this.write(9,settingPacket(pendingProfile,true)); await new Promise<void>((resolve)=>setTimeout(resolve,350));
-      if(parseSettings(await this.read(7)).profile!==pendingProfile)throw new Error('车型回读不一致，待下次重试');
-      await repository.queueSetting('profile',null);
+      if(parseSettings(await this.read(this.settingsId())).profile!==pendingProfile)throw new Error('车型回读不一致，待下次重试');
+      await repository.confirmSetting(address, 'profile', pendingProfile);
     }
-    const pendingDisplay=repository.pendingDisplay(), pendingMileage=repository.pendingMileage();
-    if((pendingDisplay!==null || pendingMileage!==null) && this.has(10)) {
-      const enabled=pendingDisplay ?? Boolean(pref(snapshot,'odometer_display_'+address,true));
-      await this.write(10,odometerPacket(enabled,pendingMileage));await new Promise<void>((resolve)=>setTimeout(resolve,350));
-      const readback=parseOdometer(await this.read(10));
-      need(readback.enabled===enabled && (pendingMileage===null || Math.abs(readback.metres-pendingMileage)<=50),'里程设置回读不一致，待下次重试');
-      await repository.queueSetting('display',null);await repository.queueSetting('mileage',null);
+    if (this.has(10)) {
+      try { await this.syncOdometer(address); }
+      catch (error) { result.warning += ' 里程设置等待回读：' + (error as Error).message; }
+    } else if (repository.pendingDisplay() !== null || repository.pendingMileage() !== null) {
+      result.warning += ' 里程设置已保存在手机，请升级仪表固件后再同步。';
     }
     return result;
   }
+  private odometerGeneration: number = -1;
+  private async syncOdometer(address: string): Promise<void> {
+    // Commands 1 (display) and 2 (calibration) are independent on the gauge.
+    const generation = this.generation, display = repository.pendingDisplay();
+    if (display !== null) {
+      await this.write(10, odometerPacket(display));
+      await new Promise<void>((resolve) => setTimeout(resolve, 350));
+      const observed = parseOdometer(await this.read(10));
+      need(observed.enabled === display, '里程显示回读不一致，待下次重试');
+      await repository.confirmSetting(address, 'display', display);
+      this.odometerGeneration = generation;
+    }
+    const mileage = repository.pendingMileage();
+    if (mileage !== null) {
+      await this.write(10, odometerPacket(false, mileage));
+      await new Promise<void>((resolve) => setTimeout(resolve, 350));
+      const observed = parseOdometer(await this.read(10));
+      need(observed.calibrated && Math.abs(observed.metres - mileage) <= 100, '里程校准回读不一致，待下次重试');
+      await repository.confirmSetting(address, 'mileage', mileage);
+      await repository.adoptOdometerDisplay(address, observed.enabled);
+      this.odometerGeneration = generation;
+    } else if (this.odometerGeneration !== generation) {
+      const observed = parseOdometer(await this.read(10));
+      await repository.adoptOdometerDisplay(address, observed.enabled);
+      this.odometerGeneration = generation;
+    }
+  }
+  settingsId(): number { return this.has(18) ? 18 : 7; }
+  private async syncDisplay(address: string, settings: GaugeSettings): Promise<void> {
+    const id = this.has(17) ? 17 : this.has(16) ? 16 : 0;
+    for (const command of [1,3,4,2]) {
+      const pending = repository.displayValue(address,command);
+      if (command === 4 && id) {
+        const layout = pending === undefined ? null : GaugeLayout.decode(pending);
+        const expected = layout?.packet(id === 16);
+        if (layout && (layout.fourSlots && !(settings.flags & 8) || layout.threeGps && !(settings.flags & 32))) continue;
+        if (pending !== undefined && !expected) continue;
+        if (expected) {
+          if (id === 16) await this.write(id, expected);
+          else for (let i=0;i<8;i++) {
+            const chunk = new Uint8Array(18);
+            chunk.set([2,i]); chunk.set(expected.slice(16*i,16*i+16),2);
+            await this.write(id,chunk);
+          }
+        }
+        const bytes = await this.read(id);
+        const actual = GaugeLayout.parse(bytes);
+        if (!actual || expected && !expected.every((v: number,i: number) => bytes[i] === v)) throw new Error('等待仪表确认页面编排');
+        await repository.confirmDisplay(address,command,pending,actual.encode());
+      } else if (command !== 4 && pending !== undefined && this.has(8)) {
+        const value = Number(pending);
+        if (command !== 1 && settings.defaultOrientation === null) continue;
+        if (command === 2 && value > 8 && (!(settings.flags & 16) || value !== 85 && repository.displayValue(address,4) !== undefined)) continue;
+        await this.write(8,command === 1 ? settingPacket(value) : bootSettingPacket(command,value));
+        let confirmed = false;
+        for (let i=0;i<4 && !confirmed;i++) {
+          await new Promise<void>((resolve) => setTimeout(resolve,300));
+          const actual = parseSettings(await this.readSettingsCached(address));
+          confirmed = value === (command === 1 ? actual.brightness : command === 2 ? actual.defaultPage : actual.defaultOrientation);
+        }
+        if (!confirmed) throw new Error('等待仪表确认显示设置');
+        await repository.confirmDisplay(address,command,pending);
+      }
+    }
+  }
   async readSettingsCached(address:string):Promise<Uint8Array>{
-    const bytes=await this.read(7);parseSettings(bytes);
+    const bytes=await this.read(this.settingsId());parseSettings(bytes);
     await repository.cacheDevice(address,{gauge_settings_data:new util.Base64Helper().encodeToStringSync(bytes),gauge_settings_at:Date.now()});
     return bytes;
   }
   async cacheGaugeInfo(address:string):Promise<void>{
-    if(this.has(7))await this.readSettingsCached(address);
-    if(this.has(1)){
-      const text=utf8Decode(await this.read(1)),info=parseFirmware(text);
-      await repository.cacheDevice(address,{firmware_version:info.version,firmware_build:info.build||null,firmware_project:info.project,
-        firmware_board:info.board,firmware_variant:info.variant,firmware_lcd:info.lcd,firmware_screen_w:info.w,firmware_screen_h:info.h,
-        firmware_bpp:info.bpp,firmware_flash_mb:info.flash,firmware_ota_slots:info.slots,firmware_at:Date.now()});
-    }
+    try {
+      if(this.has(this.settingsId())) await this.syncDisplay(address,parseSettings(await this.readSettingsCached(address)));
+    } finally { if(this.has(1)) await this.readFirmwareVersion(address); }
+  }
+  async readFirmwareVersion(address:string):Promise<string>{
+    const text=utf8Decode(await this.read(1)),info=parseFirmware(text);
+    if (this.sessionContext) await firmwareVerification.observe(this.sessionContext, address, info.version);
+    await repository.cacheDevice(address,{firmware_version:info.version,firmware_build:info.build||null,firmware_project:info.project,
+      firmware_board:info.board,firmware_variant:info.variant,firmware_lcd:info.lcd,firmware_screen_w:info.w,firmware_screen_h:info.h,
+      firmware_bpp:info.bpp,firmware_flash_mb:info.flash,firmware_ota_slots:info.slots,firmware_at:Date.now()});
+    return info.version;
   }
   async sync(context: common.UIAbilityContext, address: string, progress: (message: string) => void): Promise<SyncResult> {
     return this.session(context, address, progress, async () => this.syncConnected(address, progress));
@@ -175,15 +276,16 @@ export class Bluetooth implements GaugeTransport {
     else need(abilityAccessCtrl.createAtManager().checkAccessTokenSync(context.applicationInfo.accessTokenId, 'ohos.permission.ACCESS_BLUETOOTH') === 0, '蓝牙权限未授权');
     if (this.cancelled) throw new Error('连接已取消');
     const token = this.generation;
-    const client = ble.createGattClientDevice(address); this.client = client;
+    const client = ble.createGattClientDevice(address === repository.binding() ? repository.radioAddress() : address); this.client = client;
     try {
       progress('正在连接 ' + address);
       await this.bounded(new Promise<void>((resolve, reject) => {
-        this.disconnectWait = () => reject(new Error('连接已取消'));
         client.on('BLEConnectionStateChange', (event: ble.BLEConnectionChangeState) => {
-          if (event.state === constant.ProfileConnectionState.STATE_CONNECTED) { this.disconnectWait = undefined; resolve(); }
+          if (client !== this.client || token !== this.generation) return;
+          if (event.state === constant.ProfileConnectionState.STATE_CONNECTED) resolve();
           if (event.state === constant.ProfileConnectionState.STATE_DISCONNECTED) {
-            this.generation++; reject(new Error('仪表已断开，请检查是否被其他手机占用'));
+            const reason = '仪表已断开，请检查是否被其他手机占用';
+            reject(new Error(reason)); this.close(reason);
           }
         });
         client.connect();
@@ -193,6 +295,9 @@ export class Bluetooth implements GaugeTransport {
       const info = services.find((service: ble.GattService) => service.serviceUuid.toLowerCase() === INFO_SERVICE);
       if (!info) throw new Error('该设备不是兼容的 BRZ 仪表');
       this.characteristics = info.characteristics;
+      need(this.has(2),'仪表授时特征未发现，请重新连接');
+      this.lastGattAt = 0;
+      this.sessionContext = context;
       // GATT long reads are supported by the gauge. Do not block on optional MTU negotiation.
       return await action();
     } finally { this.close(); }

@@ -1,6 +1,12 @@
 import { Row, Snapshot, effectiveAssetRows } from './Models';
 import { dayText, need, upsert } from './Garage';
 import { LEDGER_DEFAULTS } from './Transfer';
+import { resolvedMaintenance } from './Maintenance';
+
+export function ledgerRepair(r: Row): boolean {
+  return r.ledger_kind === 'repair' || r.category === 2 && r.title === '维修' ||
+    r.category === 1 && resolvedMaintenance(r) === 4;
+}
 
 export function ledgerSection(r: Row): string {
   if (['asset_sale', 'asset_retire', 'asset_cancel'].includes(String(r.ledger_kind))) return 'asset';
@@ -29,12 +35,14 @@ export function disposeAsset(s: Snapshot, rootId: string, id: string, day: numbe
     maintenance_type: null, ledger_kind: sale ? 'asset_sale' : 'asset_retire', income: sale ? 1 : 0,
     item_name: assetLabel(root!), asset_ref: rootId });
 }
-export interface LedgerTotal { fuel: number; fixed: number; assets: number; daily: number; income: number; total: number; net: number; }
+export interface LedgerTotal { fuel: number; fixed: number; assets: number; daily: number; income: number; total: number; net: number; nonAssetNet: number; }
 export function ledgerTotal(fuel: Row[], expenses: Row[], period: string, refined: boolean): LedgerTotal {
-  const result: LedgerTotal = { fuel: 0, fixed: 0, assets: 0, daily: 0, income: 0, total: 0, net: 0 };
+  const result: LedgerTotal = { fuel: 0, fixed: 0, assets: 0, daily: 0, income: 0, total: 0, net: 0, nonAssetNet: 0 };
   fuel.filter((r: Row) => dayText(Number(r.date_epoch_day)).startsWith(period)).forEach((r: Row) => result.fuel += Number(r.cost));
+  result.nonAssetNet = result.fuel;
   effectiveAssetRows(expenses).filter((r: Row) => dayText(Number(r.date_epoch_day)).startsWith(period)).forEach((r: Row) => {
     const amount = Number(r.amount), section = ledgerSection(r);
+    if (section !== 'asset') result.nonAssetNet += r.income === 1 ? -amount : amount;
     if (r.income === 1) result.income += amount;
     else if (!['asset_sale', 'asset_retire'].includes(String(r.ledger_kind))) {
       if (refined && section === 'asset') result.assets += amount;
@@ -57,7 +65,7 @@ export function switchLedgerMode(section: number,page: string,income: boolean,fr
 }
 export function ledgerHeading(row: Row,history: Row[]): string {
  if(ledgerSection(row)==='asset')return (row.ledger_kind==='asset_cancel'?'撤销':row.ledger_kind==='asset_sale'?'出售':row.ledger_kind==='asset_retire'?'移除':'登记')+' · '+assetLabel(row)+(history.some((r:Row)=>r.ledger_kind==='asset_cancel'&&r.asset_ref===row.transfer_id)?'（已撤销）':'');
- return row.category===1?['A保','B保','轮胎更换','其他维修'][Number(row.maintenance_type||4)-1]:String(row.title);
+ return row.category===1?['A保','B保','轮胎更换','其他维修'][resolvedMaintenance(row)-1]:String(row.title);
 }
 export function ledgerMonthNet(rows: Row[],history: Row[],month: string): number {
  const ids=new Set(effectiveAssetRows(history).map((r:Row)=>r.transfer_id));

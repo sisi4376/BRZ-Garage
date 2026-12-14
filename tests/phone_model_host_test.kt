@@ -154,6 +154,12 @@ fun main() {
 
     check(SupportedVehicleModel.fromProfileIndex(4) == SupportedVehicleModel.ZD8)
     check(SupportedVehicleModel.fromProfileIndex(1) == SupportedVehicleModel.ZC6)
+    for ((at, mt) in listOf(SupportedVehicleModel.ZC6_AT to SupportedVehicleModel.ZC6,
+                           SupportedVehicleModel.ZD8_AT to SupportedVehicleModel.ZD8)) {
+        check(at.isAutomatic && !mt.isAutomatic && at.body == mt.body)
+        check(SupportedVehicleModel.fromProfileIndex(at.profileIndex) == at)
+        check(TripBleProtocol.vehicleProfilePacket(at.profileIndex)[2] == at.profileIndex.toByte())
+    }
     check(SupportedVehicleModel.fromProfileIndex(2) == null)
     val zc6Profile = TripBleProtocol.vehicleProfilePacket(1)
     check(zc6Profile.size == 6 && zc6Profile[0] == 1.toByte() &&
@@ -323,6 +329,36 @@ fun main() {
     val wifi = checkNotNull(TripBleProtocol.parseOtaWifiInfo(wifiStatus.toByteArray()))
     check(wifi.ssid == "SkyGauge-1234" && wifi.port == 80 && wifi.token == "abc")
     println("PASS: firmware identity and Wi-Fi OTA handshake parsing")
+
+    check(firmware.bootId == null)
+    fun bootInfo(flag: Int, id: String) = TripBleProtocol.parseFirmwareInfo(
+        manifest.replace("\"ota_slots\":2", "\"ota_slots\":2,\"boot_overlay\":$flag,\"boot_id\":\"$id\"").toByteArray())
+    check(bootInfo(1, "0ABCDEF01234")?.bootId == "0ABCDEF01234")
+    check(bootInfo(0, "0ABCDEF01234")?.bootId == null)
+    check(bootInfo(1, "123")?.bootId == null)
+    val jpeg = byteArrayOf(-1, -40, -1, -39) // framing only, firmware separately decodes each JPEG
+    val still = BootOverlay.encode(true, 2000) { _, _ -> jpeg }
+    check(still.bytes.contentEquals(byteArrayOf(66, 82, 90, 74, 1, 0, 0, 0, -48, 7, 0, 0,
+        1, 0, 0, 0, 64, 1, 0, 0, 4, 0, 0, 0) + jpeg))
+    check(still.id.matches(Regex("[0-9a-f]{64}")))
+    val tenSeconds = BootOverlay.encode(false, 10_000) { _, budget ->
+        jpeg.copyOfRange(0, 2) + ByteArray(budget - 4) + jpeg.copyOfRange(2, 4)
+    }
+    check(tenSeconds.bytes.size == 2_621_440 && tenSeconds.frames.size == 100)
+    check(tenSeconds.frameAt(9999) == tenSeconds.frames.last())
+    val times = mutableListOf<Int>()
+    val shortClip = BootOverlay.encode(false, 101) { ms, _ -> times += ms; jpeg }
+    check(times == listOf(0, 100) && shortClip.frames.size == 2)
+    for (duration in listOf(0, -1, 10001)) {
+        check(runCatching { BootOverlay.encode(false, duration) { _, _ -> jpeg } }.isFailure)
+    }
+    for (i in listOf(0, 4, 8, 12, 16, 20, 24, 27)) {
+        val broken = still.bytes.clone().apply { this[i]++ }
+        check(runCatching { BootOverlay.parse(broken) }.isFailure)
+    }
+    check(runCatching { BootOverlay.parse(shortClip.bytes + jpeg) }.isFailure)
+    check(runCatching { BootOverlay.parse(tenSeconds.bytes.copyOf(tenSeconds.bytes.size - 1)) }.isFailure)
+    println("PASS: boot overlay identity, BRZJ framing, duration, byte budget and corruption checks")
 
     val discoveryJson = """{"ssid":"OBD-Gauge-OTA-12AB","password":"88888888","ip":"192.168.4.1","token":"0123456789abcdef","port":80}"""
     val discovered = checkNotNull(TripBleProtocol.parseOtaWifiDiscovery(discoveryJson.toByteArray()))

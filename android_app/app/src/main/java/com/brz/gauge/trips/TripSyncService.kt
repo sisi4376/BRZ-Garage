@@ -34,6 +34,10 @@ class TripSyncService : Service() {
         const val ACTION_SYNC_CUSTOM_TRIP = "com.brz.gauge.trips.SYNC_CUSTOM_TRIP"
         const val ACTION_CHECK_FIRMWARE = "com.brz.gauge.trips.CHECK_FIRMWARE"
         const val ACTION_UPDATE_FIRMWARE = "com.brz.gauge.trips.UPDATE_FIRMWARE"
+        private const val ACTION_BOOT_MEDIA = "com.brz.gauge.trips.BOOT_MEDIA"
+        private const val EXTRA_BOOT_MEDIA = "boot_media"
+        private const val EXTRA_GAUGE_ADDRESS = "gauge_address"
+        private const val DEFAULT_BOOT_MEDIA = "default"
         const val ACTION_STATUS = "com.brz.gauge.trips.STATUS"
         const val EXTRA_STATUS = "status"
         const val EXTRA_UPDATED = "updated"
@@ -228,6 +232,18 @@ class TripSyncService : Service() {
             } catch (_: RuntimeException) { false }
         }
         fun checkFirmware(context: Context): Boolean = startFirmwareAction(context, ACTION_CHECK_FIRMWARE)
+        fun setBootMedia(context: Context, address: String, id: String?): Boolean {
+            val state = AppState(context)
+            if (!state.connected || !state.automatic || address.isEmpty() || address != state.address ||
+                !hasPermissions(context) || state.firmwareUpdateActive || state.bootMediaActive) return false
+            return try {
+                context.startForegroundService(Intent(context, TripSyncService::class.java)
+                    .setAction(ACTION_BOOT_MEDIA)
+                    .putExtra(EXTRA_GAUGE_ADDRESS, address)
+                    .putExtra(EXTRA_BOOT_MEDIA, id ?: DEFAULT_BOOT_MEDIA))
+                true
+            } catch (_: RuntimeException) { false }
+        }
         fun updateFirmware(
             context: Context,
             packageId: String = EmbeddedFirmware.LATEST_PACKAGE_ID,
@@ -238,7 +254,7 @@ class TripSyncService : Service() {
             packageId: String? = null,
         ): Boolean {
             val state = AppState(context)
-            if (!state.automatic || state.address.isEmpty() || !hasPermissions(context)) return false
+            if (!state.automatic || state.address.isEmpty() || !hasPermissions(context) || state.bootMediaActive) return false
             return try {
                 context.startForegroundService(Intent(context, TripSyncService::class.java).apply {
                     action = actionName
@@ -339,7 +355,9 @@ class TripSyncService : Service() {
     private var otaReadyRetries = 0
     private var otaWifiWorkerRetries = 0
     private var otaWifiUploader: FirmwareWifiUploader? = null
-    private var preparedFirmware: EmbeddedFirmwarePackage? = null
+    private var preparedFirmware: GaugeUpload? = null
+    private var bootRequest: String? = null
+    private var bootAddress = ""
     private var expectedFirmwareVersion: String? = null
     private var otaAwaitingVerification = false
     private val timeout = Runnable {
@@ -420,6 +438,8 @@ class TripSyncService : Service() {
         try { BackgroundBleWake.register(this) } catch (_: RuntimeException) { }
         try { ServiceWatchdogReceiver.schedule(this) } catch (_: RuntimeException) { }
         otaAwaitingVerification = state.firmwareUpdateStage == "verifying"
+        if (state.bootMediaActive) state.bootMediaUpdate(state.address,
+            "上次传输中断，请在重连后检查开机画面", false)
         expectedFirmwareVersion = state.firmwareUpdateTarget
         if (state.firmwareUpdateStage == "checking") {
             state.firmwareUpdate("failed", "上次检查被系统中断，请重新扫描；正常数据未受影响")
@@ -551,7 +571,26 @@ class TripSyncService : Service() {
             lastHistoryMs = 0
             handler.removeCallbacks(cycle)
             nextCycle()
-        } else if (intent?.action == ACTION_CHECK_FIRMWARE) {
+        } else if (intent?.action == ACTION_BOOT_MEDIA) {
+            val id = intent.getStringExtra(EXTRA_BOOT_MEDIA) ?: return START_STICKY
+            val target = intent.getStringExtra(EXTRA_GAUGE_ADDRESS) ?: return START_STICKY
+            if (bootRequest != null) return START_STICKY
+            if (otaSessionActive || pendingFirmwareUpdate || pendingFirmwareScan || state.firmwareUpdateActive ||
+                !connected || !servicesReady || address != target || address != state.address) {
+                state.bootMediaUpdate(target, "请先连接目标仪表并等待当前操作完成", false)
+                publish("开机画面未修改", true)
+                return START_STICKY
+            }
+            bootRequest = id
+            bootAddress = target
+            pendingFirmwareUpdate = true
+            state.bootMediaUpdate(target, "等待当前授时与数据同步完成…", true)
+            publish("开机画面设置已排队", true)
+            if (!busy && operation == null) {
+                handler.removeCallbacks(cycle)
+                continueAfterGattIdle { startPendingFirmwareUpdate() }
+            }
+        } else if (intent?.action == ACTION_CHECK_FIRMWARE && bootRequest == null) {
             pendingFirmwareScan = true
             handler.removeCallbacks(firmwareScanTimeout)
             handler.postDelayed(firmwareScanTimeout, FIRMWARE_SCAN_TIMEOUT_MS)
@@ -561,7 +600,7 @@ class TripSyncService : Service() {
                 handler.removeCallbacks(cycle)
                 startPendingFirmwareScan()
             }
-        } else if (intent?.action == ACTION_UPDATE_FIRMWARE) {
+        } else if (intent?.action == ACTION_UPDATE_FIRMWARE && bootRequest == null) {
             if (!connected || !servicesReady) {
                 state.firmwareUpdate("failed", "仪表未连接，未开始更新")
                 publish("固件未更新 · 请先连接仪表", true)
@@ -593,6 +632,7 @@ class TripSyncService : Service() {
         otaWifiUploader = null
         firmwareExecutor.shutdownNow()
         parkingExecutor.shutdownNow()
+        if (state.bootMediaActive) state.bootMediaUpdate(bootAddress, "传输已中断，请在重连后检查开机画面", false)
         if (state.firmwareUpdateStage == "checking") {
             state.firmwareUpdate("failed", "检查被中断，请重新扫描；正常数据未受影响")
         }
@@ -807,6 +847,7 @@ class TripSyncService : Service() {
         }
     }
     private fun beginReconnect() {
+        if (otaSessionActive) return
         // Scan immediately. The previous 45-second autoConnect-first strategy
         // made a powered gauge appear unresponsive on several HarmonyOS builds.
         startScan()
@@ -865,8 +906,10 @@ class TripSyncService : Service() {
             if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
                 if (otaSessionActive && otaStartCommandAttempted && preparedFirmware != null) {
                     recoverOtaWifiAfterBleDrop("蓝牙握手中断")
-                } else if (otaSessionActive) failFirmwareUpdate("固件更新握手中断，原固件未被改写")
-                else fail("仪表已断开，等待重新上电")
+                } else if (otaSessionActive) {
+                    closeConnection()
+                    failFirmwareUpdate("蓝牙连接中断，未开始写入")
+                } else fail("仪表已断开，等待重新上电")
             } else if (newState == BluetoothProfile.STATE_CONNECTED) {
                 handler.removeCallbacks(autoConnectFallback)
                 handler.removeCallbacks(scanFallback)
@@ -1874,6 +1917,7 @@ class TripSyncService : Service() {
     private fun startPendingFirmwareUpdate() {
         if (!pendingFirmwareUpdate || otaSessionActive || operation != null) return
         pendingFirmwareUpdate = false
+        bootRequest?.let { startBootMedia(it); return }
         val device = state.firmwareInfo()
         val metadata = try {
             EmbeddedFirmware.metadata(this, pendingFirmwarePackageId)
@@ -1919,6 +1963,48 @@ class TripSyncService : Service() {
             }
         }
     }
+    private fun startBootMedia(id: String) {
+        // Only use the manifest read over this live GATT connection. Cached firmware
+        // names or versions do not prove that the media protocol is supported.
+        val device = firmwareInfoForConnection
+        if (!connected || !servicesReady || address != bootAddress || address != state.address ||
+            device == null || ota?.getCharacteristic(TripBleProtocol.OTA_CONTROL) == null ||
+            ota?.getCharacteristic(TripBleProtocol.OTA_STATUS) == null) {
+            failFirmwareUpdate("无法读取仪表信息，请重新连接后重试")
+            return
+        }
+        if (device.bootId == null) {
+            failFirmwareUpdate("当前仪表固件不支持自定义开机画面，请先升级固件")
+            return
+        }
+        otaSessionActive = true
+        otaStartWriteQueued = false
+        otaWifiWorkerRetries = 0
+        busy = true
+        state.bootMediaUpdate(bootAddress, "正在准备开机画面…", true)
+        firmwareExecutor.execute {
+            val upload = runCatching { BootMediaUpload(device,
+                if (id == DEFAULT_BOOT_MEDIA) null else BootMediaStore(this).load(id)) }
+            handler.post {
+                if (destroyed || !otaSessionActive || bootRequest != id) return@post
+                if (!connected || firmwareInfoForConnection !== device || address != state.address) {
+                    failFirmwareUpdate("仪表连接已变化，请重新选择")
+                    return@post
+                }
+                upload.onSuccess {
+                    preparedFirmware = it
+                    otaReadyRetries = 0
+                    otaStartCommandAttempted = true
+                    state.bootMediaUpdate(bootAddress, "正在启动仪表热点…", true)
+                    writeOta(TripBleProtocol.OTA_CONTROL, TripBleProtocol.otaWifiStartPacket())
+                }.onFailure { failFirmwareUpdate("无法校验手机素材，请重新导入") }
+            }
+        }
+    }
+    private fun otaProgress(stage: String, message: String, percent: Int? = null) {
+        if (bootRequest != null) state.bootMediaUpdate(bootAddress, message, true, percent ?: state.bootMediaProgress)
+        else state.firmwareUpdate(stage, message, percent ?: state.firmwareUpdateProgress, expectedFirmwareVersion)
+    }
     private fun handleOtaStatus(bytes: ByteArray, status: Int) {
         if (status != BluetoothGatt.GATT_SUCCESS) {
             retryFirmwareOperation("读取更新热点状态失败：$status")
@@ -1936,9 +2022,7 @@ class TripSyncService : Service() {
                     otaWifiWorkerRetries++
                     otaStartWriteQueued = false
                     val attempt = otaWifiWorkerRetries
-                    state.firmwareUpdate("preparing",
-                        "仪表更新任务内存暂时不足 · 正在重新申请 $attempt/2",
-                        target = expectedFirmwareVersion)
+                    otaProgress("preparing", "仪表更新任务内存暂时不足 · 正在重新申请 $attempt/2")
                     publish("仪表更新任务内存暂时不足 · 正在安全重试 $attempt/2", true)
                     handler.postDelayed({
                         if (!destroyed && connected && otaSessionActive && operation == null) {
@@ -1966,14 +2050,14 @@ class TripSyncService : Service() {
         startFirmwareWifiUpload(packageToUpload, wifi, false)
     }
     private fun startFirmwareWifiUpload(
-        packageToUpload: EmbeddedFirmwarePackage,
+        packageToUpload: GaugeUpload,
         wifi: TripBleProtocol.OtaWifiInfo,
         recoveredFromBle: Boolean,
     ) {
         if (otaWifiUploader != null || destroyed) return
-        state.firmwareUpdate("wifi", if (recoveredFromBle)
+        otaProgress("wifi", if (recoveredFromBle)
             "BLE 回调中断 · 正在直接寻找仪表更新热点"
-            else "仪表热点已就绪 · 等待手机连接", target = packageToUpload.metadata.device.version)
+            else "仪表热点已就绪 · 等待手机连接", 0)
         publish(if (recoveredFromBle) "蓝牙握手未返回 · 正在从更新热点恢复会话"
             else "仪表更新热点已就绪 · 正在切换 Wi‑Fi", true)
         if (gatt != null) closeConnection()
@@ -1982,20 +2066,25 @@ class TripSyncService : Service() {
                 object : FirmwareWifiUploader.Callback {
                     override fun onStatus(message: String) {
                         handler.post {
-                            state.firmwareUpdate(if (message.contains("复核")) "wifi" else "uploading",
-                                message, state.firmwareUpdateProgress, expectedFirmwareVersion)
+                            if (destroyed || preparedFirmware !== packageToUpload) return@post
+                            otaProgress(if (message.contains("复核")) "wifi" else "uploading", message)
                             publish(message, true)
                         }
                     }
                     override fun onProgress(percent: Int) {
                         handler.post {
-                            state.firmwareUpdate("uploading", "正在上传固件 · $percent%", percent,
-                                expectedFirmwareVersion)
-                            publish("正在上传仪表固件 · $percent%", true)
+                            if (destroyed || preparedFirmware !== packageToUpload) return@post
+                            val label = if (bootRequest != null) "开机画面" else "仪表固件"
+                            otaProgress("uploading", "正在上传$label · $percent%", percent)
+                            publish("正在上传$label · $percent%", true)
                         }
                     }
-                    override fun onComplete() { handler.post { firmwareUploadAccepted() } }
-                    override fun onError(message: String) { handler.post { failFirmwareUpdate(message) } }
+                    override fun onComplete() { handler.post {
+                        if (!destroyed && preparedFirmware === packageToUpload) firmwareUploadAccepted()
+                    } }
+                    override fun onError(message: String) { handler.post {
+                        if (!destroyed && preparedFirmware === packageToUpload) failFirmwareUpdate(message)
+                    } }
                 }).also { it.start() }
         } catch (error: RuntimeException) {
             failFirmwareUpdate(error.message ?: "无法启动 Wi‑Fi 固件传输")
@@ -2029,7 +2118,7 @@ class TripSyncService : Service() {
             recoverOtaWifiAfterBleDrop("$message，BLE 状态等待超时")
             return
         }
-        state.firmwareUpdate("preparing", "$message…", target = expectedFirmwareVersion)
+        otaProgress("preparing", "$message…")
         handler.postDelayed(otaStatusPoll, 700)
     }
     private fun firmwareUploadAccepted() {
@@ -2039,6 +2128,15 @@ class TripSyncService : Service() {
         otaStartCommandAttempted = false
         otaStartWriteQueued = false
         otaWifiWorkerRetries = 0
+        bootRequest?.let { id ->
+            val result = if (id == DEFAULT_BOOT_MEDIA) "已恢复默认图片" else "开机画面已写入"
+            bootRequest = null
+            state.bootMediaUpdate(bootAddress, result, false, 100)
+            publish("$result · 仪表正在重启", true)
+            handler.removeCallbacks(retry)
+            handler.postDelayed({ if (!destroyed && gatt == null) beginReconnect() }, 5000)
+            return
+        }
         otaAwaitingVerification = true
         state.firmwareUpdate("verifying", "固件已完整送达 · 等待仪表写入、重启并回读版本", 100,
             expectedFirmwareVersion)
@@ -2107,8 +2205,14 @@ class TripSyncService : Service() {
         completeOperation()
         otaWifiUploader?.cancel()
         otaWifiUploader = null
-        state.firmwareUpdate("failed", message, state.firmwareUpdateProgress, expectedFirmwareVersion)
-        publish("固件更新已停止 · $message", true)
+        if (bootRequest != null) {
+            bootRequest = null
+            state.bootMediaUpdate(bootAddress, message, false)
+            publish("开机画面设置已停止 · $message", true)
+        } else {
+            state.firmwareUpdate("failed", message, state.firmwareUpdateProgress, expectedFirmwareVersion)
+            publish("固件更新已停止 · $message", true)
+        }
         busy = false
         if (connected) handler.postDelayed(cycle, FOREGROUND_CYCLE_MS)
         else if (!destroyed && state.automatic) handler.postDelayed(retry, 5000)
@@ -2446,6 +2550,11 @@ class TripSyncService : Service() {
         }
     }
     private fun closeConnection() {
+        if (bootRequest != null && pendingFirmwareUpdate) {
+            pendingFirmwareUpdate = false
+            bootRequest = null
+            state.bootMediaUpdate(bootAddress, "仪表连接已中断，请重新应用", false)
+        }
         handler.removeCallbacks(timeout)
         handler.removeCallbacks(operationRetry)
         handler.removeCallbacks(cycle)

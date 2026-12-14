@@ -9,6 +9,26 @@ internal data class TransferMergeResult(val snapshot: TransferSnapshot, val adde
 }
 
 internal object TransferMerge {
+    /** Only used after the owner identifies two platform addresses as the same gauge. */
+    fun forBoundGauge(snapshot: TransferSnapshot, address: String): TransferSnapshot {
+        val source = snapshot.gauge
+        require(TransferSchema.gaugePattern.matches(source) && TransferSchema.gaugePattern.matches(address))
+        if (source == address) return snapshot
+        require(address !in snapshot.devices && snapshot.preferences.keys.none { it.endsWith("_$address") } &&
+            snapshot.tables.values.none { rows -> rows.any { it["device_id"] == address } }) {
+            "数据包已包含当前地址的独立记录，请按原地址导入"
+        }
+        return snapshot.copy(
+            gauge = address,
+            tables = snapshot.tables.mapValues { (_, rows) -> rows.map {
+                if (it["device_id"] == source) it + ("device_id" to address) else it
+            } },
+            preferences = snapshot.preferences.mapKeys { (key, _) ->
+                if (key.endsWith("_$source")) key.removeSuffix(source) + address else key
+            },
+            devices = snapshot.devices.mapKeys { (key, _) -> if (key == source) address else key },
+        ).also(TransferSchema::validate)
+    }
     private fun preferencesEqual(key: String, a: Map<String, Any?>, b: Map<String, Any?>): Boolean {
         if (a == b) return true
         if (a["type"] != b["type"] || !key.startsWith("vehicle_registration_")) return false
@@ -18,6 +38,50 @@ internal object TransferMerge {
             keys == y.keys().asSequence().toSet() && keys.all { x.get(it) == y.get(it) }
         }.getOrDefault(false)
     }
+
+    // Link exits and undo markers across both phones, including events for
+    // which one side only has a deletion marker.
+    private fun assetFamilies(local: TransferSnapshot, incoming: TransferSnapshot): Map<String, String> {
+        val parents = mutableMapOf<String, String>()
+        fun root(id: String): String {
+            var current = id
+            while (current in parents) current = parents.getValue(current)
+            var child = id
+            while (child in parents) {
+                val next = parents.getValue(child)
+                parents[child] = current
+                child = next
+            }
+            return current
+        }
+        val eventKinds = setOf("asset_sale", "asset_retire", "asset_cancel")
+        val validRef = Regex("[0-9a-f]{32}")
+        (local.tables.getValue("expenses") + incoming.tables.getValue("expenses")).forEach { row ->
+            val ref = row["asset_ref"] as String
+            if (row["ledger_kind"] !in eventKinds || !validRef.matches(ref)) return@forEach
+            val event = root(row["transfer_id"] as String)
+            val target = root(ref)
+            if (event != target) parents[event] = target
+        }
+        parents.keys.forEach { root(it) }
+        return parents
+    }
+
+    private val measurementGroups = listOf(
+        listOf("odometer_calibration_m", "odometer_anchor_trip"),
+        listOf("custom_base_distance", "custom_base_duration", "custom_base_fuel", "custom_reset_at")
+    )
+    private val manualFuel = listOf("manual_fuel_percent", "manual_fuel_baseline_ml")
+    private fun preferenceGroup(key: String): List<String> {
+        if (key in manualFuel) return manualFuel
+        val suffix = key.takeLast(18)
+        if (suffix.startsWith("_") && TransferSchema.gaugePattern.matches(suffix.drop(1))) {
+            val prefix = key.dropLast(18)
+            measurementGroups.firstOrNull { prefix in it }?.let { group -> return group.map { it + suffix } }
+        }
+        return listOf(key)
+    }
+
     fun merge(local: TransferSnapshot, incoming: TransferSnapshot, preferIncoming: Boolean): TransferMergeResult {
         TransferSchema.validate(local)
         TransferSchema.validate(incoming)
@@ -30,9 +94,19 @@ internal object TransferMerge {
                 incoming.preferences[key]?.get("value") != null && local.preferences[key]?.get("value") != incoming.preferences[key]?.get("value")
         }.map { it.removePrefix("refuel_history_revision_") }.toSet()
         val handled = HashSet<String>()
-        fun choose(a: Map<String, List<TransferRow>>, b: Map<String, List<TransferRow>>, count: Boolean): Map<String, List<TransferRow>> {
+        val assets = assetFamilies(local, incoming)
+        fun choose(a: Map<String, List<TransferRow>>, b: Map<String, List<TransferRow>>, count: Boolean,
+                   expense: Boolean): Map<String, List<TransferRow>> {
             fun normalized(v: Map<String, List<TransferRow>>) = v.mapValues { (_, rows) -> rows.toSet() }
-            if (normalized(a) == normalized(b)) return a
+            val left = normalized(a)
+            val right = normalized(b)
+            if (left == right) return a
+            // A new exit or cancellation on just one phone is an addition,
+            // while divergent histories require choosing the whole asset.
+            if (expense) {
+                if (left.all { (name, rows) -> rows.containsAll(right.getValue(name)) }) return a
+                if (right.all { (name, rows) -> rows.containsAll(left.getValue(name)) }) return b
+            }
             if (count) recordConflicts++
             return if (preferIncoming) b else a
         }
@@ -42,6 +116,7 @@ internal object TransferMerge {
             handled.addAll(names)
             // A split parent, its children and their tombstones form one indivisible edit.
             fun group(row: TransferRow): String {
+                if (table.name == "expenses") return table.key(row).let { assets[it] ?: it }
                 if (table.name != "trips") return table.key(row)
                 val id = row.getValue("trip_id") as Long
                 val parent = if (id < 0) (-id - 1L) / 2L else id
@@ -55,7 +130,10 @@ internal object TransferMerge {
             val a = groups(local)
             val b = groups(incoming)
             val merged = a.toMutableMap()
-            b.forEach { (key, rows) -> merged[key] = a[key]?.let { choose(it, rows, table.name != "refuel" || rows.getValue(table.name).firstOrNull()?.get("device_id") !in revisionGauges) } ?: rows }
+            b.forEach { (key, rows) ->
+                val count = table.name != "refuel" || rows.getValue(table.name).firstOrNull()?.get("device_id") !in revisionGauges
+                merged[key] = a[key]?.let { choose(it, rows, count, table.name == "expenses") } ?: rows
+            }
             names.forEach { name -> output[name] = merged.values.flatMap { it.getValue(name) }.toMutableList() }
         }
         // Refuel node deletion can merge adjacent rows without changing their IDs.
@@ -73,12 +151,26 @@ internal object TransferMerge {
             }
         }
         val prefs = local.preferences.toMutableMap()
-        incoming.preferences.forEach { (key, value) ->
-            val old = prefs[key]
-            if (old != null && old["value"] != null && !preferencesEqual(key, old, value)) {
+        // An imported measurement must never inherit the other phone's anchor.
+        val mergedPreferences = mutableSetOf<String>()
+        incoming.preferences.keys.forEach { key ->
+            if (key in mergedPreferences) return@forEach
+            val group = preferenceGroup(key)
+            mergedPreferences.addAll(group)
+            val conflict = group.any { k ->
+                val old = local.preferences[k]
+                val value = incoming.preferences[k]
+                old != null && old["value"] != null && (value == null || !preferencesEqual(k, old, value))
+            }
+            if (conflict) {
                 if (!key.startsWith("refuel_history_revision_") || key.removePrefix("refuel_history_revision_") !in revisionGauges) preferenceConflicts++
-                if (preferIncoming) prefs[key] = value
-            } else prefs[key] = value
+                if (!preferIncoming) return@forEach
+            }
+            group.forEach { k ->
+                val value = incoming.preferences[k]
+                if (value != null) prefs[k] = value
+                else if (k in prefs) prefs[k] = prefs.getValue(k) + ("value" to null)
+            }
         }
         val devices = local.devices.toMutableMap()
         val groups = listOf("vehicle" to "vehicle_at", "last_fuel" to "last_fuel_at",

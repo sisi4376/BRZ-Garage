@@ -1,4 +1,29 @@
 import { Row, displayTripId } from './Models';
+export const POLL_SIGNALS: string[] = [
+  '发动机转速 · 01 0C',
+  '车速 · 01 0D',
+  '进气温度 · 01 0F',
+  '冷却液温度 · 01 05',
+  '机油温度 · ZD8 · 01 5C',
+  '控制模块电压 · 01 42',
+  '发动机负荷 · 01 04',
+  '节气门位置 · 01 11',
+  '燃油系统状态 · 01 03',
+  '指令当量比 λ · 01 44',
+  '进气质量流量 MAF · 01 10',
+  '油箱液位 · 01 2F',
+  '燃油消耗率 · 01 5E',
+  '直接挡位／传动比 · 01 A4',
+  '机油温度 · ZC6 · 21 01',
+  '基础 PID 支持查询 · 01 00',
+  '燃油消耗率支持查询 · 01 40',
+  '挡位 PID 支持查询 · 01 A0',
+];
+export function pollStatus(row: Row, bit: number): string {
+  if ((Number(row.poll_requested) & 0x80000000) === 0) return '未记录';
+  if ((Number(row.poll_received) & (1 << bit)) !== 0) return '已收到响应';
+  return (Number(row.poll_requested) & (1 << bit)) !== 0 ? '已请求 · 未收到有效响应' : '未请求';
+}
 export function recordDetails(row: Row): string {
   const lines: string[] = [];
   if (row.device_id) lines.push('仪表：' + row.device_id);
@@ -31,10 +56,8 @@ export function recordDetails(row: Row): string {
   if (row.time_revised === 1) lines.push('时间已手动修正');
   if (row.data_revised === 1) lines.push('行程数据已手动修正');
   if (row.poll_requested !== undefined) {
-    const names = ['发动机转速', '车速', '进气温度', '冷却液温度', '机油温度 ZD8', '控制模块电压', '发动机负荷', '节气门位置', '燃油系统状态', '指令当量比', '进气流量', '油箱液位', '燃油消耗率', '挡位', '机油温度 ZC6', '基础 PID', '燃油 PID', '挡位 PID'];
     lines.push('OBD 轮询自检');
-    names.forEach((name: string, bit: number) => lines.push(name + '：' +
-      ((Number(row.poll_received) & (1 << bit)) !== 0 ? '已收到响应' : (Number(row.poll_requested) & (1 << bit)) !== 0 ? '已请求，未收到响应' : Number(row.poll_requested) === 0 && Number(row.poll_received) === 0 ? '未记录' : '未请求')));
+    POLL_SIGNALS.forEach((name: string, bit: number) => lines.push(name+'：'+pollStatus(row,bit)));
   }
   return lines.join('\n');
 }

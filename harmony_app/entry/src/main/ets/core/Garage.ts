@@ -102,11 +102,37 @@ export function fuelAverage(rows: Row[]): number | null {
   let litres = 0, distance = 0; fuelAnalysis(rows).forEach((p: Metric) => { const pair = p.detail.split('|'); litres += Number(pair[0]); distance += Number(pair[1]); });
   return distance > 0 ? litres / distance * 100 : null;
 }
+
+export function manualFuel(s: Snapshot): number | null {
+  const text = String(pref(s, 'manual_fuel_percent')).trim(), value = Number(text);
+  return text && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+}
+export function setManualFuel(s: Snapshot, value: number | null, v: Vehicle | null): void {
+  if (value === null) {
+    // Explicit nulls let a package clear the old calibration on the receiving phone.
+    putPref(s, 'manual_fuel_percent', null);
+    putPref(s, 'manual_fuel_baseline_ml', null);
+    return;
+  }
+  need(Number.isFinite(value) && value >= 0 && value <= 100, '请输入 0 至 100 之间的油量百分比');
+  putPref(s, 'manual_fuel_percent', String(value));
+  putPref(s, 'manual_fuel_baseline_ml', v?.totalFuel ?? -1);
+}
+export function needsFuelBaseline(s: Snapshot, v: Vehicle): boolean {
+  const baseline = Number(pref(s, 'manual_fuel_baseline_ml', -1));
+  return manualFuel(s) !== null && (baseline < 0 || v.totalFuel < baseline);
+}
+export function gaugeFuel(s: Snapshot, v: Vehicle | null): number | null {
+  const value = v?.fuelPercent ?? s.devices[s.gauge]?.last_fuel_percent;
+  return typeof value === 'number' && value >= 0 && value <= 100 ? value : null;
+}
 export function effectiveFuel(s: Snapshot, v: Vehicle | null): number | null {
-  if(v?.fuelPercent!==null && v?.fuelPercent!==undefined)return v.fuelPercent;
-  const manual=pref(s,'manual_fuel_percent','');if(manual==='')return null;if(!v)return Number(manual);
-  const base=Number(pref(s,'manual_fuel_baseline_ml',v.totalFuel));
-  return Math.max(0,Math.min(100,Number(manual)-Math.max(0,v.totalFuel-(base<0||v.totalFuel<base?v.totalFuel:base))/(Number(pref(s,'tank','50'))*10)));
+  const gauge = gaugeFuel(s, v);
+  if (gauge !== null) return gauge;
+  const initial = manualFuel(s);
+  if (!v || initial === null || needsFuelBaseline(s, v)) return initial;
+  const baseline = Number(pref(s, 'manual_fuel_baseline_ml'));
+  return Math.max(0, initial - (v.totalFuel - baseline) / (Number(pref(s, 'tank', '50')) * 10));
 }
 export function rangeConsumption(s: Snapshot, gauge: string, v: Vehicle | null): number | null {
   const source = String(pref(s, 'range_consumption_source', 'gauge_history'));
@@ -146,16 +172,35 @@ export function customStats(s: Snapshot, gauge: string, v: Vehicle): number[] {
   return ['distance', 'duration', 'fuel'].map((key: string, i: number) => Math.max(0,
     [v.totalDistance, v.totalDuration, v.totalFuel][i] - Number(pref(s, 'custom_base_' + key + '_' + gauge, [v.totalDistance, v.totalDuration, v.totalFuel][i]))));
 }
+export function normalizeCustomTripName(name: string): string {
+  return Array.from(name.replace(/\s+/g, ' ').trim()).slice(0, 8).join('');
+}
+export function customTripTitle(name: string): string {
+  const label = normalizeCustomTripName(name);
+  return label ? '自定义行程-' + label : '自定义行程';
+}
 export function resetCustom(s: Snapshot, gauge: string, v: Vehicle, name: string, id: string, end: number = Math.floor(Date.now() / 1000)): void {
   const now = end, values = customStats(s, gauge, v);
-  if (s.preferences['custom_base_distance_' + gauge]) upsert(s, 'custom', { transfer_id: id, device_id: gauge,
-    name: String(pref(s, 'custom_trip_name_' + gauge)), start_epoch_s: Math.max(0, Math.min(now, Math.floor(Number(pref(s, 'custom_reset_at_' + gauge, (now - values[1]) * 1000)) / 1000))),
+  if (s.preferences['custom_base_distance_' + gauge]?.value != null) upsert(s, 'custom', { transfer_id: id, device_id: gauge,
+    name: normalizeCustomTripName(String(pref(s, 'custom_trip_name_' + gauge))), start_epoch_s: Math.max(0, Math.min(now, Math.floor(Number(pref(s, 'custom_reset_at_' + gauge, (now - values[1]) * 1000)) / 1000))),
     end_epoch_s: now, duration_s: values[1], distance_m: values[0], fuel_ml: values[2] });
-  putPref(s, 'custom_trip_name_' + gauge, Array.from(name.trim()).slice(0, 8).join(''));
+  putPref(s, 'custom_trip_name_' + gauge, normalizeCustomTripName(name));
   putPref(s, 'custom_reset_at_' + gauge, now * 1000);
   ['distance', 'duration', 'fuel'].forEach((k: string, i: number) => putPref(s, 'custom_base_' + k + '_' + gauge, [v.totalDistance, v.totalDuration, v.totalFuel][i]));
 }
 
+export function vehicleDisplayName(text: string): string {
+  const label = text.replace(/\s+/g, ' ').trim().slice(0, 9).replace(/[\uD800-\uDBFF]$/, '');
+  return label || '我的BRZ STI';
+}
+export function savedPlate(s: Snapshot): string {
+  const text = String(pref(s, 'custom_license_plate', ''));
+  if (!text) return '';
+  try { return plateText(text).replace('·', ''); } catch (_) { return ''; }
+}
+export function homePlate(s: Snapshot): string {
+  return pref(s, 'show_custom_license_plate', false) === true ? savedPlate(s) : '';
+}
 export function plateText(text: string): string {
   const s = text.toUpperCase().replace(/[\s·•.\-]/g, '');
   need(s.length === 7 && '京津冀晋蒙辽吉黑沪苏浙皖闽赣鲁豫鄂湘粤桂琼渝川贵云藏陕甘青宁新'.includes(s[0]) && /^[A-Z]$/.test(s[1]), '请输入省份简称、发牌字母和五位序号，共 7 位');

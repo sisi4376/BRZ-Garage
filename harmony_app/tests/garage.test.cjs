@@ -160,3 +160,14 @@ test('gauge snapshot remains authoritative over revised or incomplete phone hist
    assert.ok(!D.recommended(40000,true).includes('更换手动变速箱油'));
   }
  });
+
+test('home vehicle name normalization and explicit plate opt-in match Android',()=>{
+ const s=M.emptySnapshot();
+ assert.equal(G.vehicleDisplayName('  我的\n BRZ   '),'我的 BRZ');
+ assert.equal(G.vehicleDisplayName('  '),'我的BRZ STI');
+ assert.equal(G.vehicleDisplayName('123456789AB'),'123456789');
+ G.putPref(s,'custom_license_plate','粤b·12a34');
+ assert.equal(G.savedPlate(s),'粤B12A34');assert.equal(G.homePlate(s),'');
+ G.putPref(s,'show_custom_license_plate',true);assert.equal(G.homePlate(s),'粤B12A34');
+ G.putPref(s,'custom_license_plate','invalid');assert.equal(G.homePlate(s),'');
+});

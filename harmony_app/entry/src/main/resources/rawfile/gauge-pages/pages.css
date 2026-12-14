@@ -1,0 +1,295 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #f2f4f6;
+  color: #162530;
+  font: 15px system-ui,"Microsoft YaHei",sans-serif;
+}
+
+main {
+  max-width: 560px;
+  margin: auto;
+  padding: 20px 16px 28px;
+}
+
+h1 {
+  font-size: 28px;
+  letter-spacing: -.04em;
+  margin: 8px 0;
+}
+
+p,small {
+  color: #61717e;
+}
+
+header p {
+  margin: 4px 0 16px;
+  font-size: 13px;
+}
+
+section {
+  background: white;
+  margin: 12px 0;
+  border-radius: 20px;
+  padding: 16px;
+}
+
+button,select {
+  font: inherit;
+  color: inherit;
+  background: #eef3f6;
+  border: none;
+  border-radius: 9px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+button:disabled,select:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+button:focus-visible,select:focus-visible {
+  outline: 3px solid #3aa7bb;
+}
+
+.preview {
+  background: #172731;
+  color: white;
+  text-align: center;
+  padding: 20px 16px 14px;
+}
+
+.stage {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 14px;
+}
+
+.stage button {
+  background: #2e404b;
+  color: white;
+  border-radius: 100%;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  line-height: 22px;
+  font-size: 23px;
+}
+
+.preview small,.preview span {
+  color: #adc3cc;
+}
+
+.caption {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  margin: 12px 0 3px;
+}
+
+.startup-marker {
+  color: #936300;
+  font-size: 16px;
+}
+
+.boot-settings {
+  padding-block: 7px 10px;
+}
+
+.boot-settings .slot > button,
+.boot-settings .slot > select {
+  width: min(65%, 11rem);
+  min-height: 44px;
+  font-size: 13px;
+}
+
+#setStartup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-inline: 8px;
+}
+
+#startupStar {
+  font-size: 18px;
+  line-height: 1;
+}
+
+#setStartup[aria-pressed="true"] {
+  color: #845b08;
+  background: #fcf2dc;
+}
+
+.boot-hint {
+  margin: 9px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.caption span {
+  font: 12px monospace;
+}
+
+.preview small {
+  font-size: 11px;
+}
+
+.dial-shell {
+  position: relative;
+  width: min(58vw,230px);
+}
+
+#portTrack {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+#port {
+  position: absolute;
+  bottom: -7px;
+  left: 50%;
+  width: 21px;
+  height: 8px;
+  transform: translateX(-50%);
+  border: 2px solid #c8d8df;
+  border-radius: 5px;
+  background: #172731;
+  box-shadow: 0 0 0 1px #172731;
+}
+
+#port::after {
+  content: "";
+  position: absolute;
+  inset: 1px 3px;
+  border-radius: 2px;
+  background: #7b9baa;
+}
+
+#dial {
+  aspect-ratio: 1;
+  border-radius: 100%;
+  overflow: hidden;
+  background: black;
+  box-shadow: 0 0 0 4px #48565c,0 5px 20px #08131b;
+  touch-action: pan-y;
+}
+
+#dial.has-subpages {
+  touch-action: none;
+}
+
+#subpage {
+  margin-top: 9px;
+  padding: 6px 10px;
+  background: #2e404b;
+  color: white;
+  font-size: 12px;
+}
+
+canvas,img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+[hidden] {
+  display: none!important;
+}
+
+.heading,.row,.actions,.slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+h2 {
+  font-size: 17px;
+  margin: 0;
+}
+
+.heading {
+  margin-bottom: 10px;
+}
+
+.row {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border-radius: 0;
+  border-bottom: 1px solid #edf1f3;
+  padding: 11px 9px;
+}
+
+.row.active {
+  background: #e5f4f3;
+  color: #066768;
+  border-radius: 8px;
+  font-weight: 650;
+}
+
+.row span {
+  flex: 1;
+}
+
+.row i {
+  font: 13px monospace;
+  color: #72838c;
+  width: 24px;
+}
+
+.row small {
+  font-size: 12px;
+}
+
+.slot {
+  padding: 8px 0;
+  border-bottom: 1px solid #edf1f3;
+}
+
+.slot select {
+  max-width: 72%;
+}
+
+.actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+#remove {
+  margin-left: auto;
+  color: #a63b32;
+}
+
+.foot {
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 0 6px;
+}
+
+#add {
+  font-size: 13px;
+  color: #116d70;
+}
+
+#items p {
+  font-size: 13px;
+}
+
+#pages {
+  display: flex;
+  flex-direction: column;
+}
+
+#edit {
+  scroll-margin: 14px;
+}

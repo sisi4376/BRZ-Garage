@@ -26,7 +26,7 @@ test('old firmware has no writable boot capability and malformed snapshots are r
   const s=Q.parseSettings(snapshot(version));assert.equal(s.defaultOrientation,null);
   assert.equal(s.defaultPage,6);assert.equal(s.threshold,version===1?null:10000);
  }
- for(const [command,value] of [[1,0],[2,9],[2,-1],[3,4],[3,1.5],[3,NaN]])assert.throws(()=>Q.bootSettingPacket(command,value));
+ for(const [command,value] of [[1,0],[2,105],[2,-1],[3,4],[3,1.5],[3,NaN]])assert.throws(()=>Q.bootSettingPacket(command,value));
  for(const bytes of [snapshot(3,9,0),snapshot(3,0,4),snapshot(4)])assert.throws(()=>Q.parseSettings(bytes));
  const broken=snapshot(3);broken[104]^=1;assert.throws(()=>Q.parseSettings(broken));
  const reserved=snapshot(3);reserved[105]=1;new DataView(reserved.buffer).setUint16(106,P.crc16(reserved,106),true);assert.throws(()=>Q.parseSettings(reserved));
