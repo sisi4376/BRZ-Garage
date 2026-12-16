@@ -1,3 +1,7 @@
+# 2026-12-16 BRZ Garage 4.6.10 Beta
+
+Android 4.6.10 和鸿蒙 0.6.13 源码支持开机素材完整显示、缩放、拖动取景和另存副本。OBD Studio Android beta.16 与 Windows 1.9 新增多模块探测、只读诊断快照和 10 分钟全量采集。沿用仪表固件 4.1.7-beta.1 和 r4 烧录包。见[完整更新与下载](docs/RELEASE_4_6_10.md)。
+
 # 2026-12-14 BRZ Garage 4.6.9 Beta
 
 Android 4.6.9 和鸿蒙 0.6.12 源码搭配仪表固件 4.1.7-beta.1，新增开机动画自定义、USB 数据开关、并行启动和 v8 迁移，调整表盘、车型、挡位、加油与账本。同步发布 r4 烧录包、OBD Studio Android beta.15 与 Windows 1.8。见[完整更新与下载](docs/RELEASE_4_6_9.md)。

@@ -1,9 +1,9 @@
 {
-  "android": "4.6.9 + boot media framing",
-  "harmony": "0.6.12 + boot media framing",
+  "android": "4.6.10",
+  "harmony": "0.6.13",
   "firmware": "4.1.7-beta.1",
   "files": {
-    "android_app/app/build.gradle.kts": "2b3c29ee7810b311cabf9afd02371f149cf27b236716c9641f213e9d5e1a19ed",
+    "android_app/app/build.gradle.kts": "d90216442edc0c3576ed4207b1dc808a67318eaff9e359b5a1012dbd875ad7a3",
     "android_app/app/src/main/assets/firmware/latest.json": "60f9b410d0d70437fae26dcdaa58f0fb5827109920cd40e36510c073201b5e01",
     "android_app/app/src/main/assets/gauge-pages/index.html": "a879f055a75ccce0a5fbfcab8280168bbe0608f6ff9ebd7589ee250c51311306",
     "android_app/app/src/main/assets/gauge-pages/lvgl-0.png": "8c8c66bf52b15497128c3deb9010b30443e1cdb67c34f7388460a1a0d0b73515",

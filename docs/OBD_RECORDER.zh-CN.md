@@ -2,17 +2,17 @@
 
 ## Android 版
 
-已发布的 [Android beta.15](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-Android-v1.0.0-beta.15.apk.sha256)）。此版本探测发动机全部 256 个标准 PID 和 62 条 `7A2/7A3` 增强候选，一键两段各采集 5 分钟。
+已发布的 [Android beta.16](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-Android-v1.0.0-beta.16.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-Android-v1.0.0-beta.16.apk.sha256)）。
 
-本地测试版 **Android beta.16** 新增多模块探测。点击“扫描并选择 OBD”，点选适配器并选择车型，再点击“一键探测并采集”。探测完成后，全量采集 10 分钟，再按车型轮询 5 分钟。连接、初始化和探测时间另计。两段分别保存 JSONL 和摘要，停止或断线时保留已采片段。高级手动全量的时长留空为 600 秒，填 0 表示手动停止。
+**Android beta.16** 新增多模块探测。点击“扫描并选择 OBD”，点选适配器并选择车型，再点击“一键探测并采集”。探测完成后，全量采集 10 分钟，再按车型轮询 5 分钟。连接、初始化和探测时间另计。两段分别保存 JSONL 和摘要，停止或断线时保留已采片段。高级手动全量的时长留空为 600 秒，填 0 表示手动停止。
 
 独立包名，可与 BRZ Garage 同时安装，支持四车型轮询、全量保留采集、实时数据与曲线、JSONL/摘要导出、电脑版文件导入、倍速循环及 BLE 仪表回放；后台任务通过前台服务运行。功能对应、安装和手机限制见 [Android OBD Studio 使用说明](../android_app/obd_studio/README.md)。手机蓝牙与实车联调尚未完成。
 
 ## Windows 图形版（推荐）
 
-已发布的 [Windows 1.8](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-v1.8.exe)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-v1.8.exe.sha256)）。此版本的全量模式包含发动机全部 256 个标准 PID 和 62 条 `7A2/7A3` 增强候选。
+已发布的 [Windows 1.9](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-v1.9.exe)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-v1.9.exe.sha256)）。
 
-直接双击 [BRZ-OBD-Studio-v1.8.exe](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.9/BRZ-OBD-Studio-v1.8.exe)（支持 ZC6/ZD8 的 6MT、6AT 四车型仪表轮询），无需安装 Python 或联网下载依赖。旧版文件保留，已有录制文件兼容。 本地测试版 **Windows 1.9** 选择“全量 PID + 多模块增强 · 10 分钟”即可按以下新流程录制。两端的新增模块均待实车验证。
+直接双击 [BRZ-OBD-Studio-v1.9.exe](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-v1.9.exe)（支持 ZC6/ZD8 的 6MT、6AT 四车型仪表轮询），无需安装 Python 或联网下载依赖。旧版文件保留，已有录制文件兼容。选择“全量 PID + 多模块增强 · 10 分钟”即可按以下新流程录制。两端的新增模块均待实车验证。
 
 窗口按 Windows 缩放后的可用屏幕尺寸启动；支持缩小到 640×420，左右区域可独立滚动，中间分隔条可拖动。数据卡片按区域宽度自动切换两列或四列。停止按钮固定在底部，日志默认折叠，可通过“显示运行日志”展开，发生错误时自动展开。
 
