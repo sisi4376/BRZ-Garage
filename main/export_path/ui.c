@@ -310,16 +310,18 @@ void ui_needle_page_update(float sweep_ratio, int16_t clt, int16_t iat, int16_t 
         s_last_needle_src = 0xFF;
         return;
     }
-    if (s_last_needle_src != src) {
+    bool source_changed = s_last_needle_src != src;
+    if (source_changed) {
         s_last_needle_src = src;
         s_last_needle_meter = INT32_MIN;
+    }
+    if (source_changed || src == DISP_ITEM_RPM || src == DISP_ITEM_SPEED) {
         s_disp_needle = raw;
     } else {
         int32_t threshold = (ns->nmax - ns->nmin) / 30;
         s_disp_needle = needle_step_i32(s_disp_needle, raw, LV_MAX(2, threshold));
     }
 
-    // Needle position: use the smoothed value
     int32_t nval = (s_disp_needle / ns->div);
     if (nval < ns->nmin) nval = ns->nmin;
     if (nval > ns->nmax) nval = ns->nmax;
@@ -502,65 +504,6 @@ static bool ui_screen_updates_live_data(lv_obj_t *scr)
            scr == ui_ScreenPageTripOverview || scr == ui_ScreenPageTripIntervals;
 }
 
-/*
- * Display-only low-pass filter for the driver-facing RPM/speed widgets.
- *
- * Raw OBD samples remain untouched in obd_data_cache, so polling, fuel/trip
- * calculations, max-value tracking and gear inference all keep using the
- * newest ECU value.  Advancing this filter from the LVGL timer merely fills
- * the visual gaps between comparatively slow ELM327 samples.
- */
-typedef struct {
-    int32_t value_q8;
-    uint32_t last_tick;
-    bool initialized;
-} ui_motion_filter_t;
-
-static uint16_t ui_motion_filter_step(ui_motion_filter_t *filter,
-                                      uint16_t target,
-                                      uint32_t time_constant_ms,
-                                      uint16_t snap_units)
-{
-    uint32_t now = lv_tick_get();
-    int32_t target_q8 = (int32_t)target << 8;
-
-    /* A zero sample is semantically important (engine stopped / vehicle
-     * stopped), and a long gap means the page was not being rendered.  Snap
-     * in both cases rather than displaying a stale, slowly decaying value. */
-    if (!filter->initialized || target == 0U ||
-        (uint32_t)(now - filter->last_tick) > 250U) {
-        filter->value_q8 = target_q8;
-        filter->last_tick = now;
-        filter->initialized = true;
-        return target;
-    }
-
-    uint32_t dt_ms = (uint32_t)(now - filter->last_tick);
-    filter->last_tick = now;
-    if (dt_ms == 0U) {
-        return (uint16_t)((filter->value_q8 + 128) >> 8);
-    }
-    if (dt_ms > 100U) dt_ms = 100U;
-
-    int32_t delta_q8 = target_q8 - filter->value_q8;
-    int32_t snap_q8 = (int32_t)snap_units << 8;
-    if (delta_q8 >= -snap_q8 && delta_q8 <= snap_q8) {
-        filter->value_q8 = target_q8;
-    } else {
-        int32_t step_q8 = (int32_t)(((int64_t)delta_q8 * dt_ms) /
-                                    (time_constant_ms + dt_ms));
-        if (step_q8 == 0) step_q8 = delta_q8 > 0 ? 1 : -1;
-        filter->value_q8 += step_q8;
-    }
-
-    return (uint16_t)((filter->value_q8 + 128) >> 8);
-}
-
-static void ui_motion_filter_reset(ui_motion_filter_t *filter)
-{
-    filter->initialized = false;
-}
-
 static void my_timerMain_impl(lv_timer_t * timer)
 {
     // ---- Process the event queue (ESP-NOW / BLE cross-task events) ----
@@ -724,12 +667,8 @@ static void my_timerMain_impl(lv_timer_t * timer)
         }
     }
 
-    static uint16_t usRpm = 0;
-    static uint16_t ucSpeed = 0;  // uint16_t so sweep can reach 999
     static uint16_t rawRpm = 0;
     static uint16_t rawSpeed = 0;
-    static ui_motion_filter_t rpmDisplayFilter = {0};
-    static ui_motion_filter_t speedDisplayFilter = {0};
     static int8_t gear = GEAR_UNKNOWN;
     // rpm flash state (red/black toggle, strobing flag, linked ramp) moved to ui_ext.c
     // Sweep animation detection (excludes showroom sync values 200+); sweep state lives in ui_ext.c now
@@ -798,52 +737,40 @@ static void my_timerMain_impl(lv_timer_t * timer)
         gear      = obd.gear;
     }
 
-    /* ---- Data source: sweep or real OBD (sweep state machine moved to ui_ext.c) ---- */
+    // Only the startup sweep overrides the live samples, never the warning input.
     float sweep_ratio = ui_ext_sweep_tick(is_slave, user_cfg->brightness_day);
+    uint16_t display_rpm = rawRpm;
+    uint16_t display_speed = rawSpeed;
     if (sweep_ratio >= 0.0f) {
-        ui_motion_filter_reset(&rpmDisplayFilter);
-        ui_motion_filter_reset(&speedDisplayFilter);
-        usRpm   = (uint16_t)(SWEEP_RPM_PEAK * sweep_ratio);
-        ucSpeed = (uint16_t)(SWEEP_SPEED_PEAK * sweep_ratio); // uint16_t so it can hold 999
-        gear    = (int8_t)(6.0f * sweep_ratio + 0.5f); // up to 6th gear
-    } else if (live_data_screen || rpm_warn_possible ||
-               ui_ext_rpm_is_flashing() || ui_ext_rpm_link_ramp_active()) {
-        /* About 55 ms for RPM and 90 ms for speed removes the staircase look
-         * while settling well before the next ~5 Hz ELM327 sample. */
-        usRpm = ui_motion_filter_step(&rpmDisplayFilter, rawRpm, 55U, 4U);
-        ucSpeed = ui_motion_filter_step(&speedDisplayFilter, rawSpeed, 90U, 1U);
+        display_rpm = (uint16_t)(SWEEP_RPM_PEAK * sweep_ratio);
+        display_speed = (uint16_t)(SWEEP_SPEED_PEAK * sweep_ratio);
+        gear = (int8_t)(6.0f * sweep_ratio + 0.5f);
     }
     /*Gear page: refresh only while this page is actually shown, no idle background updates*/
     if (scr == ui_ScreenPageGear) {
         static int32_t s_last_combined_rpm = -1;
         ui_gear_page_set_gear(gear);
         uint8_t forward_gear = gear >= GEAR_1 && gear <= GEAR_8 ? (uint8_t)gear : 0;
-        ui_gear_page_update_visuals(usRpm, rawRpm, ucSpeed, forward_gear, user_cfg->rpm_warn_threshold);
-        if ((int32_t)usRpm != s_last_combined_rpm) {
-            s_last_combined_rpm = (int32_t)usRpm;
-            lv_label_set_text_fmt(ui_GearPageRpmText, "%d", (int)usRpm);
+        ui_gear_page_update_visuals(display_rpm, rawRpm, display_speed, forward_gear, user_cfg->rpm_warn_threshold);
+        if ((int32_t)display_rpm != s_last_combined_rpm) {
+            s_last_combined_rpm = (int32_t)display_rpm;
+            lv_label_set_text_fmt(ui_GearPageRpmText, "%d", (int)display_rpm);
         }
     }
-    /* RPM page: render the display-only filtered value; raw sampling remains untouched. */
     if (scr == ui_ScreenPageRpm) {
         static int32_t s_last_rpm = -1;
-        if ((int32_t)usRpm != s_last_rpm) {
-            s_last_rpm = (int32_t)usRpm;
-            lv_label_set_text_fmt(ui_RpmPageArcLabelRpmText, "%d", (int)usRpm);
-            lv_arc_set_value(ui_RpmPageArcRpmBack, (uint32_t)usRpm*100/SWEEP_RPM_PEAK);
+        if ((int32_t)display_rpm != s_last_rpm) {
+            s_last_rpm = (int32_t)display_rpm;
+            lv_label_set_text_fmt(ui_RpmPageArcLabelRpmText, "%d", (int)display_rpm);
+            lv_arc_set_value(ui_RpmPageArcRpmBack, (uint32_t)display_rpm*100/SWEEP_RPM_PEAK);
         }
     }
-    /* Speed page: render the display-only filtered value while this page is active. */
     if (scr == ui_ScreenPageSpeed) {
-        static int32_t s_disp_spd = 0;
         static int32_t s_last_spd = -1;
-        // PID 0D is integer-valued and ECU-filtered. Render the newest sample
-        // immediately; an additional UI ramp made the speed gauge visibly lag.
-        s_disp_spd = ucSpeed;
-        if (s_disp_spd != s_last_spd) {
-            s_last_spd = s_disp_spd;
-            lv_label_set_text_fmt(ui_SpeedPageArcLabelSpeedText, "%d", (int)s_disp_spd);
-            lv_arc_set_value(ui_SpeedPageArcSpeedBack, (uint32_t)s_disp_spd*100/SPEED_DIAL_MAX);
+        if (display_speed != s_last_spd) {
+            s_last_spd = display_speed;
+            lv_label_set_text_fmt(ui_SpeedPageArcLabelSpeedText, "%d", (int)display_speed);
+            lv_arc_set_value(ui_SpeedPageArcSpeedBack, (uint32_t)display_speed * 100U / SPEED_DIAL_MAX);
         }
     }
 
@@ -1049,8 +976,6 @@ static void my_timerMain_impl(lv_timer_t * timer)
     if (!ui_ext_boot_video_tick()) ui_ext_intro_tick(is_slave);
 
     /* ---- RPM over-limit flash warning (migrated to ui_ext.c) ---- */
-    /* Warning detection uses the unsmoothed ECU sample so the cosmetic filter
-     * cannot delay a yellow/red threshold transition. */
     ui_ext_rpm_flash_tick(rawRpm, IN_SWEEP);
 
     if (!ui_ext_showroom_is_active()) {
