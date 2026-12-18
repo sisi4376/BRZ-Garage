@@ -122,7 +122,7 @@ void ui_ScreenPageEasterEgg_screen_init(void)
     lv_obj_align(sti_logo, LV_ALIGN_TOP_MID, 0, 40);
 
     // Role + connection state: master/standalone show BLE (ELM327), slave shows its master
-    uint8_t device_role = nvs_cfg_get()->device_role;
+    uint8_t device_role = MULTIGAUGE_ENABLED ? nvs_cfg_get()->device_role : ESPNOW_ROLE_STANDALONE;
     bool is_slave = (device_role == ESPNOW_ROLE_SLAVE);
     const char *mode_str = is_slave ? "SLAVE"
                          : (device_role == ESPNOW_ROLE_MASTER) ? "MASTER" : "STANDALONE";

@@ -70,10 +70,8 @@ void disp_item_set_text(lv_obj_t *label, disp_item_t item, int32_t value, bool v
 // Color per NVS alarm threshold (nvs_chart_alarm_get): red above threshold, else white
 void disp_item_set_value_color(lv_obj_t *label, disp_item_t item, int32_t value, bool valid);
 
-// All-in-one update: adaptive-step smoothing + text formatting + alarm coloring
-// *state holds the currently displayed value; when valid=false the last valid value is kept
-void disp_item_update(int32_t *state, lv_obj_t *label, disp_item_t item,
-                      int32_t raw, bool valid, int32_t threshold);
+// Live label and alarm color use the same sample, independent of needle motion.
+void disp_item_update(lv_obj_t *label, disp_item_t item, int32_t raw, bool valid);
 
 // Accessors (out-of-range falls back to CLT; name returns "" when out of range)
 const char *ui_disp_item_name(uint8_t item);

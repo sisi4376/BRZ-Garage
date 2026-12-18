@@ -26,7 +26,7 @@ static void on_rpm_warn_slider_change(lv_event_t *e)
     nvs_cfg_set(&cfg);
 
     // Linked mode: changing the threshold on this unit → broadcast to the other gauges (relayed via the master, keeping the threshold consistent across all three gauges)
-    if (cfg.rpm_warn_linked_en && cfg.device_role != ESPNOW_ROLE_STANDALONE) {
+    if (MULTIGAUGE_ENABLED && cfg.rpm_warn_linked_en && cfg.device_role != ESPNOW_ROLE_STANDALONE) {
         espnow_link_broadcast_threshold((uint16_t)val);
     }
 }
@@ -72,7 +72,7 @@ static void on_test_click(lv_event_t *e)
 {
     (void)e;
     const nvs_user_cfg_t *cfg = nvs_cfg_get();
-    bool linked_active = cfg->rpm_warn_linked_en && (cfg->device_role != ESPNOW_ROLE_STANDALONE);
+    bool linked_active = MULTIGAUGE_ENABLED && cfg->rpm_warn_linked_en && (cfg->device_role != ESPNOW_ROLE_STANDALONE);
     if (linked_active) {
         // Linked: the master drives the RPM climb (0→peak→fallback) and all three gauges render synchronously via ESP-NOW.
         // If this unit is the master → start directly; if it is the slave → send a request to the master, so all gauges test together either way.
@@ -156,7 +156,7 @@ void ui_ScreenPageRpmWarn_screen_init(void)
     lv_obj_set_style_text_color(range, lv_color_hex(0x777777), LV_PART_MAIN);
     lv_obj_align(range, LV_ALIGN_CENTER, 0, 48);
 
-    bool is_standalone = (cfg->device_role == ESPNOW_ROLE_STANDALONE);
+    bool is_standalone = !MULTIGAUGE_ENABLED || (cfg->device_role == ESPNOW_ROLE_STANDALONE);
 
     // Animation toggle
     lv_obj_t *anim_label = lv_label_create(ui_ScreenPageRpmWarn);

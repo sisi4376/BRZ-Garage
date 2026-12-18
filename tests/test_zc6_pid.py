@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def function(source, name):
-    match = re.search(r'^(?:static\s+)?(?:inline\s+)?[\w *]+\s+' + name +
+    match = re.search(r'^(?:static\s+)?(?:inline\s+)?\w+[\w *]*[ *]+' + name +
                       r'\([^;]*?\)\s*\{', source, re.M)
     assert match, name
     end = source.index('\n}', match.end()) + 2
@@ -123,7 +123,10 @@ class Zc6PidTest(unittest.TestCase):
         ui = (ROOT / 'main/export_path/ui_disp_item.c').read_text(encoding='utf-8')
         header = (ROOT / 'main/export_path/ui_disp_item.h').read_text(encoding='utf-8')
         enum = header[header.index('typedef enum {'):header.index('} disp_item_t;') + len('} disp_item_t;')]
-        template = template.replace('/* DISPLAY_VALUE */', enum + '\n' + function(ui, 'disp_item_set_text'))
+        definitions = ui[ui.index('#define DISP_ITEM_ALARM_COOLDOWN_MS'):ui.index('const disp_item_meta_t')]
+        display = '\n'.join(function(ui, name) for name in (
+            'disp_item_set_text', 'disp_item_set_value_color_throttled', 'disp_item_update'))
+        template = template.replace('/* DISPLAY_VALUE */', enum + '\n' + definitions + display)
         source.write_text(template.replace('/* POLL_GROUP */', function(elm, 'poll_pid_group')), encoding='utf-8')
         exe = Path(self.tmp.name) / 'grouped.exe'
         self.compile([str(source), '-o', str(exe)])
@@ -145,7 +148,7 @@ class Zc6PidTest(unittest.TestCase):
         dispatch = elm[start:end]
         functions = '\n'.join(function(elm, name) for name in (
             'can_rules_have_channel', 'init_oil_temp_strategy',
-            'obd_data_set_oil_temp_with_offset', 'default_on_parsed_oil_temp',
+            'default_on_parsed_oil_temp',
             'default_on_raw_notify', 'finish_elm_response',
             'elm327_ble_ascii_cmd_to_bytes', 'elm327_ble_send_ascii_blocking'))
         harness = (ROOT / 'tests/zc6_pid_host_test.c').read_text(encoding='utf-8')
@@ -153,6 +156,8 @@ class Zc6PidTest(unittest.TestCase):
         harness = harness.replace('/* PROFILE_TABLE */', table)
         harness = harness.replace('/* PROFILE_SETTER */', '\n'.join(function(profiles, name) for name in (
             'vehicle_profile_is_selectable', 'vehicle_profile_normalize_index', 'vehicle_profile_set_active')))
+        harness = harness.replace('/* PROFILE_OVERRIDE */',
+                                  function(profiles, 'vehicle_profile_get_override'))
         harness = harness.replace('/* ELM_GLOBALS */', elm[globals_start:globals_end])
         harness = harness.replace('/* ELM_FUNCTIONS */', functions)
         harness = harness.replace('/* ELM_ACCUMULATE */', accumulate)

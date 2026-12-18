@@ -68,9 +68,8 @@ void obd_data_set_oil_temp_invalid(void);
 void obd_data_set_speed(uint8_t kmh);
 void obd_data_set_coolant_temp(int16_t temp);
 void obd_data_set_oil_temp(int16_t temp);   // actual oil temp °C (SSM 22 10 17, A-40)
-// Validated ZC6 Mode21 sample; full byte-40 range, expires after 15 s.
-// Separate from the established ZD8 setter/range and filtering behavior.
-void obd_data_set_zc6_oil_temp(int16_t temp);
+// Validated local PID sample, calibrated once, expires after 15 s.
+void obd_data_set_local_oil_temp(int16_t temp);
 // Only for packets explicitly marked as ZC6; preserve the invalid sentinel too.
 void obd_data_set_synced_zc6_oil_temp(int16_t temp);
 void obd_data_set_intake_temp(int16_t temp);
@@ -92,7 +91,7 @@ void obd_data_set_fuel_rate_unavailable(void);
 void obd_data_set_fuel_status(uint8_t status);
 void obd_data_set_fuel_level_x100(uint16_t percent_x100);
 int16_t obd_data_get_fuel_level_x100(void); // -1 when missing or older than 90 s
-uint32_t obd_data_get_fuel_level_sequence(void); // increments only on a newly decoded PID 01 2F sample
+uint32_t obd_data_get_fuel_level_sequence(void); // increments only on a new median of three PID 01 2F samples
 void obd_data_set_factory_odometer_x10_km(uint32_t odometer_x10_km);
 void obd_data_reset_factory_odometer(void);
 bool obd_data_get_factory_odometer_x10_km(uint32_t *odometer_x10_km); // false until a valid PID 01 A6 response is received

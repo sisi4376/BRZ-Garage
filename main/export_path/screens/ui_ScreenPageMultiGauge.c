@@ -2,7 +2,7 @@
 //  - MODE: MASTER (connects to ELM327 + broadcasts) / SLAVE (receives the master's data) / STANDALONE (standalone, WiFi not started) → NVS device_role
 //  - POSITION: this unit's position 1/2/3 (RACE/AS/ONE) in the boot animation     → NVS device_position
 //  - INTRO: boot animation: OFF / RACE (LVGL intro) / VIDEO (app-flashed boot_block)  → NVS intro_enable
-//  This BRZ build keeps the page for reference but freezes MASTER / 1 / VIDEO.
+//  This BRZ build hides the page and freezes STANDALONE / 1 / VIDEO.
 //  Swipe up/left/right to return to the settings page.
 
 #include "../ui.h"

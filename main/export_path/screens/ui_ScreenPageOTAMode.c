@@ -11,6 +11,7 @@
 #include "bsp_obd_dsp/rs485_brake_temp.h"
 #include "bsp_obd_dsp/elm327_ble_client.h"
 #include "bsp_obd_dsp/espnow_link.h"
+#include "bsp_obd_dsp/nvs_storage.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
@@ -115,7 +116,7 @@ void ui_ScreenPageOTAMode_screen_init(void)
     // itself alive (the SoftAP reuses it), but stop the ESP-NOW broadcast /
     // presence tasks and deinit only ESP-NOW. Otherwise the master continues a
     // broadcast every 100 ms while TCP is trying to fill the small RX pool.
-    espnow_link_pause_for_ota();
+    if (MULTIGAUGE_ENABLED) espnow_link_pause_for_ota();
 
     // The RaceChrono advert also periodically takes the radio away from WiFi.
     // OTA mode does not need BLE, and all exit paths reboot, so release it fully.

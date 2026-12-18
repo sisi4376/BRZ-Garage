@@ -254,7 +254,7 @@ static void boot_enter_default_page(void)
 {
     const nvs_user_cfg_t *pg_cfg = nvs_cfg_get();
 
-    if (pg_cfg->device_role == ESPNOW_ROLE_SLAVE) {
+    if (MULTIGAUGE_ENABLED && pg_cfg->device_role == ESPNOW_ROLE_SLAVE) {
         // Slave: not yet bound to a master → go to the BLE page to pair (ui_ScreenPageBLEScan enters "FIND MASTER" mode automatically per role);
         // if already bound, do nothing and fall through to the same default_page branch as the master, showing gauge data directly.
         const uint8_t *bound_mac = espnow_link_get_bound_master_mac();
@@ -571,7 +571,7 @@ bool ui_ext_boot_video_tick(void)
     // Phase 2: wait for the sync signal before playing
     if (s_boot_video_ready && !s_boot_video_active) {
         bool should_start = false;
-        uint8_t role = nvs_cfg_get()->device_role;
+        uint8_t role = MULTIGAUGE_ENABLED ? nvs_cfg_get()->device_role : ESPNOW_ROLE_STANDALONE;
         if (role == ESPNOW_ROLE_STANDALONE) {
             // standalone: play directly
             should_start = true;
@@ -633,7 +633,7 @@ void ui_ext_intro_tick(bool is_slave)
 
         if (!is_slave || in_showroom_intro) {
             if (s_intro_step == 0) {
-                if (in_showroom_intro || (intro_en == 1 && espnow_master_online_slaves() > 0)) {
+                if (in_showroom_intro || (MULTIGAUGE_ENABLED && intro_en && espnow_master_online_slaves() > 0)) {
                     s_intro_start_us = now_us;
                     s_intro_step = 1;
                 } else if ((intro_en != 1 && boot_el > 1000000) ||
@@ -794,7 +794,7 @@ bool ui_ext_rpm_warn_possible(void)
 {
     const nvs_user_cfg_t *cfg = nvs_cfg_get();
     return cfg->rpm_warn_anim_en ||
-           (cfg->device_role != ESPNOW_ROLE_STANDALONE &&
+           (MULTIGAUGE_ENABLED && cfg->device_role != ESPNOW_ROLE_STANDALONE &&
             (cfg->rpm_warn_linked_en || espnow_link_linktest_active()));
 }
 
@@ -804,8 +804,8 @@ void ui_ext_rpm_flash_tick(uint16_t usRpm, bool in_sweep)
     uint16_t warn_thresh = RPM_REDLINE; // yellow line is text-only; flash remains fixed at the 7000 rpm redline
     // Linked flash and FLASH ANIM are mutually exclusive (the settings page ensures at most one is on); with linked on, the at-threshold strobe does not depend on anim_en.
     // While a link test is running (linktest_active), this unit renders even if LINKED FLASH is off locally, so the all-gauge sync test works.
-    bool linked_on = (user_cfg->rpm_warn_linked_en || espnow_link_linktest_active()) &&
-                     (user_cfg->device_role != ESPNOW_ROLE_STANDALONE);
+    bool linked_on = MULTIGAUGE_ENABLED && user_cfg->device_role != ESPNOW_ROLE_STANDALONE &&
+                     (user_cfg->rpm_warn_linked_en || espnow_link_linktest_active());
 
     // The linked-test RPM ramp is written by the master into the RPM override layer and broadcast via ESP-NOW; usRpm is the synced value, identical on all three gauges
     bool over = (!in_sweep && (user_cfg->rpm_warn_anim_en || linked_on) && usRpm >= warn_thresh);

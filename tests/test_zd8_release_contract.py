@@ -55,9 +55,6 @@ def extract(source, selector):
         return (ROOT / 'tests/fixtures/zd8_profile.inc').read_text().rstrip() + ','
     if selector == 'gear_timing':
         return '\n'.join(re.findall(r'^#define (?:DIRECT_GEAR_STALE_MS|GEAR_\w+)\s+\d+', source, re.M))
-    if selector == 'oil_filter':
-        body = function(source, 'default_on_parsed_oil_temp')
-        return body[body.index('    const vehicle_override_t *ov ='):]
     return function(source, selector)
 
 
@@ -88,6 +85,13 @@ class Zd8ReleaseContractTest(unittest.TestCase):
                 if item['path'] == 'main/app_obd_dsp/fuel_estimator.c':
                     for name, expected in FUEL_CUT_SHA256.items():
                         self.assertEqual(digest(function(source, name)), expected)
+                    continue
+                # 4.1.8 removes the two legacy oil helpers. The host integration
+                # test checks direct readings, calibration and expiry on MT/AT.
+                if item['selector'] in ('oil_filter', 'obd_data_set_oil_temp_with_offset'):
+                    self.assertNotIn('s_oil_filtered', source)
+                    self.assertNotIn('s_oil_pending', source)
+                    self.assertNotIn('obd_data_set_oil_temp_with_offset', source)
                     continue
                 expected = UPDATED_METHOD_SHA256.get(item['selector'], item['sha256'])
                 self.assertEqual(digest(extract(source, item['selector'])), expected,

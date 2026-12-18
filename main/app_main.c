@@ -435,9 +435,13 @@ void app_main(void)
              user_cfg->vehicle_profile_idx, vehicle_profile_get_active()->name,
              stat->odometer_m, stat->trip_m, stat->max_speed_kmh, stat->avg_speed_kmh, stat->run_time_s);
 
-    uint8_t dev_role = user_cfg->device_role;
-#ifdef ESPNOW_FORCE_SLAVE
-    dev_role = ESPNOW_ROLE_SLAVE;
+#if !MULTIGAUGE_ENABLED
+    _Static_assert(MULTIGAUGE_LOCKED_ROLE == ESPNOW_ROLE_STANDALONE, "Single-gauge build");
+    const uint8_t dev_role = MULTIGAUGE_LOCKED_ROLE;
+#elif defined(ESPNOW_FORCE_SLAVE)
+    const uint8_t dev_role = ESPNOW_ROLE_SLAVE;
+#else
+    const uint8_t dev_role = user_cfg->device_role;
 #endif
     // Reserve core statistics before display DMA and radio allocations. A
     // missing task must never leave an apparently working gauge without trips.

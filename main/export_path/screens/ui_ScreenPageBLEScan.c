@@ -24,7 +24,10 @@ static lv_obj_t *s_saved_panel = NULL;      // saved device panel
 static lv_obj_t *s_label_saved_hdr = NULL;  // "SAVED" sub-header
 static lv_obj_t *s_saved_name_lbl = NULL;   // saved device name label
 static bool s_scanning = false;
-static bool s_slave_mode = false;           // true=slave pairing with a master, false=OBD device scan (original logic)
+static bool pairing_with_master(void)
+{
+    return MULTIGAUGE_ENABLED && nvs_cfg_get()->device_role == ESPNOW_ROLE_SLAVE;
+}
 
 // Slave mode: parallel table mapping scan list button index -> corresponding device MAC (one-to-one with the s_list child order)
 static uint8_t s_gauge_macs[GAUGE_PAIR_SCAN_MAX_DEVICES][6];
@@ -127,7 +130,7 @@ static void on_device_selected(lv_event_t *e) {
 
     const char *name = lv_label_get_text(lbl);
 
-    if (s_slave_mode) {
+    if (pairing_with_master()) {
         uint32_t idx = lv_obj_get_index(btn);
         if (idx >= (uint32_t)s_gauge_mac_count) return;
         uint8_t mac[6];
@@ -204,7 +207,7 @@ static void on_pair_result(bool ok, const char *name, const uint8_t mac[6]) {
 
 // Delete the saved device
 static void on_saved_device_delete(lv_event_t *e) {
-    if (s_slave_mode) {
+    if (pairing_with_master()) {
         espnow_link_unbind_master();
         nvs_user_cfg_t cfg = *nvs_cfg_get();
         cfg.ble_device_name[0] = '\0';
@@ -226,7 +229,7 @@ static void on_saved_device_delete(lv_event_t *e) {
     if (s_label_saved_hdr) lv_obj_add_flag(s_label_saved_hdr, LV_OBJ_FLAG_HIDDEN);
     if (s_label_status)   lv_label_set_text(s_label_status, "Saved device removed");
 
-    if (s_slave_mode) {
+    if (pairing_with_master()) {
         s_scanning = false;   // the native scan window expiry does not reset via callback; reset before forcing a rescan (same reason as on_pair_result)
         start_scan();         // Slave: rescan immediately after deleting the binding, so a new master can be paired
     }
@@ -240,7 +243,7 @@ static void start_scan(void) {
     if (s_label_status) lv_label_set_text(s_label_status, "Scanning...");
     if (s_spinner) lv_obj_clear_flag(s_spinner, LV_OBJ_FLAG_HIDDEN);
 
-    if (s_slave_mode) {
+    if (pairing_with_master()) {
         s_gauge_mac_count = 0;
         gauge_pair_ble_scan_start(15, scan_result_cb_gauge);
     } else {
@@ -251,7 +254,6 @@ static void start_scan(void) {
 
 void ui_ScreenPageBLEScan_screen_init(void)
 {
-    s_slave_mode = (nvs_cfg_get()->device_role == ESPNOW_ROLE_SLAVE);
 
     ui_ScreenPageBLEScan = lv_obj_create(NULL);
     lv_obj_clear_flag(ui_ScreenPageBLEScan, LV_OBJ_FLAG_SCROLLABLE);
@@ -265,7 +267,7 @@ void ui_ScreenPageBLEScan_screen_init(void)
 
     // Title
     lv_obj_t *label_title = lv_label_create(ui_ScreenPageBLEScan);
-    lv_label_set_text(label_title, s_slave_mode ? "FIND MASTER" : "BLE SCAN");
+    lv_label_set_text(label_title, pairing_with_master() ? "FIND MASTER" : "BLE SCAN");
     lv_obj_set_style_text_font(label_title, &ui_font_FontTypoderSize20, LV_PART_MAIN);
     lv_obj_set_style_text_color(label_title, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
     lv_obj_align(label_title, LV_ALIGN_TOP_MID, 0, 30);
@@ -289,7 +291,7 @@ void ui_ScreenPageBLEScan_screen_init(void)
     // ==== SAVED DEVICE SECTION ====
     const nvs_user_cfg_t *saved_cfg = nvs_cfg_get();
     bool has_saved;
-    if (s_slave_mode) {
+    if (pairing_with_master()) {
         const uint8_t *bound_mac = espnow_link_get_bound_master_mac();
         has_saved = (bound_mac[0] | bound_mac[1] | bound_mac[2] | bound_mac[3] | bound_mac[4] | bound_mac[5]) != 0;
     } else {

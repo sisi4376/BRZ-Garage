@@ -568,10 +568,12 @@ static void prepare_device_info_manifest(void)
 static void build_adv_identity(void)
 {
     const nvs_user_cfg_t *cfg = nvs_cfg_get();
-    if (cfg->device_role == ESPNOW_ROLE_MASTER) {
+    // Preserve the phone-facing name across a single-gauge firmware upgrade.
+    if (cfg->device_role != ESPNOW_ROLE_SLAVE) {
         uint8_t mac[6] = {0};
         esp_read_mac(mac, ESP_MAC_WIFI_STA);
-        memcpy(s_pair_mac, mac, sizeof(s_pair_mac));
+        if (cfg->device_role == ESPNOW_ROLE_MASTER) memcpy(s_pair_mac, mac, sizeof(s_pair_mac));
+        else memset(s_pair_mac, 0, sizeof(s_pair_mac));
         snprintf(s_adv_name, sizeof(s_adv_name), "SkyGauge-%02X%02X", mac[4], mac[5]);
     } else {
         memset(s_pair_mac, 0, sizeof(s_pair_mac));
@@ -1208,17 +1210,17 @@ static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble
             }
         }
         prepare_device_info_manifest();
-        bool is_master = (nvs_cfg_get()->device_role == ESPNOW_ROLE_MASTER);
+        bool keep_pair_table = (nvs_cfg_get()->device_role != ESPNOW_ROLE_SLAVE);
         if (s_rc_enabled) {
             // Full mode: create all 4 services (RC → Pair → Info → OTA)
             request_adv_config();
             esp_ble_gatts_create_attr_tab(s_gatt_db, gatts_if, IDX_NB, 0);
             ESP_LOGD(RC_TAG, "GATTS registered (adv name=%s), waiting for adv+attr table", s_adv_name);
-        } else if (is_master) {
-            // Master minimal mode: advertise with Pair service so slaves can discover and pair
+        } else if (keep_pair_table) {
+            // Keep the existing GATT handle order for phones. Standalone returns a zero MAC.
             request_adv_config();
             esp_ble_gatts_create_attr_tab(s_gatt_db_pair, gatts_if, IDX_PAIR_NB, 1);
-            ESP_LOGI(RC_TAG, "GATTS registered (Master mode: Pair+Info+OTA, adv on, name=%s)", s_adv_name);
+            ESP_LOGI(RC_TAG, "GATTS registered (minimal: Pair+Info+OTA, adv on, name=%s)", s_adv_name);
         } else {
             // Remain discoverable when the phone arrives after boot.
             request_adv_config();

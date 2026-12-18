@@ -67,19 +67,12 @@ const vehicle_profile_t *vehicle_profile_get(uint8_t index) { return &s_profiles
 const vehicle_profile_t *vehicle_profile_get_active(void) { return &s_profiles[active]; }
 const oil_temp_strategy_t *vehicle_profile_get_oil_temp_strategy(void)
 { return &s_profiles[active].oil_temp_strategy; }
-const vehicle_override_t *vehicle_profile_get_override(void)
-{
-    for (unsigned i=0; i<sizeof(s_vehicle_overrides)/sizeof(s_vehicle_overrides[0]); ++i)
-        if (!strcmp(s_vehicle_overrides[i].match_name, s_profiles[active].name))
-            return &s_vehicle_overrides[i];
-    return NULL;
-}
+/* PROFILE_OVERRIDE */
 float vehicle_profile_calc_constant(const vehicle_profile_t *p)
 { return 1.0f / (0.377f * p->tire_rolling_radius_m); }
 void nvs_stat_update_speed(uint8_t v, uint32_t d) { (void)v; (void)d; }
 void nvs_fuel_update(const fuel_sample_t *s, uint32_t d) { (void)s; (void)d; }
 int nvs_fuel_save(void) { return 0; }
-static inline int16_t oil_f2i(float f) { return (int16_t)(f + 0.5f); }
 static void xTaskNotify(TaskHandle_t task, int value, int action)
 {
     (void)task; (void)value; (void)action;
@@ -238,12 +231,25 @@ int main(void)
     assert(!elm327_ble_send_ascii_blocking("21 01\r") && !s_expect_mode21);
     send_ok = true;
 
-    // ZD8 keeps its standard formula/filter and existing cache lifetime.
-    init_profile(4);
-    assert(!s_elm_profile->can_broadcast_mode && s_oil_formula_pri->type == OIL_STD_PID);
-    default_on_parsed_oil_temp(100); expect_oil(100);
-    default_on_parsed_oil_temp(102); expect_oil(101);
-    test_now += 20000; expect_oil(101);
+    // Both ZD8 transmissions publish the current calibrated PID with no ramp.
+    const int zd8[] = {VEHICLE_PROFILE_ZD8_INDEX, VEHICLE_PROFILE_ZD8_AT_INDEX};
+    for (unsigned i = 0; i < 2; ++i) {
+        init_profile(zd8[i]);
+        assert(!s_elm_profile->can_broadcast_mode && s_oil_formula_pri->type == OIL_STD_PID);
+        default_on_parsed_oil_temp(100); expect_oil(100);
+        default_on_parsed_oil_temp(102); expect_oil(102);
+        default_on_parsed_oil_temp(117); expect_oil(117);
+        default_on_parsed_oil_temp(151); expect_oil(151);
+        default_on_parsed_oil_temp(215); expect_oil(215);
+        default_on_parsed_oil_temp((uint32_t)-40); expect_oil(-40);
+        s_oil_temp_offset = -2;
+        default_on_parsed_oil_temp((uint32_t)-10); expect_oil(-12);
+        s_oil_temp_offset = 0;
+        test_now += 15000; expect_oil(-12);
+        default_on_parsed_oil_temp(216);
+        default_on_parsed_oil_temp((uint32_t)-41);
+        test_now++; expect_oil(-100);
+    }
     init_profile(1); default_on_parsed_oil_temp(117); expect_oil(117);
     init_profile(4); expect_oil(-100);
     assert(parsed_ok > 0 && parsed_ok == valid_count);

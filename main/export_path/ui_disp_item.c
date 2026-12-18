@@ -188,51 +188,12 @@ static void disp_item_set_value_color_throttled(lv_obj_t *label, disp_item_t ite
     }
 }
 
-// Adaptive step: diff ≤ threshold steps by ±1, diff > threshold approaches proportionally
-static int32_t anim_step_i32(int32_t displayed, int32_t target, int32_t threshold)
+void disp_item_update(lv_obj_t *label, disp_item_t item, int32_t raw, bool valid)
 {
-    int32_t diff = target - displayed;
-    if (diff == 0) return displayed;
-    int32_t abs_diff = (diff > 0) ? diff : -diff;
-    int32_t step = (diff > 0) ? 1 : -1;
-
-    if (abs_diff > threshold) {
-        int32_t rapid = abs_diff / 3;     // eat ~33% of the gap per tick
-        if (rapid < 2) rapid = 2;          // minimum 2 steps
-        if (rapid > abs_diff) rapid = abs_diff;
-        step = (diff > 0) ? rapid : -rapid;
-    }
-    return displayed + step;
-}
-
-void disp_item_update(int32_t *state, lv_obj_t *label, disp_item_t item,
-                      int32_t raw, bool valid, int32_t threshold)
-{
-    bool was_placeholder;
-    bool color_dirty = false;
-
-    if (!state || !label) return;
-    int32_t previous = *state;
-    was_placeholder = (strcmp(lv_label_get_text(label), "--") == 0);
-    if (valid) {
-        // RPM is output directly, without the +1/+1 stepping animation: large range and fast changes — smoothing would just look "stuck"
-        *state = (item == DISP_ITEM_RPM || item == DISP_ITEM_IGN) ? raw : anim_step_i32(*state, raw, threshold);
-    }
-    // invalid: keep *state unchanged, avoiding a climb from 0 when data returns
-    // Only rebuild the label text when the rendered value actually changed; color follows
-    // the same dirty path to avoid redundant style invalidations.
-    if (!valid) {
-        if (!was_placeholder) {
-            disp_item_set_text(label, item, *state, false);
-            color_dirty = true;
-        }
-    } else if (was_placeholder || *state != previous || item == DISP_ITEM_IGN) {
-        disp_item_set_text(label, item, *state, valid);
-        color_dirty = true;
-    }
-    if (color_dirty || (valid && (item == DISP_ITEM_OILP || item == DISP_ITEM_BKT))) {
-        disp_item_set_value_color_throttled(label, item, *state, valid);
-    }
+    // Both helpers skip redundant LVGL writes. Recheck alarms even when
+    // the formatted digits are unchanged (rounding or a new threshold).
+    disp_item_set_text(label, item, raw, valid);
+    disp_item_set_value_color_throttled(label, item, raw, valid);
 }
 
 const char *ui_disp_item_name(uint8_t item)

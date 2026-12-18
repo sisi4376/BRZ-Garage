@@ -12,10 +12,9 @@
 #define TRIP_MERGE_TIMEOUT_EDITABLE 0
 #define TRIP_MERGE_TIMEOUT_LOCKED_MIN 15U
 
-/* Keep the MultiGauge page visible, but freeze this BRZ build to the current
- * installed primary-gauge configuration. Values match espnow_link role IDs. */
-#define MULTIGAUGE_SETTINGS_EDITABLE 0
-#define MULTIGAUGE_LOCKED_ROLE 0U       /* MASTER */
+/* Single-gauge builds ignore saved roles. Values match espnow_link role IDs. */
+#define MULTIGAUGE_ENABLED 0
+#define MULTIGAUGE_LOCKED_ROLE 2U       /* STANDALONE */
 #define MULTIGAUGE_LOCKED_POSITION 1U
 #define MULTIGAUGE_LOCKED_INTRO 2U      /* VIDEO */
 
@@ -222,7 +221,7 @@ esp_err_t nvs_fuel_save(void);
 /* Observe the already-decoded fuel-level PID. This performs only bounded RAM
  * arithmetic under the existing statistics mutex; flash is saved later by
  * the statistics task, never by the ELM327 receive callback. */
-void nvs_refuel_observe_fuel_level(uint16_t percent_x100);
+void nvs_refuel_observe_fuel_level(uint16_t percent_x100, uint16_t raw_x100, bool new_window);
 void nvs_refuel_get_meta(nvs_refuel_meta_t *out);
 size_t nvs_refuel_read_after(uint32_t after_id, nvs_refuel_record_t *out,
                              size_t max_records);

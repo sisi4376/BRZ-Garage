@@ -22,6 +22,7 @@
 #include "app_obd_dsp/ota_wifi_server.h"
 #include "bsp_obd_dsp/elm327_ble_client.h"
 #include "bsp_obd_dsp/espnow_link.h"
+#include "bsp_obd_dsp/nvs_storage.h"
 
 #define OTA_TAG "ota_update"
 
@@ -819,7 +820,7 @@ static void start_wifi_ota(void)
      * write sent after the user confirms in the non-exported phone service.
      * Merely connecting, syncing or scanning versions never enters OTA. */
     elm327_ble_pause_for_ota();
-    espnow_link_pause_for_ota();
+    if (MULTIGAUGE_ENABLED) espnow_link_pause_for_ota();
 
     /* BLE and WiFi share both the 2.4 GHz radio and scarce internal DRAM on
      * ESP32-S3.  Keeping Bluedroid alive here made SoftAP startup fail on the

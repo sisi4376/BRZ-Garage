@@ -27,6 +27,29 @@ class FuelEstimatorTests(unittest.TestCase):
             result = subprocess.run([executable], check=True, capture_output=True, text=True)
             self.assertEqual(result.stdout.count("PASS:"), 9)
 
+    def test_level_filter_and_refuel_confirmation(self):
+        compiler = self._compiler()
+        if not compiler:
+            self.skipTest("A host C compiler is required")
+        env = os.environ.copy()
+        env["PATH"] = str(Path(compiler).parent) + os.pathsep + env.get("PATH", "")
+        cache = (ROOT / "main/app_obd_dsp/obd_data_cache.c").read_text(encoding="utf-8")
+        storage = (ROOT / "main/bsp_obd_dsp/nvs_storage.c").read_text(encoding="utf-8")
+        code = (ROOT / "tests/fuel_level_host_test.c").read_text(encoding="utf-8")
+        code = code.replace("/* OBSERVER */", storage[storage.index("void nvs_refuel_observe_fuel_level("):
+                                                     storage.index("void nvs_refuel_get_meta(")])
+        code = code.replace("/* CACHE_STATE */", cache[cache.index("static TickType_t s_fuel_rate_last_tick"):
+                                                      cache.index("static uint32_t s_factory_odometer_x10_km;")])
+        code = code.replace("/* CACHE */", cache[cache.index("void obd_data_reset_fuel_inputs("):
+                                                cache.index("void obd_data_set_factory_odometer_x10_km(")])
+        with tempfile.TemporaryDirectory(prefix="fuel-level-") as tmp:
+            source = Path(tmp) / "level.c"
+            source.write_text(code, encoding="utf-8")
+            exe = Path(tmp) / "level.exe"
+            subprocess.run([compiler, "-std=c11", "-Wall", "-Itests/host_stubs", str(source),
+                            "-o", str(exe)], cwd=ROOT, env=env, check=True)
+            subprocess.run([str(exe)], env=env, check=True)
+
     def test_delayed_phone_time_anchor(self):
         compiler = self._compiler()
         if not compiler:
@@ -83,8 +106,8 @@ class FuelEstimatorTests(unittest.TestCase):
         header = (ROOT / "main/bsp_obd_dsp/nvs_storage.h").read_text(encoding="utf-8")
         self.assertIn("#define TRIP_MERGE_TIMEOUT_EDITABLE 0", header)
         self.assertIn("#define TRIP_MERGE_TIMEOUT_LOCKED_MIN 15U", header)
-        self.assertIn("#define MULTIGAUGE_SETTINGS_EDITABLE 0", header)
-        self.assertIn("#define MULTIGAUGE_LOCKED_ROLE 0U", header)
+        self.assertIn("#define MULTIGAUGE_ENABLED 0", header)
+        self.assertIn("#define MULTIGAUGE_LOCKED_ROLE 2U", header)
         self.assertIn("#define MULTIGAUGE_LOCKED_POSITION 1U", header)
         self.assertIn("#define MULTIGAUGE_LOCKED_INTRO 2U", header)
         self.assertIn("normalized.device_role = MULTIGAUGE_LOCKED_ROLE", storage)

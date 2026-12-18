@@ -25,7 +25,7 @@ void vehicle_profile_set_gear_source(const vehicle_profile_t *source)
         obd_data_reset_gear();
 }
 
-static bool s_oil_temp_is_zc6;
+static bool s_oil_temp_expires;
 static TickType_t s_oil_temp_tick;
 static int16_t  s_intake_temp = -40;
 static int16_t  s_load_pct = -1;
@@ -46,6 +46,9 @@ enum { FI_RPM, FI_SPEED, FI_MAF, FI_AFR, FI_LOAD, FI_TPS, FI_RATE, FI_STATUS, FI
 static TickType_t s_fuel_ticks[FI_COUNT];
 static bool s_fuel_seen[FI_COUNT];
 static uint8_t s_fuel_status;
+#define FUEL_LEVEL_MAX_AGE_TICKS pdMS_TO_TICKS(90000)
+static uint16_t s_level_history[2];
+static uint8_t s_level_count;
 static int16_t s_fuel_level_x100 = -1;
 static TickType_t s_fuel_level_tick;
 static uint32_t s_fuel_level_sequence;
@@ -118,7 +121,7 @@ void obd_data_reset_temp_cache(void)
     portENTER_CRITICAL(&s_mux);
     s_coolant_temp = -40;
     s_oil_temp = -100;
-    s_oil_temp_is_zc6 = false;
+    s_oil_temp_expires = false;
     s_intake_temp = -40;
     portEXIT_CRITICAL(&s_mux);
 }
@@ -127,7 +130,7 @@ void obd_data_set_oil_temp_invalid(void)
 {
     portENTER_CRITICAL(&s_mux);
     s_oil_temp = -100;
-    s_oil_temp_is_zc6 = false;
+    s_oil_temp_expires = false;
     portEXIT_CRITICAL(&s_mux);
 }
 
@@ -251,16 +254,16 @@ void obd_data_set_oil_temp(int16_t temp)
     if (temp < -20 || temp > 150) return;
     portENTER_CRITICAL(&s_mux);
     s_oil_temp = temp;
-    s_oil_temp_is_zc6 = false;
+    s_oil_temp_expires = false;
     portEXIT_CRITICAL(&s_mux);
 }
 
-void obd_data_set_zc6_oil_temp(int16_t temp)
+void obd_data_set_local_oil_temp(int16_t temp)
 {
     if (temp < -40 || temp > 215) return;
     portENTER_CRITICAL(&s_mux);
     s_oil_temp = temp;
-    s_oil_temp_is_zc6 = true;
+    s_oil_temp_expires = true;
     s_oil_temp_tick = xTaskGetTickCount();
     portEXIT_CRITICAL(&s_mux);
 }
@@ -270,13 +273,13 @@ void obd_data_set_synced_zc6_oil_temp(int16_t temp)
     if (temp != -100 && (temp < -40 || temp > 215)) return;
     portENTER_CRITICAL(&s_mux);
     s_oil_temp = temp;
-    s_oil_temp_is_zc6 = false; // the master owns freshness; invalid is relayed as -100
+    s_oil_temp_expires = false; // the master owns freshness; invalid is relayed as -100
     portEXIT_CRITICAL(&s_mux);
 }
 
 static int16_t oil_temp_locked(TickType_t now)
 {
-    return s_oil_temp_is_zc6 &&
+    return s_oil_temp_expires &&
         (TickType_t)(now - s_oil_temp_tick) > pdMS_TO_TICKS(15000)
         ? -100 : s_oil_temp;
 }
@@ -583,23 +586,44 @@ void obd_data_reset_fuel_inputs(void)
     for (unsigned i = 0; i < FI_COUNT; ++i) s_fuel_seen[i] = false;
     s_fuel_status = 0;
     s_fuel_level_x100 = -1;
+    s_level_count = 0;
     s_fuel_rate_last_tick = 0;
     portEXIT_CRITICAL(&s_mux);
 }
 
+static uint16_t median_level(uint16_t a, uint16_t b, uint16_t c)
+{
+    uint16_t lo = a < b ? a : b;
+    uint16_t hi = a > b ? a : b;
+    return c < lo ? lo : (c > hi ? hi : c);
+}
+
 void obd_data_set_fuel_level_x100(uint16_t percent_x100)
 {
-    bool valid;
+    // Only actual PID samples advance the window. Never seed the persistent
+    // refuel baseline with a single unconfirmed reading after reconnect.
     portENTER_CRITICAL(&s_mux);
-    s_fuel_level_x100 = percent_x100 <= 10000 ? (int16_t)percent_x100 : -1;
-    s_fuel_level_tick = xTaskGetTickCount();
-    valid = s_fuel_level_x100 >= 0;
-    if (valid) {
-        ++s_fuel_level_sequence;
-        if (s_fuel_level_sequence == 0) ++s_fuel_level_sequence;
+    TickType_t now = xTaskGetTickCount();
+    if (percent_x100 > 10000 || (TickType_t)(now - s_fuel_level_tick) > FUEL_LEVEL_MAX_AGE_TICKS) {
+        s_level_count = 0;
+        s_fuel_level_x100 = -1;
     }
+    s_fuel_level_tick = now;
+    if (s_level_count < 2) {
+        if (percent_x100 <= 10000) s_level_history[s_level_count++] = percent_x100;
+        portEXIT_CRITICAL(&s_mux);
+        return;
+    }
+
+    bool new_window = s_fuel_level_x100 < 0;
+    uint16_t level = median_level(s_level_history[0], s_level_history[1], percent_x100);
+    s_level_history[0] = s_level_history[1];
+    s_level_history[1] = percent_x100;
+    s_fuel_level_x100 = level;
+    if (++s_fuel_level_sequence == 0) ++s_fuel_level_sequence;
     portEXIT_CRITICAL(&s_mux);
-    if (valid) nvs_refuel_observe_fuel_level(percent_x100);
+
+    nvs_refuel_observe_fuel_level(level, percent_x100, new_window);
 }
 
 uint32_t obd_data_get_fuel_level_sequence(void)
@@ -614,7 +638,7 @@ uint32_t obd_data_get_fuel_level_sequence(void)
 int16_t obd_data_get_fuel_level_x100(void)
 {
     portENTER_CRITICAL(&s_mux);
-    int16_t level = (TickType_t)(xTaskGetTickCount() - s_fuel_level_tick) <= pdMS_TO_TICKS(90000)
+    int16_t level = (TickType_t)(xTaskGetTickCount() - s_fuel_level_tick) <= FUEL_LEVEL_MAX_AGE_TICKS
         ? s_fuel_level_x100 : -1;
     portEXIT_CRITICAL(&s_mux);
     return level;

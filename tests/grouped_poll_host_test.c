@@ -13,7 +13,15 @@ static void elm327_ble_send_ascii_blocking(const char *command)
 }
 
 #include "export_path/ui_rounding.h"
-typedef struct { char text[32]; } lv_obj_t;
+typedef uint32_t lv_color_t;
+typedef struct { char text[32]; lv_color_t color; } lv_obj_t;
+static int16_t threshold = INT16_MAX;
+#define lv_color_hex(x) (x)
+#define lv_color_to32(x) (x)
+#define nvs_chart_alarm_get(item) threshold
+#define lv_tick_get() 100U
+#define lv_obj_get_style_text_color(label, part) ((label)->color)
+#define lv_obj_set_style_text_color(label, value, part) ((label)->color = (value))
 static const char *lv_label_get_text(lv_obj_t *label) { return label->text; }
 static void lv_label_set_text(lv_obj_t *label, const char *value)
 {
@@ -31,6 +39,22 @@ int main(void)
         disp_item_set_text(&label, DISP_ITEM_IGN, raw[i], raw[i] != INT16_MIN);
         assert(strcmp(label.text, angles[i]) == 0);
     }
+    threshold = 100;
+    disp_item_update(&label, DISP_ITEM_OIL, 99, true);
+    assert(!strcmp(label.text, "99") && label.color == 0xFFFFFF);
+    disp_item_update(&label, DISP_ITEM_OIL, 102, true);
+    assert(!strcmp(label.text, "102") && label.color == 0xFF4D4D);
+    threshold = 110;
+    disp_item_update(&label, DISP_ITEM_OIL, 102, true);
+    assert(label.color == 0xFFFFFF);
+    disp_item_update(&label, DISP_ITEM_SPEED, 0, true);
+    assert(!strcmp(label.text, "0"));
+    disp_item_update(&label, DISP_ITEM_OIL, -100, false);
+    assert(!strcmp(label.text, "--"));
+    disp_item_update(&label, DISP_ITEM_OIL, -10, true);
+    assert(!strcmp(label.text, "-10"));
+    disp_item_update(&label, DISP_ITEM_BAT, 13850, true);
+    assert(!strcmp(label.text, "13.9"));
     const uint8_t group_b[] = {0x0C, 0x0D, 0x10, 0x44, 0x0E, 0x0F};
     obd_group_value_t values[6];
     const char *numbered = "010\r0: 41 0C 0C 80 0D 20\r1: 10 01 F4 44 80 00 0E\r2: 7F 0F 44\r>";

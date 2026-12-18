@@ -710,10 +710,10 @@ esp_err_t nvs_storage_init(void)
         }
     }
 
-#if !MULTIGAUGE_SETTINGS_EDITABLE
+#if !MULTIGAUGE_ENABLED
     /* Normalize both runtime and persisted values. This prevents an older NVS
      * selection or any remaining internal setter from changing the frozen
-     * primary-gauge role after a reboot. */
+     * standalone role after a reboot. */
     if (s_cfg.device_role != MULTIGAUGE_LOCKED_ROLE) {
         s_cfg.device_role = MULTIGAUGE_LOCKED_ROLE;
         save_blob(NS_CFG, KEY_CFG, &s_cfg, sizeof(s_cfg));
@@ -834,7 +834,7 @@ esp_err_t nvs_cfg_set(const nvs_user_cfg_t *cfg)
 #if !TRIP_MERGE_TIMEOUT_EDITABLE
     normalized.trip_merge_timeout_min = TRIP_MERGE_TIMEOUT_LOCKED_MIN;
 #endif
-#if !MULTIGAUGE_SETTINGS_EDITABLE
+#if !MULTIGAUGE_ENABLED
     normalized.device_role = MULTIGAUGE_LOCKED_ROLE;
 #endif
     if(memcmp(&normalized,&s_cfg,sizeof(s_cfg))==0) return ESP_OK;
@@ -887,14 +887,14 @@ void nvs_chart_alarm_set(uint8_t item, int16_t raw_threshold){
 
 /* Multi-gauge boot animation settings */
 uint8_t nvs_intro_enable_get(void){
-#if !MULTIGAUGE_SETTINGS_EDITABLE
+#if !MULTIGAUGE_ENABLED
     return MULTIGAUGE_LOCKED_INTRO;
 #else
     return s_mg.intro_enable;
 #endif
 }
 void nvs_intro_enable_set(uint8_t en){
-#if !MULTIGAUGE_SETTINGS_EDITABLE
+#if !MULTIGAUGE_ENABLED
     en = MULTIGAUGE_LOCKED_INTRO;
 #endif
     if(en > 4) return;
@@ -903,14 +903,14 @@ void nvs_intro_enable_set(uint8_t en){
     save_blob(NS_CFG, KEY_MG_EXTRA, &s_mg, sizeof(s_mg));
 }
 uint8_t nvs_device_position_get(void){
-#if !MULTIGAUGE_SETTINGS_EDITABLE
+#if !MULTIGAUGE_ENABLED
     return MULTIGAUGE_LOCKED_POSITION;
 #else
     return s_mg.device_position;
 #endif
 }
 void nvs_device_position_set(uint8_t pos){
-#if !MULTIGAUGE_SETTINGS_EDITABLE
+#if !MULTIGAUGE_ENABLED
     pos = MULTIGAUGE_LOCKED_POSITION;
 #endif
     if(pos < 1 || pos > 3) return;
@@ -1143,10 +1143,15 @@ void nvs_fuel_get_snapshot(nvs_fuel_snapshot_t *out)
     xSemaphoreGive(s_mux);
 }
 
-void nvs_refuel_observe_fuel_level(uint16_t percent_x100)
+void nvs_refuel_observe_fuel_level(uint16_t percent_x100, uint16_t raw_x100, bool new_window)
 {
     if (!s_mux || percent_x100 > 10000U) return;
     xSemaphoreTake(s_mux, portMAX_DELAY);
+    if (new_window) {
+        // Keep the pre-stop baseline so refuelling with the ignition off works.
+        s_refuel.candidate_count = 0;
+        s_refuel.candidate_base_x100 = UINT16_MAX;
+    }
     if (s_refuel.last_level_x100 == UINT16_MAX) {
         s_refuel.last_level_x100 = percent_x100;
         s_refuel_dirty = true;
@@ -1166,14 +1171,16 @@ void nvs_refuel_observe_fuel_level(uint16_t percent_x100)
         /* With the nominal 50 L tank, 0.01% equals 5 ml. Keep the comparison
          * in fuel-level units so the existing two-sample debounce is unchanged. */
         uint16_t threshold_x100 = s_cfg.refuel_detect_threshold_ml / 5U;
-        if (increase >= threshold_x100) {
+        // Rolling medians overlap. Require the current raw sample to
+        // corroborate each rise so an old high cannot count twice.
+        if (increase >= threshold_x100 && raw_x100 >= s_refuel.last_level_x100 + threshold_x100) {
             if (s_refuel.candidate_base_x100 != s_refuel.last_level_x100) {
                 s_refuel.candidate_base_x100 = s_refuel.last_level_x100;
                 s_refuel.candidate_count = 1;
             } else if (s_refuel.candidate_count < UINT8_MAX) {
                 ++s_refuel.candidate_count;
             }
-            /* Require two independent PID samples (normally 30 s apart). */
+            /* Require two consecutive confirmations. */
             if (s_refuel.candidate_count >= 2U) {
                 uint32_t added_ml = (uint32_t)increase * 5U; /* nominal 50 L tank */
                 if (added_ml > UINT16_MAX) added_ml = UINT16_MAX;

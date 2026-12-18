@@ -184,7 +184,7 @@ static struct {
     uint32_t mode10_fail;
     uint32_t mode11_fail;
     int16_t last_raw_temp; // raw temperature (unfiltered)
-    int16_t last_filtered_temp; // filtered temperature
+    int16_t last_filtered_temp; // calibrated temperature (legacy diagnostic field)
 } s_oil_diag = {0};
 
 static int8_t s_oil_temp_offset = 0;  // user calibration offset, in °C
@@ -602,115 +602,26 @@ static void default_on_parsed_intake_temp(uint32_t intake_temp) {
     obd_data_set_intake_temp((int16_t)intake_temp);
 }
 
-// Inline helper: apply the oil-temp offset before storing
-static inline void obd_data_set_oil_temp_with_offset(int16_t temp) {
-    int16_t adjusted = temp + s_oil_temp_offset;
-    if (adjusted < -20) adjusted = -20;
-    if (adjusted > 150) adjusted = 150;
-    obd_data_set_oil_temp(adjusted);
-}
-
-// float → int16_t rounding (safe for positive values; negative-value precision is a non-issue in the oil-temp range)
-static inline int16_t oil_f2i(float f) { return (int16_t)(f + 0.5f); }
-
 static void default_on_parsed_oil_temp(uint32_t oil_temp)
 {
-    static float s_oil_filtered = -100.0f;
-    static int16_t s_oil_pending = -100;
-    static uint8_t s_oil_pending_cnt = 0;
-    const vehicle_profile_t *profile = vehicle_profile_get_active();
-    if (vehicle_profile_is_zc6_pid(profile)) {
-        int16_t raw = (int16_t)oil_temp;
-        if (raw < -40 || raw > 215) return;
-        mark_obd_sample_received();
-        int16_t adjusted = raw + s_oil_temp_offset;
-        if (adjusted < -40) adjusted = -40;
-        if (adjusted > 215) adjusted = 215;
-        s_oil_diag.last_raw_temp = raw;
-        s_oil_diag.last_filtered_temp = adjusted;
-        // Complete, validated Mode21 payloads need no adaptive byte search or
-        // repeated-value hold. The cache expires this source after three polls.
-        obd_data_set_zc6_oil_temp(adjusted);
-        return;
-    }
-    const vehicle_override_t *ov = vehicle_profile_get_override();
-    bool can_direct_oil = profile && profile->can_broadcast_mode &&
-                          can_rules_have_channel(ov, CH_OIL_TEMP);
-
-    int16_t in = (int16_t)oil_temp;
-    s_oil_diag.last_raw_temp = in;
-
-    if (in < -20 || in > 150) return;
+    // PID decoders pass signed degrees through the common uint32_t callback.
+    int32_t raw = (int32_t)oil_temp;
+    if (raw < -40 || raw > 215) return;
     mark_obd_sample_received();
-
-    if (can_direct_oil) {
+    const vehicle_profile_t *profile = vehicle_profile_get_active();
+    if (profile && profile->can_broadcast_mode &&
+        can_rules_have_channel(vehicle_profile_get_override(), CH_OIL_TEMP)) {
         s_can_oil_last_us = esp_timer_get_time();
-        s_oil_filtered = (float)in;
-        s_oil_pending = in;
-        s_oil_pending_cnt = 0;
-        s_oil_diag.last_filtered_temp = in;
-        obd_data_set_oil_temp_with_offset(in);
-        return;
     }
 
-    if (s_oil_filtered <= -40.0f) {
-        s_oil_filtered = (float)in;
-        s_oil_pending = in;
-        s_oil_pending_cnt = 1;
-        s_oil_diag.last_filtered_temp = in;
-        obd_data_set_oil_temp_with_offset(in);
-        return;
-    }
-
-    float fdiff = s_oil_filtered - (float)in;
-    int diff = (int)(fdiff >= 0 ? fdiff : -fdiff);
-
-    if (diff <= 5) {
-        s_oil_pending = -100;
-        s_oil_pending_cnt = 0;
-        s_oil_filtered = 0.65f * s_oil_filtered + 0.35f * (float)in;
-        int16_t disp = oil_f2i(s_oil_filtered);
-        s_oil_diag.last_filtered_temp = disp;
-        obd_data_set_oil_temp_with_offset(disp);
-        return;
-    }
-
-    if (diff <= 15) {
-        if (s_oil_pending == in) {
-            s_oil_pending_cnt++;
-        } else {
-            s_oil_pending = in;
-            s_oil_pending_cnt = 1;
-            return;
-        }
-        if (s_oil_pending_cnt >= 4) {
-            s_oil_filtered = 0.5f * s_oil_filtered + 0.5f * (float)in;
-            s_oil_pending = -100;
-            s_oil_pending_cnt = 0;
-            int16_t disp = oil_f2i(s_oil_filtered);
-            s_oil_diag.last_filtered_temp = disp;
-            obd_data_set_oil_temp_with_offset(disp);
-        }
-        return;
-    }
-
-    if (diff >= 20) {
-        if (s_oil_pending == in) {
-            s_oil_pending_cnt++;
-        } else {
-            s_oil_pending = in;
-            s_oil_pending_cnt = 1;
-            return;
-        }
-        if (s_oil_pending_cnt >= 3) {
-            s_oil_filtered = (float)in;
-            s_oil_pending = -100;
-            s_oil_pending_cnt = 0;
-            s_oil_diag.last_filtered_temp = in;
-            obd_data_set_oil_temp_with_offset(in);
-        }
-    }
+    int16_t adjusted = raw + s_oil_temp_offset;
+    if (adjusted < -40) adjusted = -40;
+    if (adjusted > 215) adjusted = 215;
+    s_oil_diag.last_raw_temp = raw;
+    s_oil_diag.last_filtered_temp = adjusted;
+    obd_data_set_local_oil_temp(adjusted);
 }
+
 static void default_on_parsed_load_pct(uint32_t load_pct) {
     if (load_pct <= 100) mark_obd_sample_received();
     obd_data_set_load_pct((int16_t)load_pct);

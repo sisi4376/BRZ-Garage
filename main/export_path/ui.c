@@ -207,14 +207,8 @@ static uint16_t usSaveProtTimeCnt = 0; //OBD protocol save timer
    machine is driven via ui_ext_sweep_active()/ui_ext_sweep_get_step()/ui_ext_sweep_tick(). */
 #define CHART_SAMPLE_MS 1000U
 
-/* ---- Digit-ramp animation thresholds (used by disp_item_update) ---- */
-#define ANIM_THRESH_RPM   50   // RPM diff ≤50 steps by ±1
-#define ANIM_THRESH_SPD   10   // speed diff ≤10 steps by ±1
-#define ANIM_THRESH_TEMP   5   // temperature diff ≤5 steps by ±1
-
-// Adaptive step: diff ≤ threshold steps by ±1, diff > threshold approaches proportionally
-// The RPM/Speed pages must update label + arc together, which differs from disp_item_update, so a local copy is kept
-static inline int32_t anim_step_i32(int32_t displayed, int32_t target, int32_t threshold)
+// Smooth only the graphical needle.
+static inline int32_t needle_step_i32(int32_t displayed, int32_t target, int32_t threshold)
 {
     int32_t diff = target - displayed;
     if (diff == 0) return displayed;
@@ -222,7 +216,7 @@ static inline int32_t anim_step_i32(int32_t displayed, int32_t target, int32_t t
     int32_t step = (diff > 0) ? 1 : -1;
 
     if (abs_diff > threshold) {
-        int32_t rapid = abs_diff / 2;     // eat ~50% of the gap per tick (was 33%, faster convergence)
+        int32_t rapid = abs_diff / 3;
         if (rapid < 2) rapid = 2;          // minimum 2 steps
         if (rapid > abs_diff) rapid = abs_diff;
         step = (diff > 0) ? rapid : -rapid;
@@ -291,6 +285,8 @@ void ui_needle_page_update(float sweep_ratio, int16_t clt, int16_t iat, int16_t 
     uint8_t src = needle_active_source();
     const needle_scale_meta_t *ns = &s_needle_scale_meta[src];
     static int32_t s_last_needle_meter = INT32_MIN;
+    static int32_t s_disp_needle;
+    static uint8_t s_last_needle_src = 0xFF;
 
     // Sweep self-test after connecting: the needle sweeps the full range nmin→nmax→nmin
     if (sweep_ratio >= 0.0f) {
@@ -300,6 +296,7 @@ void ui_needle_page_update(float sweep_ratio, int16_t clt, int16_t iat, int16_t 
             lv_meter_set_indicator_value(ui_NeedleMeter, ui_NeedleIndic, nval);
             s_last_needle_meter = nval;
         }
+        s_last_needle_src = 0xFF;
         disp_item_set_text(ui_NeedleValueLabel, src, nval * ns->div, true);
         return;
     }
@@ -308,17 +305,19 @@ void ui_needle_page_update(float sweep_ratio, int16_t clt, int16_t iat, int16_t 
     bool valid = disp_item_read_value(src, clt, iat, oil, load_pct, tps, bat_mv,
                                       oilp_x10, brake_x10, rpm, speed, boost_x10, afr_x100, ignition_x2, &raw);
 
-    static int32_t s_disp_needle = 0;
-    static uint8_t s_last_needle_src = 0xFF;
+    disp_item_update(ui_NeedleValueLabel, src, raw, valid);
+    if (!valid) {
+        s_last_needle_src = 0xFF;
+        return;
+    }
     if (s_last_needle_src != src) {
         s_last_needle_src = src;
-        s_disp_needle = 0;  // reset on source switch, avoiding a ramp from the old source's value
+        s_last_needle_meter = INT32_MIN;
+        s_disp_needle = raw;
+    } else {
+        int32_t threshold = (ns->nmax - ns->nmin) / 30;
+        s_disp_needle = needle_step_i32(s_disp_needle, raw, LV_MAX(2, threshold));
     }
-    /* Threshold = 3% of range: small ranges (temps) smooth by ±1, large ranges (RPM) approach proportionally */
-    int32_t needle_thresh = (ns->nmax - ns->nmin) / 30;
-    if (needle_thresh < 2) needle_thresh = 2;
-
-    disp_item_update(&s_disp_needle, ui_NeedleValueLabel, src, raw, valid, needle_thresh);
 
     // Needle position: use the smoothed value
     int32_t nval = (s_disp_needle / ns->div);
@@ -569,6 +568,7 @@ static void my_timerMain_impl(lv_timer_t * timer)
         app_event_t evt;
         while (app_event_recv(&evt)) {
             switch (evt.type) {
+#if MULTIGAUGE_ENABLED
                 case APP_EVT_ESPNOW_SYNC_SLOT:
                     ui_showroom_set_page_from_sync((int)evt.data.u8);
                     break;
@@ -583,6 +583,7 @@ static void my_timerMain_impl(lv_timer_t * timer)
                     espnow_link_apply_synced_threshold((uint16_t)evt.data.u16);
                     ui_rpm_warn_refresh_from_nvs();
                     break;
+#endif
                 case APP_EVT_PHONE_LAYOUT:
                     if (nvs_gauge_layout_set(&evt.data.layout) != ESP_OK)
                         ESP_LOGW(TAG, "Page layout save failed");
@@ -752,7 +753,7 @@ static void my_timerMain_impl(lv_timer_t * timer)
     /* ---- Sweep trigger ----
        Master: triggered the instant the ELM327 BLE connects and advances the animation itself;
        Slave: never self-triggers, driven by the master's broadcast sweep_step (espnow recv → app_event queue). */
-    bool is_slave = (user_cfg->device_role == ESPNOW_ROLE_SLAVE);
+    bool is_slave = MULTIGAUGE_ENABLED && (user_cfg->device_role == ESPNOW_ROLE_SLAVE);
     // "connected" signal: slave=master data being received, master=ELM327 BLE connected (shared by status display and the master's sweep trigger)
     bool ble_now = is_slave ? espnow_link_slave_has_data() : elm327_ble_is_connected();
     ui_ext_sweep_trigger(ble_now, is_slave);
@@ -859,12 +860,11 @@ static void my_timerMain_impl(lv_timer_t * timer)
  /*Needle page (configurable data source, sweeps along during gauge sweep)*/
     if (scr == ui_ScreenPageNeedle) {
         ui_needle_page_update(sweep_ratio, clt, iat, oil, load_pct, tps, bat_mv,
-                              oilp_x10, brake_x10, usRpm, ucSpeed, boost_x10, afr_x100, ignition_x2);
+                              oilp_x10, brake_x10, rawRpm, rawSpeed, boost_x10, afr_x100, ignition_x2);
     }
 
     /*Temp page*/
     if (scr == ui_ScreenPageTemp && ui_LabelTempValue[0]) {
-        static int32_t s_disp_temp[3] = {0};
         static uint8_t s_last_temp_map[3] = {0xFF, 0xFF, 0xFF};
         char gps_text[32];
         bool read_gps = false;
@@ -890,7 +890,6 @@ static void my_timerMain_impl(lv_timer_t * timer)
             if (s_last_temp_map[i] != map_idx) {
                 if (s_last_temp_map[i] == GAUGE_ITEM_GPS) ui_temp_gps_text(i, NULL);
                 s_last_temp_map[i] = map_idx;
-                s_disp_temp[i] = 0;
                 ui_update_metric_header(ui_LabelTempName[i], ui_LabelTempUnit[i], ui_LabelTempDot[i], item);
             }
 
@@ -900,16 +899,14 @@ static void my_timerMain_impl(lv_timer_t * timer)
                 disp_item_set_value_color(ui_LabelTempValue[i], item, sw, true);
             } else {
                 int32_t value = 0;
-                bool valid = disp_item_read_value(item, clt, iat, oil, load_pct, tps, bat_mv, oilp_x10, brake_x10, usRpm, ucSpeed, boost_x10, afr_x100, ignition_x2, &value);
-                disp_item_update(&s_disp_temp[i], ui_LabelTempValue[i], item, value, valid, ANIM_THRESH_TEMP);
+                bool valid = disp_item_read_value(item, clt, iat, oil, load_pct, tps, bat_mv, oilp_x10, brake_x10, rawRpm, rawSpeed, boost_x10, afr_x100, ignition_x2, &value);
+                disp_item_update(ui_LabelTempValue[i], item, value, valid);
             }
         }
     }
 
     /* Generic chart page update: the displayed data item is chosen by chart_source_idx (merges the former oil-pressure/brake-temp pages) */
     if (scr == ui_ScreenPageOilPressure && ui_LabelOilPressureText) {
-        static int32_t s_disp_chart = 0;
-        static uint8_t s_last_chart_src = 0xFF;
         disp_item_t citem = (disp_item_t)s_chart_source;
         int32_t cval = 0;
         if (IN_SWEEP) {
@@ -918,17 +915,12 @@ static void my_timerMain_impl(lv_timer_t * timer)
             if (step <= SWEEP_STEPS_UP) r = (float)step / (float)SWEEP_STEPS_UP;
             else r = 1.0f;   // hold at max (hold phase)
             cval = disp_item_sweep_value(citem, r);
-            s_disp_chart = cval;
-            disp_item_set_text(ui_LabelOilPressureText, citem, s_disp_chart, true);
-            disp_item_set_value_color(ui_LabelOilPressureText, citem, s_disp_chart, true);
+            disp_item_set_text(ui_LabelOilPressureText, citem, cval, true);
+            disp_item_set_value_color(ui_LabelOilPressureText, citem, cval, true);
         } else {
             bool cvalid = disp_item_read_value(citem, clt, iat, oil, load_pct, tps, bat_mv,
-                                               oilp_x10, brake_x10, usRpm, ucSpeed, boost_x10, afr_x100, ignition_x2, &cval);
-            if (s_last_chart_src != citem && cvalid) {
-                s_last_chart_src = citem;
-                s_disp_chart = cval;
-            }
-            disp_item_update(&s_disp_chart, ui_LabelOilPressureText, citem, cval, cvalid, ANIM_THRESH_TEMP);
+                                               oilp_x10, brake_x10, rawRpm, rawSpeed, boost_x10, afr_x100, ignition_x2, &cval);
+            disp_item_update(ui_LabelOilPressureText, citem, cval, cvalid);
         }
     }
 
@@ -936,8 +928,6 @@ static void my_timerMain_impl(lv_timer_t * timer)
     if (scr == ui_ScreenPageInfo || scr == ui_ScreenPageQuad) {
         bool quad = scr == ui_ScreenPageQuad;
         int type = quad ? GAUGE_TYPE_QUAD : 1;
-        static int32_t values[2][5];
-        int32_t *s_disp_info = values[quad];
         lv_obj_t **names = quad ? ui_LabelQuadName : ui_LabelInfoName;
         lv_obj_t **readouts = quad ? ui_LabelQuadValue : ui_LabelInfoValue;
         lv_obj_t **units = quad ? ui_LabelQuadUnit : ui_LabelInfoUnit;
@@ -968,7 +958,6 @@ static void my_timerMain_impl(lv_timer_t * timer)
 
                 if (s_last_info_map[i] != map_idx) {
                     s_last_info_map[i] = map_idx;
-                    s_disp_info[i] = 0;  // reset on source switch, avoiding a ramp from the old source's value
                     ui_update_metric_header(names[i], units[i], NULL, item);
                 }
 
@@ -983,13 +972,12 @@ static void my_timerMain_impl(lv_timer_t * timer)
 
                 if (s_last_info_map[i] != map_idx) {
                     s_last_info_map[i] = map_idx;
-                    s_disp_info[i] = 0;  // reset on source switch, avoiding a ramp from the old source's value
                     ui_update_metric_header(names[i], units[i], NULL, item);
                 }
 
                 int32_t value = 0;
-                bool valid = disp_item_read_value(item, clt, iat, oil, load_pct, tps, bat_mv, oilp_x10, brake_x10, usRpm, ucSpeed, boost_x10, afr_x100, ignition_x2, &value);
-                disp_item_update(&s_disp_info[i], readouts[i], item, value, valid, ANIM_THRESH_TEMP);
+                bool valid = disp_item_read_value(item, clt, iat, oil, load_pct, tps, bat_mv, oilp_x10, brake_x10, rawRpm, rawSpeed, boost_x10, afr_x100, ignition_x2, &value);
+                disp_item_update(readouts[i], item, value, valid);
             }
         }
 
@@ -1558,7 +1546,7 @@ void ui_event_ble_scan_background(lv_event_t * e)
         lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_get_act());
         if(dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT){
             // on this page slaves run the pairing scan (gauge_pair_ble), not the OBD scan (elm327_ble); stop the matching one when swiping away.
-            if (nvs_cfg_get()->device_role == ESPNOW_ROLE_SLAVE) {
+            if (MULTIGAUGE_ENABLED && nvs_cfg_get()->device_role == ESPNOW_ROLE_SLAVE) {
                 gauge_pair_ble_scan_stop();
             } else {
                 elm327_ble_scan_only_stop();
@@ -1579,10 +1567,12 @@ void ui_event_settings_background(lv_event_t * e)
             lv_indev_wait_release(lv_indev_get_act());
             _ui_screen_change(&ui_ScreenPageEasterEgg, LV_SCR_LOAD_ANIM_FADE_ON, 5, 0, &ui_ScreenPageEasterEgg_screen_init);
         }
+#if MULTIGAUGE_ENABLED
         else if(dir == LV_DIR_BOTTOM){   // swipe down enters the triple-gauge settings page
             lv_indev_wait_release(lv_indev_get_act());
             _ui_screen_change(&ui_ScreenPageMultiGauge, LV_SCR_LOAD_ANIM_FADE_ON, 5, 0, &ui_ScreenPageMultiGauge_screen_init);
         }
+#endif
     }
 }
 

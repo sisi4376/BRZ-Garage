@@ -4,7 +4,7 @@
 # CMakeLists in this exact order for cmake to work correctly
 cmake_minimum_required(VERSION 3.5)
 if(NOT DEFINED PROJECT_VER)
-    set(PROJECT_VER "4.1.7-beta.1")
+    set(PROJECT_VER "4.1.8-test.1")
 endif()
 if(EXISTS "${CMAKE_SOURCE_DIR}/components")
 	set(EXTRA_COMPONENT_DIRS components)
