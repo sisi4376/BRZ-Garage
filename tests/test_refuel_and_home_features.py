@@ -27,7 +27,7 @@ class RefuelAndHomeFeaturesTest(unittest.TestCase):
         sync = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/TripSyncService.kt").read_text(encoding="utf-8")
         self.assertIn("NVS_REFUEL_THRESHOLD_DEFAULT_ML", storage)
         self.assertIn("threshold_x100 = s_cfg.refuel_detect_threshold_ml / 5U", storage)
-        self.assertIn("candidate_count >= 2U", storage)
+        self.assertIn("++s_refuel_hits >= 3U", storage)
         self.assertIn("KEY_REFUEL_HISTORY", storage)
         self.assertIn("nvs_refuel_manual_reset", storage)
         self.assertIn("DEVICE_INFO_CHAR_REFUEL_META", ble)

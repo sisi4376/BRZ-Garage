@@ -221,7 +221,8 @@ esp_err_t nvs_fuel_save(void);
 /* Observe the already-decoded fuel-level PID. This performs only bounded RAM
  * arithmetic under the existing statistics mutex; flash is saved later by
  * the statistics task, never by the ELM327 receive callback. */
-void nvs_refuel_observe_fuel_level(uint16_t percent_x100, uint16_t raw_x100, bool new_window);
+void nvs_refuel_observe_fuel_level(uint16_t raw_x100, int16_t median_x100,
+                                   bool new_window, bool update_anchor);
 void nvs_refuel_get_meta(nvs_refuel_meta_t *out);
 size_t nvs_refuel_read_after(uint32_t after_id, nvs_refuel_record_t *out,
                              size_t max_records);

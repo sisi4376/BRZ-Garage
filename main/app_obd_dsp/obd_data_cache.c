@@ -51,6 +51,7 @@ static uint8_t s_fuel_status;
 #define FUEL_LEVEL_MAX_AGE_TICKS pdMS_TO_TICKS(90000)
 static uint16_t s_level_history[2];
 static uint8_t s_level_count;
+static uint8_t s_anchor_samples;
 static int16_t s_fuel_level_x100 = -1;
 static TickType_t s_fuel_level_tick;
 static uint32_t s_fuel_level_sequence;
@@ -618,8 +619,6 @@ static uint16_t median_level(uint16_t a, uint16_t b, uint16_t c)
 
 void obd_data_set_fuel_level_x100(uint16_t percent_x100)
 {
-    // Only actual PID samples advance the window. Never seed the persistent
-    // refuel baseline with a single unconfirmed reading after reconnect.
     portENTER_CRITICAL(&s_mux);
     TickType_t now = xTaskGetTickCount();
     if (percent_x100 > 10000 || (TickType_t)(now - s_fuel_level_tick) > FUEL_LEVEL_MAX_AGE_TICKS) {
@@ -627,21 +626,35 @@ void obd_data_set_fuel_level_x100(uint16_t percent_x100)
         s_fuel_level_x100 = -1;
     }
     s_fuel_level_tick = now;
-    if (s_level_count < 2) {
-        if (percent_x100 <= 10000) s_level_history[s_level_count++] = percent_x100;
+    if (percent_x100 > 10000) {
         portEXIT_CRITICAL(&s_mux);
         return;
     }
 
-    bool new_window = s_fuel_level_x100 < 0;
-    uint16_t level = median_level(s_level_history[0], s_level_history[1], percent_x100);
-    s_level_history[0] = s_level_history[1];
-    s_level_history[1] = percent_x100;
-    s_fuel_level_x100 = level;
-    if (++s_fuel_level_sequence == 0) ++s_fuel_level_sequence;
+    // RPM and speed gate the reference only. A stationary car with the
+    // engine off can still report a real rise. Ignore stale motion inputs.
+    bool new_window = s_level_count == 0;
+    bool active = (s_rpm_smooth > 0 && fuel_input_fresh_locked(FI_RPM, now, 3000)) ||
+                  (s_speed_smooth > 0 && fuel_input_fresh_locked(FI_SPEED, now, 3000));
+    // Keep parked readings out of the reference even on the first two
+    // moving samples, whose display median can still include parked values.
+    if (new_window || !active) s_anchor_samples = 0;
+    if (active && s_anchor_samples < 3) ++s_anchor_samples;
+    bool update_anchor = s_anchor_samples == 3;
+
+    if (s_level_count < 2) {
+        s_level_history[s_level_count++] = percent_x100;
+    } else {
+        s_fuel_level_x100 = median_level(s_level_history[0], s_level_history[1], percent_x100);
+        s_level_history[0] = s_level_history[1];
+        s_level_history[1] = percent_x100;
+        if (++s_fuel_level_sequence == 0) ++s_fuel_level_sequence;
+    }
+    int16_t level = s_fuel_level_x100;
     portEXIT_CRITICAL(&s_mux);
 
-    nvs_refuel_observe_fuel_level(level, percent_x100, new_window);
+    // Count each real PID once, including the first two after reconnect.
+    nvs_refuel_observe_fuel_level(percent_x100, level, new_window, update_anchor);
 }
 
 uint32_t obd_data_get_fuel_level_sequence(void)

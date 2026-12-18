@@ -120,9 +120,11 @@ static trip_sync_store_t s_trip_sync;
 typedef struct {
     uint32_t version;
     uint32_t next_id;
-    uint16_t last_level_x100;
-    uint16_t candidate_base_x100;
-    uint8_t candidate_count;
+    // Same wire layout as v1. Old low-water marks and partial confirmations
+    // are never treated as a saved mean. Record IDs and intervals survive.
+    uint16_t anchor_x100;
+    uint16_t anchor_format;
+    uint8_t rebase_pending;
     uint8_t count;
     uint16_t history_revision; /* increments only when a saved node is deleted */
     uint64_t baseline_duration_ms;
@@ -135,6 +137,27 @@ typedef struct {
 static refuel_store_t s_refuel;
 static refuel_store_t s_refuel_save_copy;
 static bool s_refuel_dirty;
+static bool s_refuel_checkpoint; // statistics task owns flash I/O
+#define REFUEL_MEAN_FORMAT 0xA301U  // outside both old percent and invalid sentinel
+#define REFUEL_WINDOW_S 180U
+static struct {
+    uint32_t second;
+    uint16_t level;
+    bool valid;
+} s_refuel_window[REFUEL_WINDOW_S];
+static uint8_t s_refuel_hits;
+static uint16_t s_refuel_hit_threshold;
+
+static void refuel_init_anchor(void)
+{
+    memset(s_refuel_window, 0, sizeof(s_refuel_window));
+    s_refuel_hits = 0;
+    if (s_refuel.anchor_format != REFUEL_MEAN_FORMAT || s_refuel.anchor_x100 > 10000U) {
+        s_refuel.anchor_format = REFUEL_MEAN_FORMAT;
+        s_refuel.anchor_x100 = UINT16_MAX;
+        s_refuel.rebase_pending = 0;
+    }
+}
 
 typedef struct {
     uint32_t version;
@@ -234,7 +257,10 @@ static void refuel_reset_locked(uint16_t flags, uint16_t detected_added_ml)
     s_refuel.baseline_distance_mm = s_fuel.lifetime_distance_mm;
     s_refuel.baseline_fuel_ul = s_fuel.lifetime_fuel_ul;
     s_refuel.current_start_epoch_s = now_epoch;
-    s_refuel.candidate_count = 0;
+    // Manual and automatic records both consume this rise. Persist the latch
+    // with the record so a reboot at zero RPM and speed cannot duplicate it.
+    s_refuel.rebase_pending = 1;
+    s_refuel_hits = 0;
     s_refuel_dirty = true;
 }
 
@@ -776,13 +802,14 @@ esp_err_t nvs_storage_init(void)
         s_refuel.count > NVS_REFUEL_HISTORY_MAX) {
         memset(&s_refuel, 0, sizeof(s_refuel));
         s_refuel.version = REFUEL_STORE_VERSION;
-        s_refuel.last_level_x100 = UINT16_MAX;
-        s_refuel.candidate_base_x100 = UINT16_MAX;
+        s_refuel.anchor_x100 = UINT16_MAX;
+        s_refuel.anchor_format = REFUEL_MEAN_FORMAT;
         s_refuel.baseline_duration_ms = s_fuel.lifetime_duration_ms;
         s_refuel.baseline_distance_mm = s_fuel.lifetime_distance_mm;
         s_refuel.baseline_fuel_ul = s_fuel.lifetime_fuel_ul;
         save_blob(NS_CFG, KEY_REFUEL_HISTORY, &s_refuel, sizeof(s_refuel));
     }
+    refuel_init_anchor();
     s_custom_trip_dirty = false;
     if (s_custom_trip.version != CUSTOM_TRIP_STORE_VERSION) {
         custom_trip_store_v1_t legacy = {0};
@@ -1094,20 +1121,17 @@ void nvs_fuel_update(const fuel_sample_t *sample, uint32_t dt_ms)
         (void)obd_poll_health_take(); // discard parked-session events at this boundary
         s_fuel_dirty = true;
     }
-    if (!estimate.integrate) {
-        xSemaphoreGive(s_mux);
-        /* Persist the completed history entry and phone-sync queue immediately.
-         * This runs in the statistics task, never a BLE callback. */
-        if (trip_finalized) nvs_fuel_save();
-        return;
+    if (estimate.integrate) {
+        uint64_t fuel_ul = estimate.fuel_ul;
+        s_fuel.active_fuel_ul += fuel_ul;
+        s_fuel.lifetime_fuel_ul += fuel_ul;
+        s_fuel_dirty = true;
     }
-
-    uint64_t fuel_ul = estimate.fuel_ul;
-    s_fuel.active_fuel_ul += fuel_ul;
-    s_fuel.lifetime_fuel_ul += fuel_ul;
-    s_fuel_dirty = true;
+    bool checkpoint = trip_finalized || s_refuel_checkpoint;
+    s_refuel_checkpoint = false;
     xSemaphoreGive(s_mux);
-    if (trip_finalized) nvs_fuel_save();
+    // Flush a new record promptly even at zero RPM, outside the BLE callback.
+    if (checkpoint) nvs_fuel_save();
 }
 
 void nvs_fuel_get_snapshot(nvs_fuel_snapshot_t *out)
@@ -1143,56 +1167,64 @@ void nvs_fuel_get_snapshot(nvs_fuel_snapshot_t *out)
     xSemaphoreGive(s_mux);
 }
 
-void nvs_refuel_observe_fuel_level(uint16_t percent_x100, uint16_t raw_x100, bool new_window)
+// One observation per occupied second prevents faster polling periods from
+// dominating the three-minute mean. Only the resulting reference goes to NVS.
+static void refuel_update_anchor_locked(uint16_t level)
 {
-    if (!s_mux || percent_x100 > 10000U) return;
-    xSemaphoreTake(s_mux, portMAX_DELAY);
-    if (new_window) {
-        // Keep the pre-stop baseline so refuelling with the ignition off works.
-        s_refuel.candidate_count = 0;
-        s_refuel.candidate_base_x100 = UINT16_MAX;
-    }
-    if (s_refuel.last_level_x100 == UINT16_MAX) {
-        s_refuel.last_level_x100 = percent_x100;
+    if (s_refuel.rebase_pending) {
+        memset(s_refuel_window, 0, sizeof(s_refuel_window));
+        s_refuel.rebase_pending = 0;
         s_refuel_dirty = true;
-        xSemaphoreGive(s_mux);
-        return;
+        s_refuel_checkpoint = true;
     }
-    if (percent_x100 <= s_refuel.last_level_x100) {
-        /* Consumption moves the comparison floor downward. Small upward tank
-         * slosh never moves it upward and therefore cannot accumulate into a
-         * false refuel event. */
-        s_refuel.last_level_x100 = percent_x100;
-        s_refuel.candidate_count = 0;
-        s_refuel.candidate_base_x100 = UINT16_MAX;
-        s_refuel_dirty = true;
-    } else {
-        uint16_t increase = percent_x100 - s_refuel.last_level_x100;
-        /* With the nominal 50 L tank, 0.01% equals 5 ml. Keep the comparison
-         * in fuel-level units so the existing two-sample debounce is unchanged. */
-        uint16_t threshold_x100 = s_cfg.refuel_detect_threshold_ml / 5U;
-        // Rolling medians overlap. Require the current raw sample to
-        // corroborate each rise so an old high cannot count twice.
-        if (increase >= threshold_x100 && raw_x100 >= s_refuel.last_level_x100 + threshold_x100) {
-            if (s_refuel.candidate_base_x100 != s_refuel.last_level_x100) {
-                s_refuel.candidate_base_x100 = s_refuel.last_level_x100;
-                s_refuel.candidate_count = 1;
-            } else if (s_refuel.candidate_count < UINT8_MAX) {
-                ++s_refuel.candidate_count;
-            }
-            /* Require two consecutive confirmations. */
-            if (s_refuel.candidate_count >= 2U) {
-                uint32_t added_ml = (uint32_t)increase * 5U; /* nominal 50 L tank */
-                if (added_ml > UINT16_MAX) added_ml = UINT16_MAX;
-                refuel_reset_locked(0x01U, (uint16_t)added_ml);
-                s_refuel.last_level_x100 = percent_x100;
-                s_refuel.candidate_base_x100 = UINT16_MAX;
-            }
-            s_refuel_dirty = true;
-        } else {
-            s_refuel.candidate_count = 0;
-            s_refuel.candidate_base_x100 = UINT16_MAX;
+    uint32_t now = (uint32_t)(esp_timer_get_time() / 1000000);
+    unsigned slot = now % REFUEL_WINDOW_S;
+    s_refuel_window[slot].second = now;
+    s_refuel_window[slot].level = level;
+    s_refuel_window[slot].valid = true;
+    uint32_t sum = 0, count = 0;
+    for (unsigned i = 0; i < REFUEL_WINDOW_S; ++i) {
+        if (s_refuel_window[i].valid && now - s_refuel_window[i].second < REFUEL_WINDOW_S) {
+            sum += s_refuel_window[i].level;
+            ++count;
         }
+    }
+    uint16_t mean = (sum + count / 2U) / count; // includes the sample just inserted
+    if (s_refuel.anchor_x100 != mean) {
+        if (s_refuel.anchor_x100 == UINT16_MAX) s_refuel_checkpoint = true;
+        s_refuel.anchor_x100 = mean;
+        s_refuel_dirty = true;
+    }
+}
+
+void nvs_refuel_observe_fuel_level(uint16_t raw_x100, int16_t median_x100,
+                                   bool new_window, bool update_anchor)
+{
+    if (!s_mux || raw_x100 > 10000U) return;
+    xSemaphoreTake(s_mux, portMAX_DELAY);
+    // Nominal 50 L tank: one hundredth of a percent is 5 ml.
+    uint16_t threshold_x100 = s_cfg.refuel_detect_threshold_ml / 5U;
+    if (new_window || threshold_x100 != s_refuel_hit_threshold) {
+        s_refuel_hits = 0;
+        s_refuel_hit_threshold = threshold_x100;
+    }
+    bool valid_median = median_x100 >= 0 && median_x100 <= 10000;
+    bool compare = !s_refuel.rebase_pending && s_refuel.anchor_x100 <= 10000U;
+    uint32_t trigger = (uint32_t)s_refuel.anchor_x100 + threshold_x100;
+    if (compare && raw_x100 >= trigger) {
+        // Freeze the same pre-rise mean for all three independent PID replies.
+        // By the third hit their median is available, even after reconnect.
+        if (++s_refuel_hits >= 3U && valid_median) {
+            uint16_t added_ml = (uint16_t)((median_x100 - s_refuel.anchor_x100) * 5U);
+            refuel_reset_locked(0x01U, added_ml);
+            s_refuel_checkpoint = true;
+            if (update_anchor) refuel_update_anchor_locked(median_x100);
+        }
+    } else {
+        s_refuel_hits = 0;
+        // A rejected two-sample spike can still occupy the display median.
+        if (update_anchor && valid_median && (!compare || (uint32_t)median_x100 < trigger))
+            refuel_update_anchor_locked(median_x100);
     }
     xSemaphoreGive(s_mux);
 }

@@ -40,7 +40,7 @@ static trip_idle_detector_t s_trip_idle_detector;
 static trip_time_anchor_t s_trip_time_anchor;
 static struct { unsigned trip_merge_timeout_min; } s_cfg = {15};
 static int s_mux = 1, saves, finalized;
-static bool s_fuel_data_valid, s_fuel_instant_is_lph, s_fuel_dirty;
+static bool s_fuel_data_valid, s_fuel_instant_is_lph, s_fuel_dirty, s_refuel_checkpoint;
 static bool s_accel_speed_valid, s_time_valid;
 static uint16_t s_fuel_instant_x100, s_accel_last_speed_kmh;
 static uint32_t s_accel_elapsed_ms;
@@ -82,6 +82,9 @@ int main(void) {
  s.speed_kmh=0;
  for (int i=0; i<4500; i++) nvs_fuel_update(&s,200);
  assert(s_fuel.lifetime_distance_mm == before && finalized == 1 && saves == 1);
+ s_refuel_checkpoint = true;
+ nvs_fuel_update(&s,200); nvs_fuel_update(&s,200);
+ assert(!s_refuel_checkpoint && saves == 2 && s_fuel.lifetime_distance_mm == before);
  return 0;
 }
 '''

@@ -36,10 +36,26 @@ class FuelEstimatorTests(unittest.TestCase):
         cache = (ROOT / "main/app_obd_dsp/obd_data_cache.c").read_text(encoding="utf-8")
         storage = (ROOT / "main/bsp_obd_dsp/nvs_storage.c").read_text(encoding="utf-8")
         code = (ROOT / "tests/fuel_level_host_test.c").read_text(encoding="utf-8")
-        code = code.replace("/* OBSERVER */", storage[storage.index("void nvs_refuel_observe_fuel_level("):
+        header = (ROOT / "main/bsp_obd_dsp/nvs_storage.h").read_text(encoding="utf-8")
+
+        def through(source, begin, end):
+            start = source.index(begin)
+            return source[start:source.index(end, start) + len(end)]
+
+        def struct(source, name):
+            end = source.index("} " + name + ";")
+            return source[source.rindex("typedef struct {", 0, end):end + len(name) + 3]
+
+        code = code.replace("/* STORAGE */", "\n".join((
+            struct(header, "nvs_refuel_record_t"), struct(storage, "refuel_store_t"),
+            storage[storage.index("static refuel_store_t s_refuel;"):storage.index("static void refuel_init_anchor(")],
+            through(storage, "static void refuel_init_anchor(", "\n}"),
+            through(storage, "static void refuel_reset_locked(", "\n}"))))
+        code = code.replace("/* OBSERVER */", storage[storage.index("static void refuel_update_anchor_locked("):
                                                      storage.index("void nvs_refuel_get_meta(")])
         code = code.replace("/* CACHE_STATE */", cache[cache.index("static TickType_t s_fuel_rate_last_tick"):
-                                                      cache.index("static uint32_t s_factory_odometer_x10_km;")])
+                                                      cache.index("static uint32_t s_factory_odometer_x10_km;")] +
+                            through(cache, "static bool fuel_input_fresh_locked(", "\n}"))
         code = code.replace("/* CACHE */", cache[cache.index("void obd_data_reset_fuel_inputs("):
                                                 cache.index("void obd_data_set_factory_odometer_x10_km(")])
         with tempfile.TemporaryDirectory(prefix="fuel-level-") as tmp:
@@ -93,7 +109,8 @@ class FuelEstimatorTests(unittest.TestCase):
         self.assertIn("s_fuel.pending_duration_ms += s_fuel.active_duration_ms", storage)
         self.assertIn("trip_time_gap_within(s_fuel.pending_last_epoch_s", storage)
         self.assertIn("trip_idle_detector_step(", storage)
-        self.assertIn("if (trip_finalized) nvs_fuel_save();", storage)
+        self.assertIn("bool checkpoint = trip_finalized || s_refuel_checkpoint;", storage)
+        self.assertIn("if (checkpoint) nvs_fuel_save();", storage)
         self.assertIn("normalized.trip_merge_timeout_min = TRIP_MERGE_TIMEOUT_LOCKED_MIN", storage)
         pending_boot = storage.split("static void fuel_prepare_pending_at_boot(void)", 1)[1]
         pending_boot = pending_boot.split("esp_err_t nvs_storage_init(void)", 1)[0]
@@ -126,7 +143,7 @@ class FuelEstimatorTests(unittest.TestCase):
         self.assertNotIn("LV_EVENT_VALUE_CHANGED", multi)
         self.assertIn("s_fuel.active_duration_ms += dt_ms", storage)
         self.assertLess(storage.index("s_fuel.active_duration_ms += dt_ms"),
-                        storage.index("if (!estimate.integrate)"))
+                        storage.index("if (estimate.integrate)"))
         self.assertIn("sample->rpm > s_fuel.active_detail.max_rpm", storage)
         self.assertIn("sample->speed_kmh > s_fuel.active_detail.max_speed_kmh", storage)
         self.assertIn("(int64_t)delta_kmh * 250000LL", storage)

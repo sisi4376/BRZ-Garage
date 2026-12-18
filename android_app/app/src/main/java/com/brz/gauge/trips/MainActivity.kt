@@ -1611,7 +1611,7 @@ class MainActivity : Activity() {
             "当前设置为 ${it / 1000} L"
         } ?: "默认值为 10 L；连接仪表后显示实际设置"
         add(body, homeDetailNote(
-            "仪表需要两次独立油位样本均确认油量上升达到自动加油识别阈值，才会建立新重置点；$refuelThresholdText，可在“设置 → 我的车辆 → 车辆设置”中调整。这里的记录与手动加油记录完全独立。",
+            "仪表连续多次确认油位升幅达到阈值后，会建立新重置点。$refuelThresholdText，可在“设置 → 我的车辆 → 车辆设置”中调整。这里的记录与手动加油记录完全独立。",
             bookkeepingMaintenance,
         ), 8)
 
@@ -5621,7 +5621,7 @@ class MainActivity : Activity() {
         add(parent, label(when {
             valueMl == null -> "需要配套新固件；升级后默认值为 10 L。"
             !state.connected -> "当前显示上次读取值；重新连接仪表后才能调整。"
-            else -> "范围 5～20 L，每次 1 L。油位上升达到阈值并连续确认两次后，才自动建立加油节点。"
+            else -> "范围 5～20 L，每次 1 L。仪表连续多次确认油位升幅达到阈值后，自动建立加油节点。"
         }, 11f, muted), 5)
     }
     private fun frozenSwitch(parent: LinearLayout, name: String, value: Boolean?) {

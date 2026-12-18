@@ -230,7 +230,7 @@ class AndroidHomeDisplayTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("state.gaugeSettings()?.refuelThresholdMl", source)
-        self.assertIn("两次独立油位样本均确认", source)
+        self.assertEqual(source.count("连续多次确认油位升幅达到阈值"), 2)
         self.assertNotIn("按 50 L 标称油箱折算达到 5 L", source)
 
     def test_home_secondary_pages_share_refined_cards_and_actions(self):
