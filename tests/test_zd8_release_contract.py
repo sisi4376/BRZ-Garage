@@ -87,7 +87,7 @@ class Zd8ReleaseContractTest(unittest.TestCase):
                         self.assertEqual(digest(function(source, name)), expected)
                     continue
                 # 4.1.8 removes the two legacy oil helpers. The host integration
-                # test checks direct readings, calibration and expiry on MT/AT.
+                # test checks median filtering, calibration and expiry on MT/AT.
                 if item['selector'] in ('oil_filter', 'obd_data_set_oil_temp_with_offset'):
                     self.assertNotIn('s_oil_filtered', source)
                     self.assertNotIn('s_oil_pending', source)

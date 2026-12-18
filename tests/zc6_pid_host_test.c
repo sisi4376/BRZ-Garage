@@ -199,12 +199,17 @@ int main(void)
     // Tick rollover, reset and generic setter are separate lifetime paths.
     test_now = UINT32_MAX-1000; default_on_parsed_oil_temp(117); expect_oil(117);
     test_now += 15001; expect_oil(-100);
-    default_on_parsed_oil_temp(100); default_on_parsed_oil_temp(117); expect_oil(117);
+    // Exhaust the signed byte-minus-40 range, including both end stops.
     for (int raw=-40; raw<=215; ++raw) {
+        obd_data_reset_temp_cache();
         default_on_parsed_oil_temp((uint32_t)raw); expect_oil(raw);
     }
-    s_oil_temp_offset = -5; default_on_parsed_oil_temp((uint32_t)-40); expect_oil(-40);
-    s_oil_temp_offset = 5; default_on_parsed_oil_temp(215); expect_oil(215);
+    s_oil_temp_offset = -5;
+    default_on_parsed_oil_temp((uint32_t)-40); expect_oil(210);
+    default_on_parsed_oil_temp((uint32_t)-40); expect_oil(-40);
+    s_oil_temp_offset = 5;
+    default_on_parsed_oil_temp(215); expect_oil(-35);
+    default_on_parsed_oil_temp(215); expect_oil(215);
     s_oil_temp_offset = 0;
     obd_data_reset_temp_cache(); expect_oil(-100);
 
@@ -231,24 +236,37 @@ int main(void)
     assert(!elm327_ble_send_ascii_blocking("21 01\r") && !s_expect_mode21);
     send_ok = true;
 
-    // Both ZD8 transmissions publish the current calibrated PID with no ramp.
-    const int zd8[] = {VEHICLE_PROFILE_ZD8_INDEX, VEHICLE_PROFILE_ZD8_AT_INDEX};
-    for (unsigned i = 0; i < 2; ++i) {
-        init_profile(zd8[i]);
-        assert(!s_elm_profile->can_broadcast_mode && s_oil_formula_pri->type == OIL_STD_PID);
+    // A single spike cannot move a stable window. A real step takes two
+    // samples and a monotone ramp lags by just one sample, even across zero.
+    const int models[] = {VEHICLE_PROFILE_ZD8_INDEX, VEHICLE_PROFILE_ZD8_AT_INDEX,
+                          VEHICLE_PROFILE_ZC6_INDEX, VEHICLE_PROFILE_ZC6_AT_INDEX};
+    for (unsigned i = 0; i < sizeof(models)/sizeof(models[0]); ++i) {
+        init_profile(models[i]);
+        if (i < 2) assert(!s_elm_profile->can_broadcast_mode && s_oil_formula_pri->type == OIL_STD_PID);
         default_on_parsed_oil_temp(100); expect_oil(100);
-        default_on_parsed_oil_temp(102); expect_oil(102);
-        default_on_parsed_oil_temp(117); expect_oil(117);
+        default_on_parsed_oil_temp(151); expect_oil(100);
+        for (int n = 0; n < 30; ++n) expect_oil(100);
+        default_on_parsed_oil_temp(100); expect_oil(100);
+        default_on_parsed_oil_temp(100); expect_oil(100);
+        default_on_parsed_oil_temp((uint32_t)-40); expect_oil(100);
+        default_on_parsed_oil_temp(100); expect_oil(100);
+        default_on_parsed_oil_temp(101); expect_oil(100);
+        default_on_parsed_oil_temp(102); expect_oil(101);
+        default_on_parsed_oil_temp(103); expect_oil(102);
+        default_on_parsed_oil_temp(151); expect_oil(103);
         default_on_parsed_oil_temp(151); expect_oil(151);
-        default_on_parsed_oil_temp(215); expect_oil(215);
-        default_on_parsed_oil_temp((uint32_t)-40); expect_oil(-40);
-        s_oil_temp_offset = -2;
-        default_on_parsed_oil_temp((uint32_t)-10); expect_oil(-12);
-        s_oil_temp_offset = 0;
-        test_now += 15000; expect_oil(-12);
+        test_now += 15000; expect_oil(151);
         default_on_parsed_oil_temp(216);
         default_on_parsed_oil_temp((uint32_t)-41);
         test_now++; expect_oil(-100);
+        s_oil_temp_offset = -2;
+        default_on_parsed_oil_temp((uint32_t)-10); expect_oil(-12);
+        default_on_parsed_oil_temp(0); expect_oil(-12);
+        default_on_parsed_oil_temp(1); expect_oil(-2);
+        assert(s_oil_diag.last_raw_temp == 1 && s_oil_diag.last_filtered_temp == -2);
+        s_oil_temp_offset = 0;
+        obd_data_set_oil_temp_invalid();
+        default_on_parsed_oil_temp(70); expect_oil(70);
     }
     init_profile(1); default_on_parsed_oil_temp(117); expect_oil(117);
     init_profile(4); expect_oil(-100);

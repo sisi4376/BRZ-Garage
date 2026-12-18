@@ -68,8 +68,9 @@ void obd_data_set_oil_temp_invalid(void);
 void obd_data_set_speed(uint8_t kmh);
 void obd_data_set_coolant_temp(int16_t temp);
 void obd_data_set_oil_temp(int16_t temp);   // actual oil temp °C (SSM 22 10 17, A-40)
-// Validated local PID sample, calibrated once, expires after 15 s.
-void obd_data_set_local_oil_temp(int16_t temp);
+// Median of three local PID readings, then calibration. Returns the published
+// temperature, or -100 for rejected input. Local samples expire after 15 s.
+int16_t obd_data_set_local_oil_temp(int16_t raw, int8_t offset);
 // Only for packets explicitly marked as ZC6; preserve the invalid sentinel too.
 void obd_data_set_synced_zc6_oil_temp(int16_t temp);
 void obd_data_set_intake_temp(int16_t temp);

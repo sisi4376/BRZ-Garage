@@ -25,6 +25,8 @@ void vehicle_profile_set_gear_source(const vehicle_profile_t *source)
         obd_data_reset_gear();
 }
 
+#define OIL_TEMP_MAX_AGE_TICKS pdMS_TO_TICKS(15000)
+static int16_t s_oil_raw_history[2];
 static bool s_oil_temp_expires;
 static TickType_t s_oil_temp_tick;
 static int16_t  s_intake_temp = -40;
@@ -258,14 +260,30 @@ void obd_data_set_oil_temp(int16_t temp)
     portEXIT_CRITICAL(&s_mux);
 }
 
-void obd_data_set_local_oil_temp(int16_t temp)
+int16_t obd_data_set_local_oil_temp(int16_t raw, int8_t offset)
 {
-    if (temp < -40 || temp > 215) return;
+    if (raw < -40 || raw > 215) return -100;
     portENTER_CRITICAL(&s_mux);
-    s_oil_temp = temp;
+    TickType_t now = xTaskGetTickCount();
+    // Seed with the first reading, including after reconnect, source change
+    // or expiry. Only a new ECU sample advances the window.
+    if (!s_oil_temp_expires || (TickType_t)(now - s_oil_temp_tick) > OIL_TEMP_MAX_AGE_TICKS) {
+        s_oil_raw_history[0] = s_oil_raw_history[1] = raw;
+    }
+    int16_t a = s_oil_raw_history[0], b = s_oil_raw_history[1];
+    int16_t lo = a < b ? a : b, hi = a > b ? a : b;
+    int16_t median = raw < lo ? lo : (raw > hi ? hi : raw);
+    s_oil_raw_history[0] = b;
+    s_oil_raw_history[1] = raw;
+
+    int16_t adjusted = median + offset;
+    if (adjusted < -40) adjusted = -40;
+    if (adjusted > 215) adjusted = 215;
+    s_oil_temp = adjusted;
     s_oil_temp_expires = true;
-    s_oil_temp_tick = xTaskGetTickCount();
+    s_oil_temp_tick = now;
     portEXIT_CRITICAL(&s_mux);
+    return adjusted;
 }
 
 void obd_data_set_synced_zc6_oil_temp(int16_t temp)
@@ -280,7 +298,7 @@ void obd_data_set_synced_zc6_oil_temp(int16_t temp)
 static int16_t oil_temp_locked(TickType_t now)
 {
     return s_oil_temp_expires &&
-        (TickType_t)(now - s_oil_temp_tick) > pdMS_TO_TICKS(15000)
+        (TickType_t)(now - s_oil_temp_tick) > OIL_TEMP_MAX_AGE_TICKS
         ? -100 : s_oil_temp;
 }
 

@@ -184,7 +184,7 @@ static struct {
     uint32_t mode10_fail;
     uint32_t mode11_fail;
     int16_t last_raw_temp; // raw temperature (unfiltered)
-    int16_t last_filtered_temp; // calibrated temperature (legacy diagnostic field)
+    int16_t last_filtered_temp; // median after calibration
 } s_oil_diag = {0};
 
 static int8_t s_oil_temp_offset = 0;  // user calibration offset, in °C
@@ -614,12 +614,8 @@ static void default_on_parsed_oil_temp(uint32_t oil_temp)
         s_can_oil_last_us = esp_timer_get_time();
     }
 
-    int16_t adjusted = raw + s_oil_temp_offset;
-    if (adjusted < -40) adjusted = -40;
-    if (adjusted > 215) adjusted = 215;
     s_oil_diag.last_raw_temp = raw;
-    s_oil_diag.last_filtered_temp = adjusted;
-    obd_data_set_local_oil_temp(adjusted);
+    s_oil_diag.last_filtered_temp = obd_data_set_local_oil_temp((int16_t)raw, s_oil_temp_offset);
 }
 
 static void default_on_parsed_load_pct(uint32_t load_pct) {
