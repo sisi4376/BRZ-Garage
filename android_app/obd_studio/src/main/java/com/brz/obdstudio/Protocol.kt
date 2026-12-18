@@ -3,8 +3,10 @@ package com.brz.obdstudio
 import kotlin.math.*
 
 object Modes {
-    val ids = listOf("zd8-mt", "zd8-at", "zc6-mt", "zc6-at", "all", "gauge", "zc6")
-    val labels = listOf("ZD8 6MT · 仪表轮询", "ZD8 6AT · 仪表轮询", "ZC6 6MT · 仪表轮询", "ZC6 6AT · 仪表轮询", "全量 PID + 多模块增强", "仪表常用 PID", "ZC6 · 原有精简采集")
+    const val FORESTER = "forester"
+    val quickIds = listOf("zd8-mt", "zd8-at", "zc6-mt", "zc6-at", FORESTER)
+    val ids = quickIds.take(4) + listOf("all", "gauge", "zc6", FORESTER)
+    val labels = listOf("ZD8 6MT · 仪表轮询", "ZD8 6AT · 仪表轮询", "ZC6 6MT · 仪表轮询", "ZC6 6AT · 仪表轮询", "全量 PID + 多模块增强", "仪表常用 PID", "ZC6 · 原有精简采集", "森林人 SK7 / SKE · 全量探测")
     fun gauge(id: String) = id in ids.take(4) || id == "zd8"
     val core = listOf(3,4,5,11,12,13,14,15,16,17,31,47,51,66,68,92,94,164,166)
 }
@@ -33,6 +35,25 @@ object EnhancedProbes {
         addAll(module("746", "74E", "221032"))
         addAll(module("750", "758", "2115:5 2116:5 211A 2130:5 2138 2190"))
     }
+    // Additional read-only candidates and minimum payload lengths derived from OBDb
+    // Subaru-Forester (CC BY-SA 4.0), merged with the existing Studio set.
+    // https://github.com/OBDb/Subaru-Forester/tree/52e2bcaa219ef44e6d34c51b5d5e69e9110d9ec1
+    val foresterRequests = buildList {
+        addAll(requests)
+        addAll(module("7E6", "7EE", "221052:2 221055:2 221057:2 221058:2 221059:2 22105D 22105E 221063:2 221065 221066 221067 221068 22106D 22106E"))
+        addAll(module("7E7", "7EF", "221037 221039 221077 221079 222006:2 222012:2 222014 222034:2 222035 222061 222062:2 2220E2"))
+        addAll(module("7A3", "7AB", "2210C9 221138:2 22113A:2 22113B:2 22113C:2 22113D 22113E:2 221141:2 221146:2 221147:2 2212B1:2 2212B2:2 2212B4:2 2212B5:2"))
+        addAll(module("7A2", "7AA", "22003C:2 22003E:2 2210A7 2210D2 2210D3:2 2210D4:2 221116:2 22112A:2 22112B:2 22112D 22112E 22112F 221130 22114A 22114C 22114D 22114E 221156:2 221157:2 221158:5 221159:5 22115A:5 22115B:5 221161:2 221162:2 221189 2211A1:2 22124F 221254 22125B"))
+    }.distinctBy { it.header to it.command }.sortedWith(compareBy<DiagnosticRequest> {
+        when (it.header) {
+            "7E6" -> 0
+            "7E7" -> 1
+            "7A3" -> 2
+            "7E1" -> 3
+            "750" -> 5 // optional extended addressing last
+            else -> 4
+        }
+    }.thenBy { it.header })
     val info = "0900 0904 0906 0908 090A 03 07 0A 020000 020200".split(" ")
     val tests = "0600 0620 0640 0660 0680 06A0 0601 0602 0621 0635 0636 063C 063D 0641 0642 06A1 06A2 06A3 06A4 06A5 06B2 026500 026D00 027A00 027C00 029F00".split(" ")
     val tcmStandard = "0100 0101 0105 010C 010D 011C 011F 0121 0130 0131 0141 0142 014D 014E 01A4".split(" ")
@@ -99,11 +120,13 @@ private fun numberedPayload(lines: List<String>, length: Int, cf: Int = 7): Byte
     return data
 }
 
-fun hasMode01Data(pid: Int, command: String, response: String): Boolean {
+private val foresterWidths = mapOf(0x49 to 1, 0x5B to 1, 0x67 to 3, 0x9A to 6, 0x9D to 4)
+
+fun hasMode01Data(pid: Int, command: String, response: String, forester: Boolean = false): Boolean {
     val lines = body(response, command).lines().map(String::trim).filter(String::isNotEmpty)
     fun matches(data: ByteArray): Boolean {
         if (data.size < 3 || data[0] != 0x41.toByte() || data[1] != pid.toByte()) return false
-        val width = if (pid % 32 == 0) 4 else groupWidths[pid]
+        val width = if (pid % 32 == 0) 4 else groupWidths[pid] ?: if (forester) foresterWidths[pid] else null
         if (width != null && data.size != width + 2) return false
         return pid != 0xA6 || (data.size == 6 && data.drop(2).any { it != 0xFF.toByte() })
     }

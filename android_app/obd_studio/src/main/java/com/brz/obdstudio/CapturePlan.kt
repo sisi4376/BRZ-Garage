@@ -12,6 +12,7 @@ fun stageProgress(stage: Int, elapsed: Long): String {
 }
 
 fun quickCapturePlan(vehicle: String): List<CaptureStage> {
+    if (vehicle == Modes.FORESTER) return listOf(CaptureStage(vehicle, "森林人全量采集", FULL_SECONDS.toDouble()))
     require(vehicle in listOf("zd8-mt", "zd8-at", "zc6-mt", "zc6-at")) { "请选择 ZD8/ZC6 的手动挡或自动挡车型" }
     return listOf(CaptureStage("all", "多模块全量采集", FULL_SECONDS.toDouble()),
         CaptureStage(vehicle, Modes.labels[Modes.ids.indexOf(vehicle)], GAUGE_SECONDS.toDouble()))

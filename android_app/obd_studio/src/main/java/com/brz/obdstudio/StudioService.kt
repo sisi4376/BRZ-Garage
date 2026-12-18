@@ -21,7 +21,7 @@ class StudioService:Service(){
         val open=PendingIntent.getActivity(this,1,Intent(this,StudioActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop=PendingIntent.getService(this,2,Intent(this,StudioService::class.java).setAction("STOP"),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val elapsed=if(StudioState.pollingStartedNs>0)(System.nanoTime()-StudioState.pollingStartedNs)/1_000_000_000L else -1L
-        val detail=if(StudioState.quickStage>0) "${StudioState.quickStage}/2 · ${StudioState.quickLabel} · "+
+        val detail=if(StudioState.quickStage>0) "${StudioState.quickStage}/${StudioState.quickTotal} · ${StudioState.quickLabel} · "+
             if(elapsed<0)StudioState.status else stageProgress(StudioState.quickStage,elapsed)
             else "点击打开；使用停止按钮保存并断开蓝牙"
         return Notification.Builder(this,"obd-studio").setSmallIcon(R.drawable.studio_icon).setContentTitle("OBD Studio 正在运行")
@@ -50,7 +50,7 @@ class StudioService:Service(){
                     }
                     "QUICK_RECORD"->{
                         val model=intent.getStringExtra("profile")?:error("未选择车型")
-                        quickCapturePlan(model)
+                        StudioState.quickTotal=quickCapturePlan(model).size
                         StudioState.reset("all")
                         val name=intent.getStringExtra("obd_name")?.trim().orEmpty()
                         val address=intent.getStringExtra("address").orEmpty()
@@ -60,7 +60,7 @@ class StudioService:Service(){
                             if(index>1){StudioState.message("第 1 段已保存，正在切换车型轮询…");Thread.sleep(1000)}
                             record(address,stage.profile,emptyList(),stage.seconds,30L,intent,job,index,name)
                         }
-                        StudioState.message("一键采集完成 · 多模块探测和两段录制已保存")
+                        StudioState.message(if(model==Modes.FORESTER)"森林人全量采集完成 · 已保存录制和摘要" else "一键采集完成 · 多模块探测和两段录制已保存")
                     }
                     "RECORD"->record(intent.getStringExtra("address")?:error("未选择 ELM"),intent.getStringExtra("profile")?:"zd8-mt",
                         intent.getStringArrayListExtra("extra").orEmpty(),intent.getDoubleExtra("duration",0.0),intent.getLongExtra("interval",30L),intent,job,0,"")
@@ -80,9 +80,10 @@ class StudioService:Service(){
         require(mode in Modes.ids){"未知采集模式"}
         require(extras.all{it.matches(Regex("(01[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4})"))}){"额外命令只允许只读 PID"}
         require(!Modes.gauge(mode)||extras.isEmpty()){"仪表同款模式不插入额外命令"}
+        require(mode!=Modes.FORESTER||extras.isEmpty()){"森林人模式使用固定探测清单"}
         require(duration.isFinite()&&duration>=0&&interval>=0)
         if(cancelled||Thread.currentThread().isInterrupted)throw InterruptedException()
-        StudioState.reset(mode);StudioState.pollingStartedNs=0;StudioState.message("正在连接 ELM327 · ${if(index>0)"第 $index/2 段"else mode}")
+        StudioState.reset(mode);StudioState.pollingStartedNs=0;StudioState.message("正在连接 ELM327 · ${if(index>0)"第 $index/${StudioState.quickTotal} 段"else mode}")
         val folder=File(filesDir,"recordings").apply{check(mkdirs()||isDirectory){"无法创建录制目录"}}
         val file=File(folder,"${job}_${index}_${mode}.jsonl");check(file.createNewFile()){"文件名冲突"}
         val journal=Journal(file,mode,address);var completed=false;var failure:Exception?=null

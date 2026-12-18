@@ -243,23 +243,26 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
         setting("ATH0")
         return ids
     }
-    private fun probeModules(ids:List<String>,interval:Long):List<DiagnosticRequest>{
+    private fun probeModules(ids:List<String>,interval:Long,forester:Boolean):List<DiagnosticRequest>{
         val valid=mutableListOf<DiagnosticRequest>()
-        val targets=(listOf("7E1")+ids.filter{it!="7E8"}.map{"%03X".format(it.toInt(16)-8)}).distinct()
-        for(tx in targets){
+        val targets=if(forester) listOf("7E1","7E6","7E7","7E2","7E3","7E4","7E5")
+        else (listOf("7E1")+ids.filter{it!="7E8"}.map{"%03X".format(it.toInt(16)-8)}).distinct()
+        for((moduleIndex,tx) in targets.withIndex()){
             val rx="%03X".format(tx.toInt(16)+8)
             selectModule(DiagnosticRequest(tx,rx,"0100"))
-            var online=rx in ids
+            var scanAll=forester || rx in ids
             val first=EnhancedProbes.tcmStandard
             val all=(0..255).map{"01%02X".format(it)}
-            val order=if(online)all else first+(all-first.toSet())
+            val order=if(scanAll)all else first+(all-first.toSet())
             for((index,command) in order.withIndex()){
-                if(!online && index>=first.size)break
-                if(index%16==0)StudioState.message("正在探测 $tx · $index/${if(online)256 else first.size}")
+                if(!scanAll && index>=first.size)break
+                if(index%16==0)StudioState.message(if(forester)
+                    "森林人 · $tx 标准 PID ${256*(1+moduleIndex)+index}/2048"
+                    else "正在探测 $tx · $index/${if(scanAll)256 else first.size}")
                 val response=query(command,"ecu_probe")
                 val pid=command.drop(2).toInt(16)
-                if(hasMode01Data(pid,command,response)){
-                    online=true
+                if(hasMode01Data(pid,command,response,forester)){
+                    scanAll=true
                     if(pid%32!=0)valid.add(DiagnosticRequest(tx,rx,command))
                 }
                 Thread.sleep(interval)
@@ -283,8 +286,11 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
     }
     fun run(mode: String,extra: List<String>,duration: Double,interval: Long,probeAllStandardPids:Boolean=false,onPollingStarted: ()->Unit = {}){
         val gauge=Modes.gauge(mode)
+        val forester=mode==Modes.FORESTER
+        val full=probeAllStandardPids || mode=="all" || forester
+        require(!forester || extra.isEmpty()){"森林人模式使用固定探测清单"}
         initializeElm()
-        for(c in listOf("ATL0","ATS1","ATH0","ATAT1",if(gauge)"ATST0A" else if(probeAllStandardPids||mode=="all")"ATST64" else "ATST19","ATSP6","ATSH7E0")){
+        for(c in listOf("ATL0","ATS1","ATH0","ATAT1",if(gauge)"ATST0A" else if(full)"ATST64" else "ATST19","ATSP6","ATSH7E0")){
             val r=query(c,"init");check(c=="ATZ"||body(r,c).contains("OK")){"ELM 拒绝初始化 $c：$r"};Thread.sleep(30)
         }
         if(gauge){
@@ -296,13 +302,18 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
             while(duration==0.0||journal.time()-started<duration){check();val slot=poll.slot;val commands=poll.commands(journal.time());journal.emit("poll_slot",mapOf("slot" to slot,"commands" to org.json.JSONArray(commands)))
                 for(c in commands){if(duration>0&&journal.time()-started>=duration)return;poll.observe(c,query(c,if(c=="0140")"discovery" else "poll"))};Thread.sleep(1)}
         } else {
-            val full=probeAllStandardPids || mode=="all"
             val requests = if (full) {
                 setting("ATCAF1");setting("ATCFC1")
                 val ids=discoverEcus()
                 selectModule(DiagnosticRequest("7E0","7E8","0100"))
-                val standard=(probeStandardPids(interval)+extra).distinct().map{DiagnosticRequest("7E0","7E8",it)}
-                (standard+probeModules(ids,interval)+probeEnhanced(interval))
+                val standard=(probeStandardPids(interval,forester)+extra).distinct().map{DiagnosticRequest("7E0","7E8",it)}
+                // Probe hybrid and CVT candidates before the long scans of silent ECUs.
+                val found = if (forester) {
+                    val enhanced = probeEnhanced(interval, EnhancedProbes.foresterRequests)
+                    val modules = probeModules(ids,interval,true)
+                    standard + modules + enhanced.filterNot { it.header=="753" && it.command=="221028" }
+                } else standard + probeModules(ids,interval,false) + probeEnhanced(interval,EnhancedProbes.requests)
+                found
                     .distinctBy{it.header to it.command}
                     .sortedWith(compareBy({it.header!="7E0"},{it.header=="750"},{it.header}))
             } else {
@@ -320,7 +331,7 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
             check(requests.isNotEmpty()){"没有可采集的 PID"}
             if(full)selectModule(requests.first())
             journal.emit("poll_plan",mapOf("seconds" to duration,"commands" to org.json.JSONArray(requests.map{it.command}),"requests" to org.json.JSONArray(requests.map{json(it.fields())})))
-            StudioState.message("正在录制 · ${requests.size} 个请求"+(if(full)" · 多模块全量"+(if(unavailable.isEmpty())"" else " · 已跳过 ${unavailable.joinToString()}") else ""))
+            StudioState.message("正在录制 · ${requests.size} 个请求"+(if(full)(if(forester)" · 森林人全量" else " · 多模块全量")+(if(unavailable.isEmpty())"" else " · 已跳过 ${unavailable.joinToString()}") else ""))
             onPollingStarted();val started=journal.time()
             while(duration==0.0||journal.time()-started<duration)for(request in requests){
                 check();if(duration>0&&journal.time()-started>=duration)return
@@ -330,8 +341,8 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
             }
         }
     }
-    private fun probeEnhanced(interval:Long):List<DiagnosticRequest>{
-        val valid=mutableListOf<DiagnosticRequest>();val candidates=EnhancedProbes.requests
+    private fun probeEnhanced(interval:Long,candidates:List<DiagnosticRequest>):List<DiagnosticRequest>{
+        val valid=mutableListOf<DiagnosticRequest>()
         journal.emit("enhanced_probe_start",mapOf("total" to candidates.size))
         StudioState.message("正在探测多模块增强数据 · 0/${candidates.size}")
         val skipped=unavailable
@@ -350,7 +361,7 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
         journal.emit("enhanced_probe_end",mapOf("tested" to candidates.count{it.header !in skipped},"skipped" to org.json.JSONArray(skipped),"valid" to org.json.JSONArray(valid.map{json(it.fields())})))
         return valid
     }
-    private fun probeStandardPids(interval: Long): List<String> {
+    private fun probeStandardPids(interval: Long, forester: Boolean): List<String> {
         val valid = mutableListOf<String>()
         StudioState.message("正在逐项探测 01xx PID · 0/256")
         journal.emit("pid_probe_start", mapOf("first" to "0100", "last" to "01FF", "total" to 256))
@@ -358,7 +369,7 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
             val command = "01%02X".format(pid)
             val bitmap = pid % 32 == 0
             val reply = query(command, if (bitmap) "discovery" else "probe")
-            if (!bitmap && hasMode01Data(pid, command, reply)) valid.add(command)
+            if (!bitmap && hasMode01Data(pid, command, reply, forester)) valid.add(command)
             if ((pid + 1) % 16 == 0) StudioState.message("PID 探测 ${pid + 1}/256 · 有效数据 ${valid.size} 项")
             Thread.sleep(interval)
         }

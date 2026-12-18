@@ -26,7 +26,8 @@ class Resolver(var failed:Boolean=false) {
 class BleCapture(val context:QuickFixture,val journal:Journal,val cancelled:()->Boolean):AutoCloseable {
     fun connect(address:String){context.calls.add("connect:"+journal.profile)}
     fun run(mode:String,extra:List<String>,duration:Double,interval:Long,probeAllStandardPids:Boolean,onStarted:()->Unit){
-        check(duration==(if(mode=="all")600.0 else 300.0) && probeAllStandardPids==(mode=="all") && extra.isEmpty())
+        val full=mode=="all" || mode=="forester"
+        check(duration==(if(full)600.0 else 300.0) && probeAllStandardPids==full && extra.isEmpty())
         context.calls.add("poll:"+mode);onStarted()
         StudioState.reply("010D","41 0D 3C\r>",1.0)
         journal.emit("reply",mapOf("command" to "010D","header" to "7E0","phase" to "poll","started" to 0,"hex" to "41 0D 3C\r>".toByteArray().hex(),"complete" to true))
@@ -38,9 +39,9 @@ class BleCapture(val context:QuickFixture,val journal:Journal,val cancelled:()->
 class QuickFixture(val filesDir:File){
     var cancelled=false;var failProfile="";var stopProfile=""
     val contentResolver=Resolver();val calls=mutableListOf<String>()
-    fun run(tree:Boolean=false){
-        val intent=Intent(if(tree)mapOf("tree" to "folder","profile" to "zc6-at")else mapOf("profile" to "zc6-at"))
-        runQuickCapture("zc6-at",{cancelled}){index,stage->
+    fun run(tree:Boolean=false,model:String="zc6-at"){
+        val intent=Intent(if(tree)mapOf("tree" to "folder","profile" to model)else mapOf("profile" to model))
+        runQuickCapture(model,{cancelled}){index,stage->
             if(index==2){
                 val saved=File(filesDir,"recordings/job_1_all.summary.json")
                 check(saved.isFile && JSONObject(saved.readText()).getBoolean("completed"))
@@ -54,6 +55,10 @@ class QuickFixture(val filesDir:File){
 }
 fun runQuickCaptureFileTests(root:File){
     fun fixture(name:String)=QuickFixture(File(root,name).apply{mkdirs()})
+    val forest=fixture("quick-forester");forest.run(model="forester")
+    check(forest.calls==listOf("connect:forester","poll:forester","close:forester"))
+    val saved=File(forest.filesDir,"recordings/job_1_forester.summary.json")
+    check(JSONObject(saved.readText()).getString("profile")=="forester")
     val normal=fixture("quick-normal");normal.run()
     check(normal.calls==listOf("connect:all","poll:all","close:all","connect:zc6-at","poll:zc6-at","close:zc6-at"))
     check(File(normal.filesDir,"recordings").listFiles()!!.size==4)

@@ -345,6 +345,8 @@ cd C:\path\to\BRZ_OBD
 
 已发布的 Windows 数据采集工具 [OBD Studio 1.9](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-v1.9.exe)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-v1.9.exe.sha256)） 与 [Android OBD Studio beta.16](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-Android-v1.0.0-beta.16.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-Android-v1.0.0-beta.16.apk.sha256)） 支持四车型 A/B 分组轮询、实时点火提前角、录制和回放。见[采集与回放说明](docs/OBD_RECORDER.zh-CN.md)。
 
+Android OBD Studio beta.17 测试版新增[森林人 SK7 / SKE 全量探测](android_app/obd_studio/README.md#森林人全量探测)，可在采集页选择车型。上方已发布的 beta.16 不含此模式。
+
 **Windows 1.9 / Android beta.16** 的“全量 PID + 多模块增强”先发现应答模块，逐项询问 `7E0` 的 `0100–01FF`（含位图未声明的项目），再读取诊断快照并探测 127 条增强候选。探测结束后按模块采集有效项目 **10 分钟**，Android 一键任务随后按所选车型采集 5 分钟。多模块扩展尚待实车验证。
 
 - ZD8 6MT 是目前唯一完成实车验证的车型；其余三款共用相同的 A/B 轮询。ZC6 用 Toyota Mode 21 读取 FA20 机油温度。两款 6AT 的转速页仅显示转速，挡位推断关闭。这三款仍待实车验证。

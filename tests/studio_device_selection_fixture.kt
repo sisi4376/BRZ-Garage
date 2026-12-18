@@ -51,5 +51,9 @@ fun runStudioDeviceSelectionTests(){
     fixture.showDevices();android.app.AlertDialog.last!!.pick(2)
     fixture.scanning=false;fixture.start()
     check(fixture.started!!.getStringExtra("address")=="AA:BB:CC:DD:EE:03")
+    fixture.vehicleIndex=4
+    fixture.start()
+    check(fixture.started!!.getStringExtra("profile")=="forester")
+    check(quickCapturePlan("forester").single().let { it.profile=="forester" && it.seconds==600.0 })
     println("PASS: actual device picker requires selection, persists address, distinguishes duplicate/unnamed devices and starts selected capture")
 }

@@ -20,6 +20,7 @@ object StudioState {
     @Volatile var startWall=0L
     @Volatile var savedFile=""
     @Volatile var quickStage=0
+    @Volatile var quickTotal=2
     @Volatile var quickLabel=""
     @Volatile var pollingStartedNs=0L
     var count=0L;var byteCount=0L

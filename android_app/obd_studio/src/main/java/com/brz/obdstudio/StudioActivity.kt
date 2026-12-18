@@ -58,7 +58,8 @@ class StudioActivity:Activity(){
         val actions=LinearLayout(this);start=button("开始录制"){permissions {if(page==1)beginReplay()else if(advancedCapture)beginRecord()else beginQuickRecord()}};stop=button("停止并保存"){stopScan();startService(Intent(this,StudioService::class.java).setAction("STOP"))}
         actions.addView(start,LinearLayout.LayoutParams(0,dp(52),1f));actions.addView(stop,LinearLayout.LayoutParams(0,dp(52),1f));root.addView(actions)
         obdName=capturePrefs.getString("obd_name","").orEmpty();address=capturePrefs.getString("obd_address","").orEmpty()
-        vehicleIndex=capturePrefs.getInt("vehicle",0).coerceIn(0,3)
+        vehicleIndex=capturePrefs.getInt("vehicle",0).coerceIn(0,Modes.quickIds.lastIndex)
+        modeIndex=capturePrefs.getInt("manual_mode",0).coerceIn(0,Modes.ids.lastIndex)
         advancedCapture=capturePrefs.getBoolean("advanced",false)
         render();handler.post(tick)
     }
@@ -88,20 +89,44 @@ class StudioActivity:Activity(){
             0->{
                 content.addView(text(if(address.isBlank())"尚未选择 OBD，请先扫描并选择设备"else "已选 OBD：${obdName.ifBlank{"未命名设备"}}\n$address"))
                 content.addView(button(if(scanning)"结束扫描并选择 OBD"else "扫描并选择 OBD"){if(scanning)finishScan()else permissions{scan()}}.apply{isEnabled=!StudioState.active})
-                spinner("车型",Modes.labels.take(4).map{it.substringBefore(" ·")},vehicleIndex){vehicleIndex=it;capturePrefs.edit().putInt("vehicle",it).apply()}
-                content.addView(text("一键流程：7DF 发现与多模块探测 → 采集有效项目 10 分钟 → 车型轮询 5 分钟。每段保存 JSONL 和摘要，探测不占用采集时间。"))
-                content.addView(CheckBox(this).apply{text="高级手动采集";setTextColor(Color.WHITE);isChecked=advancedCapture;isEnabled=!StudioState.active;setOnCheckedChangeListener{_,v->advancedCapture=v;capturePrefs.edit().putBoolean("advanced",v).apply();render()}})
+                val forestHelp="森林人 SK7 / SKE · 7E0–7E7 各查 256 项，另查 ${EnhancedProbes.foresterRequests.size} 条增强候选及诊断快照。探测可能超过 10 分钟，之后仅采集有效项目，不切换至 BRZ。"
+                if(!advancedCapture){
+                    val help=text("")
+                    fun explain(i:Int){
+                        help.text=if(Modes.quickIds[i]==Modes.FORESTER) "$forestHelp 一键录制 10 分钟。"
+                            else "一键流程：7DF 发现与多模块探测 → 采集有效项目 10 分钟 → 车型轮询 5 分钟。每段保存 JSONL 和摘要，探测不占用采集时间。"
+                    }
+                    explain(vehicleIndex)
+                    spinner("车型",Modes.quickIds.map{Modes.labels[Modes.ids.indexOf(it)].substringBefore(" ·")},vehicleIndex){
+                        vehicleIndex=it;capturePrefs.edit().putInt("vehicle",it).apply();explain(it)
+                    }
+                    content.addView(help)
+                }
+                content.addView(CheckBox(this).apply{text="高级手动采集";setTextColor(Color.WHITE);isChecked=advancedCapture;isEnabled=!StudioState.active;setOnCheckedChangeListener{_,v->if(v && Modes.quickIds[vehicleIndex]==Modes.FORESTER)modeIndex=Modes.ids.indexOf(Modes.FORESTER);advancedCapture=v;capturePrefs.edit().putBoolean("advanced",v).putInt("manual_mode",modeIndex).apply();render()}})
                 if(advancedCapture){
                 field("手动蓝牙地址（填写后优先于扫描选择）",manualAddress){manualAddress=it}
-                spinner("采集范围",Modes.labels,modeIndex){modeIndex=it}
-                content.addView(text("全量通过 7DF 发现应答模块，逐项查询 7E0 的 0100–01FF，读取诊断快照并探测 127 条增强候选。探测时间另计，按地址保存原始回复。"))
-                field("额外只读请求（发送到 7E0；非仪表模式，如 221017,2101）",extra){extra=it}
+                val help=text("")
+                var extraField:EditText?=null
+                fun updateScope(i:Int){
+                    val forest=Modes.ids[i]==Modes.FORESTER
+                    help.text=if(forest)"$forestHelp 固定清单，不插入额外命令。"
+                        else "普通全量通过 7DF 发现模块，逐项查询 7E0，读取诊断快照并探测 127 条增强候选。"
+                    extraField?.isEnabled=!forest
+                }
+                spinner("采集范围",Modes.labels,modeIndex){
+                    modeIndex=it
+                    capturePrefs.edit().putInt("manual_mode",it).apply()
+                    updateScope(it)
+                }
+                content.addView(help)
+                extraField=field("额外只读请求（发送到 7E0，如 221017,2101）",extra){extra=it}
+                updateScope(modeIndex)
                 field("采集秒数（留空时全量 600 秒，其他不限，0 手动停止）",duration){duration=it}
                 field("普通轮询请求间隔 / 毫秒（仪表模式固定 1 ms 时隙间隔）",interval){interval=it}
                 }
                 content.addView(button("选择自动导出文件夹"){if(!StudioState.active)startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),12)})
                 content.addView(text("默认保存在应用本地；选定导出文件夹后，每段结束自动复制 JSONL 和摘要。\n${getPreferences(0).getString("tree",null)?:"尚未选择自动导出位置"}"))
-                content.addView(text("采集前请让手机车库 App 和仪表断开 ELM。全量模式保留最近值，累计结果包含采样间隔保持值估算。"))
+                content.addView(text("采集前请让手机车库 App 和仪表断开 ELM。普通全量保留最近值。森林人模式只统计有效采样时段，油耗仅供参考。"))
             }
             1->{fileChooser();content.addView(button("导入电脑版 / 手机版 JSONL"){pickImport()})
                 spinner("回放速度",listOf("0.25 ×","0.5 ×","1 ×","2 ×","4 ×"),speedIndex){speedIndex=it}
@@ -131,7 +156,7 @@ class StudioActivity:Activity(){
         if(StudioState.savedFile!=seenRecording){seenRecording=StudioState.savedFile;selectedFile=seenRecording}
         val s=StudioState.snapshot();status.text=s.status
         val phaseSeconds=if(StudioState.pollingStartedNs>0)(System.nanoTime()-StudioState.pollingStartedNs)/1_000_000_000L else -1L
-        if(s.active&&StudioState.quickStage>0)status.text="${StudioState.quickStage}/2 · ${StudioState.quickLabel} · "+
+        if(s.active&&StudioState.quickStage>0)status.text="${StudioState.quickStage}/${StudioState.quickTotal} · ${StudioState.quickLabel} · "+
             (if(phaseSeconds<0)"准备中"else stageProgress(StudioState.quickStage,phaseSeconds))+"\n"+s.status
         val seconds=if(s.active)(System.currentTimeMillis()-StudioState.startWall).coerceAtLeast(0)/1000 else 0
         stats.text="${seconds/3600}:${(seconds/60%60).toString().padStart(2,'0')}:${(seconds%60).toString().padStart(2,'0')} · ${s.count} 条响应 · %.1f KB".format(s.bytes/1024.0)
@@ -188,7 +213,7 @@ class StudioActivity:Activity(){
     private fun beginQuickRecord(){
         check(!scanning){"请先从扫描结果中选择 OBD"}
         check(BluetoothAdapter.checkBluetoothAddress(address)){"请先扫描并选择 OBD"}
-        val model=Modes.ids[vehicleIndex];quickCapturePlan(model)
+        val model=Modes.quickIds[vehicleIndex];quickCapturePlan(model)
         stopScan();val intent=Intent(this,StudioService::class.java).setAction("QUICK_RECORD")
             .putExtra("obd_name",obdName).putExtra("address",address).putExtra("profile",model)
         getPreferences(0).getString("tree",null)?.let{intent.putExtra("tree",it)}
@@ -197,10 +222,10 @@ class StudioActivity:Activity(){
     private fun beginRecord(){
         val selectedAddress=manualAddress.trim().ifEmpty{address}.uppercase()
         check(BluetoothAdapter.checkBluetoothAddress(selectedAddress)){"请选择 ELM 或输入 AA:BB:CC:DD:EE:FF 地址"}
-        val mode=Modes.ids[modeIndex];val extras=extra.split(',', '，',';','；').map{norm(it.trim())}.filter{it.isNotEmpty()}
+        val mode=Modes.ids[modeIndex];val extras=if(mode==Modes.FORESTER)emptyList() else extra.split(',', '，',';','；').map{norm(it.trim())}.filter{it.isNotEmpty()}
         check(extras.all{it.matches(Regex("(01[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4})"))}){"额外请求只允许 01xx / 21xx / 22xxxx"}
         check(!Modes.gauge(mode)||extras.isEmpty()){"仪表同款模式不插入额外请求"}
-        val d=if(duration.isBlank()) { if(mode=="all") FULL_SECONDS.toDouble() else 0.0 } else duration.toDouble();val gap=interval.toLong();check(d.isFinite()&&d>=0&&gap>=0){"时长和间隔必须非负"}
+        val d=if(duration.isBlank()) { if(mode=="all"||mode==Modes.FORESTER) FULL_SECONDS.toDouble() else 0.0 } else duration.toDouble();val gap=interval.toLong();check(d.isFinite()&&d>=0&&gap>=0){"时长和间隔必须非负"}
         stopScan();val intent=Intent(this,StudioService::class.java).setAction("RECORD").putExtra("address",selectedAddress).putExtra("profile",mode).putStringArrayListExtra("extra",ArrayList(extras)).putExtra("duration",d).putExtra("interval",gap)
         getPreferences(0).getString("tree",null)?.let{intent.putExtra("tree",it)};startForegroundService(intent);page=2;render()
     }

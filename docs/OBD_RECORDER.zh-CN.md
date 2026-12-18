@@ -8,6 +8,16 @@
 
 独立包名，可与 BRZ Garage 同时安装，支持四车型轮询、全量保留采集、实时数据与曲线、JSONL/摘要导出、电脑版文件导入、倍速循环及 BLE 仪表回放；后台任务通过前台服务运行。功能对应、安装和手机限制见 [Android OBD Studio 使用说明](../android_app/obd_studio/README.md)。手机蓝牙与实车联调尚未完成。
 
+### 森林人探测范围
+
+Android beta.17 测试版在[森林人模式](../android_app/obd_studio/README.md#森林人全量探测)中先通过 `7DF` 发现模块，再扫描 `7E0`、增强候选、其余 7 个标准地址和诊断快照。即使广播未发现应答或位图未声明，也对 `7E0–7E7` 各查一次 `0100–01FF`，共 2,048 条标准请求。另有 134 条只读快照请求。
+
+增强清单在普通模式 127 条基础上新增 70 条，按模块及命令去重后共 197 条。优先探测 `7E6` 电机与逆变器（14 条）、`7E7` 混动控制及辅助电池（12 条）、`7A3` CVT（17 条）、`7E1`（2 条）。其余为 `7A2`（89 条）、`7E0`（44 条）、`7B0`（9 条）、`753`（2 条）、`746`（1 条）、`750`（6 条）。`7E7 / 221077` 为 12V 重启电池电量候选，不能当作动力电池电量。
+
+支持位图、诊断快照和胎压传感器 ID（`753 / 221028`）只在探测阶段记录。其他项目收到合格正响应后才按模块持续轮询。查看 `probe_summary` 和 `poll_plan.requests` 可核对实际范围。`NO DATA` 和否定回复保留原文并继续。适配器不支持 `750` 扩展寻址时记录跳过。断线、等待 ELM 提示符超时或必要配置失败会保存片段并停止。
+
+新增候选及最低数据长度参考 [OBDb/Subaru-Forester 年款清单](https://github.com/OBDb/Subaru-Forester/blob/52e2bcaa219ef44e6d34c51b5d5e69e9110d9ec1/tests/test_cases/2020/command_support.yaml)及[信号定义](https://github.com/OBDb/Subaru-Forester/blob/52e2bcaa219ef44e6d34c51b5d5e69e9110d9ec1/signalsets/v3/default.json)，衍生清单按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 共享。包含年款库标为不支持的研究候选，按实车回复筛选。
+
 ## Windows 图形版（推荐）
 
 已发布的 [Windows 1.9](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-v1.9.exe)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-v1.9.exe.sha256)）。

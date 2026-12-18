@@ -285,6 +285,25 @@ fun main(args:Array<String>){
             capture.connect(FakeBle.target.address);capture.run("all",emptyList(),0.03,0)
         }
     };checks++
+    // No ECU advertises any bitmap. The Forester profile still probes all addresses.
+    FakeBle.reset();StudioState.reset("forester");FakeBle.strictRouting=true
+    FakeBle.mode01Replies=mapOf("010D" to "41 0D 10\r>")
+    FakeBle.moduleReplies=mapOf(
+        "7E1/010D" to "41 0D 11\r>",
+        "7E5/01FF" to "41 FF 00\r>",
+        "7E2/019D" to "41 9D 00 01\r>", // incomplete fuel rate
+        "7E6/019A" to "008\r0: 41 9A 03 00 10 00\r1: FF FF\r>",
+        "7E6/221055" to "62 10 55 01 23\r>",
+        "7E6/221058" to "62 10 58 01\r>",
+        "7E7/221077" to "62 10 77 70\r>",
+        "7A3/22113E" to "62 11 3E 12 34\r>",
+        "753/221028" to "00F\r0: 62 10 28 01 02 03\r1: 04 05 06 07 08 09 0A\r2: 0B 0C\r>"
+    )
+    Journal(File(dir,"forester.jsonl"),"forester",FakeBle.target.address).use { journal ->
+        BleCapture(Context(),journal){false}.use { capture ->
+            capture.connect(FakeBle.target.address);capture.run("forester",emptyList(),0.1,0)
+        }
+    };checks++
     for(rejected in listOf("ATCRA7AA","ATFCSH7A2","ATFCSD300000","ATFCSM1")) {
         FakeBle.reset();FakeBle.mode01Replies=emptyMap();FakeBle.rejectCommand=rejected
         Journal(File(dir,"rejected-${rejected}.jsonl"),"all",FakeBle.target.address).use { journal ->

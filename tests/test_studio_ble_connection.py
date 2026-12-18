@@ -33,6 +33,19 @@ class StudioBleConnectionTest(unittest.TestCase):
             self.assertTrue(any(r['kind']=='ble_event' and r.get('stage')=='connect_failed' and r['status']==133 for r in rows))
             rows=[json.loads(s) for s in (folder/'write-error.jsonl').read_text(encoding='utf-8').splitlines()]
             self.assertFalse(next(r for r in rows if r['kind']=='reply')['complete'])
+            rows=[json.loads(s) for s in (folder/'forester.jsonl').read_text(encoding='utf-8').splitlines()]
+            pairs=lambda records: [(r['header'],r['command']) for r in records]
+            standard=pairs(r for r in rows if r['kind']=='reply' and r['phase'] in ('probe','discovery','ecu_probe'))
+            self.assertCountEqual(standard,[(f'7E{n}',f'01{pid:02X}') for n in range(8) for pid in range(256)])
+            enhanced=pairs(r for r in rows if r['kind']=='reply' and r['phase']=='enhanced_probe')
+            self.assertEqual(len(enhanced),197)
+            self.assertEqual(len(set(enhanced)),197)
+            self.assertEqual([sum(h==addr for h,c in enhanced) for addr in ['7A2','7A3','7E6','7E7','750']],[89,17,14,12,6])
+            self.assertEqual(sum(r.get('phase')=='snapshot' for r in rows if r['kind']=='reply'),134)
+            plan=next(r for r in rows if r['kind']=='poll_plan')
+            self.assertCountEqual(pairs(plan['requests']),[('7E0','010D'),('7E1','010D'),('7E5','01FF'),
+                ('7E6','019A'),('7E6','221055'),('7E7','221077'),('7A3','22113E')])
+            self.assertIn('221028',[r['command'] for r in next(r for r in rows if r['kind']=='enhanced_probe_end')['valid']])
             for name in ('write-fallback','notify-fallback'):
                 rows=[json.loads(s) for s in (folder/(name+'.jsonl')).read_text(encoding='utf-8').splitlines()]
                 self.assertEqual([r['probe'] for r in rows if r['kind']=='transport'],[1,2])
