@@ -1,4 +1,8 @@
-# BRZ Garage Android 4.6.10（211）Beta
+# BRZ Garage Android 4.6.11-test.1（212）
+
+测试版内置仪表固件 4.1.8-test.5。覆盖安装后，在“仪表固件更新”中选择最新固件并升级。加油识别和单表模式的变化见[项目说明](../README.md)。
+
+## 已发布版本 4.6.10（211）Beta
 
 [安装 APK](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-Garage-v4.6.10-debug.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-Garage-v4.6.10-debug.apk.sha256)）。覆盖安装后可在“仪表页面设置”查看并编排表盘，在“仪表固件更新”中升级到 4.1.7-beta.1。详见[本版说明](../docs/RELEASE_4_6_10.md)。
 
