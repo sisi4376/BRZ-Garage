@@ -11,7 +11,8 @@ static int64_t now_us;
 static uint16_t s_rpm_smooth;
 static uint8_t s_speed_smooth;
 #define xTaskGetTickCount() test_ticks
-#define esp_timer_get_time() now_us
+static int64_t esp_timer_get_time(void) { return now_us; }
+#define time(arg) ((time_t)(1705000000LL + now_us / 1000000))
 #define xSemaphoreTake(...) ((void)0)
 #define xSemaphoreGive(...) ((void)0)
 #define NVS_REFUEL_HISTORY_MAX 20
@@ -58,6 +59,64 @@ static void reboot(void)
     refuel_init_anchor();
 }
 
+static void start_at_20_litres(void)
+{
+    memset(&s_refuel, 0, sizeof(s_refuel));
+    s_time_valid = true;
+    s_cfg.refuel_detect_threshold_ml = 10000;
+    reboot();
+    repeat(182, 800, 0, 4000);
+    assert(s_refuel.anchor_x100 == 4000);
+}
+
+static void test_rising_level(void)
+{
+    start_at_20_litres();
+    repeat(20, 800, 0, 4600); // Exactly 3 L, below the configured trigger.
+    assert(s_refuel.anchor_x100 == 4000 && s_refuel_hold_until_us);
+    repeat(2, 800, 0, 4000);
+    assert(!s_refuel_hold_until_us && !s_refuel.count);
+    repeat(180, 800, 0, 4800);
+    assert(s_refuel.anchor_x100 == 4000);
+    sample(800, 0, 4800);
+    assert(s_refuel.anchor_x100 == 4800 && !s_refuel.count);
+
+    start_at_20_litres();
+    for (int i = 1; i <= 60; ++i) sample(800, 0, 4000 + 2200 * i / 60);
+    repeat(3, 800, 0, 6200);
+    assert(s_refuel.count == 1);
+    assert(s_refuel.records[0].detected_added_ml >= 10800 &&
+           s_refuel.records[0].detected_added_ml <= 11000);
+
+    start_at_20_litres();
+    s_fuel.lifetime_distance_mm = 123000;
+    repeat(3, 800, 0, 6200);
+    assert(s_refuel.count == 1 && s_refuel.records[0].detected_added_ml == 11000);
+    nvs_refuel_record_t first = s_refuel.records[0];
+    int64_t deadline = now_us + 180000000;
+    s_fuel.lifetime_distance_mm += 9000;
+    repeat(30, 800, 0, 7000);
+    assert(s_refuel.records[0].detected_added_ml == 15000 && s_refuel.history_revision == 1);
+    reboot(); // Trusted clock, only the remaining 150 seconds may be used.
+    repeat(30, 0, 0, 8000);
+    assert(s_refuel_merge_until_us == deadline && s_refuel.records[0].detected_added_ml == 20000);
+    repeat(3, 0, 0, 9000);
+    sample(0, 0, 10000);
+    repeat(3, 0, 0, 8000);
+    assert(s_refuel.history_revision == 3 && s_refuel.count == 1);
+    assert(s_refuel.records[0].detected_added_ml == 25000);
+    assert(s_refuel.records[0].end_epoch_s == first.end_epoch_s && s_refuel.records[0].id == first.id);
+    assert(s_refuel.baseline_distance_mm == 123000 && s_refuel.records[0].distance_m == 123);
+    repeat(112, 0, 0, 8000);
+    assert(now_us == deadline - 1000000 && s_refuel.anchor_state == REFUEL_MERGING);
+    sample(0, 0, 8000);
+    assert(s_refuel.anchor_x100 == 4000 && s_refuel.anchor_state == REFUEL_REBASE);
+    repeat(3, 800, 0, 8000);
+    assert(s_refuel.anchor_x100 == 8000);
+    repeat(3, 800, 0, 10000);
+    assert(s_refuel.count == 2 && s_refuel.records[1].detected_added_ml == 10000);
+}
+
 int main(void)
 {
     // Old firmware stored the lowest level, even if it was a transient dip.
@@ -96,12 +155,12 @@ int main(void)
     assert(s_refuel.count == 1);
     sample(0, 0, 8500);
     assert(s_refuel.count == 2 && s_refuel.records[1].detected_added_ml == 10000);
-    assert(s_refuel.anchor_x100 == 6000 && s_refuel.rebase_pending && s_refuel_checkpoint);
+    assert(s_refuel.anchor_x100 == 6000 && s_refuel.anchor_state == REFUEL_MERGING && s_refuel_checkpoint);
     reboot();
     repeat(8, 0, 0, 8000);
     assert(s_refuel.count == 2 && s_refuel.anchor_x100 == 6000);
     repeat(3, 800, 0, 8000);
-    assert(!s_refuel.rebase_pending && s_refuel.anchor_x100 == 8000);
+    assert(s_refuel.anchor_state == REFUEL_TRACKING && s_refuel.anchor_x100 == 8000);
 
     // Stale nonzero motion cannot move the anchor; fresh speed alone can.
     test_ticks += 4000;
@@ -115,7 +174,9 @@ int main(void)
     assert(obd_data_get_fuel_level_x100() == -1 && s_refuel.count == 2);
     sample(-1, -1, 6500);
     assert(s_refuel.count == 3 && s_refuel.records[2].detected_added_ml == 12500);
-    repeat(3, 900, 0, 6500);
+    repeat(179, 900, 0, 6500);
+    assert(s_refuel.anchor_x100 == 4000);
+    sample(900, 0, 6500);
     assert(s_refuel.anchor_x100 == 6500);
 
     repeat(2, 800, 0, 8500);
@@ -133,7 +194,9 @@ int main(void)
     repeat(2, 800, 0, 8500);
     assert(s_refuel.count == 3);
     sample(800, 0, 8500);
-    assert(s_refuel.count == 4 && s_refuel.anchor_x100 == 8500);
+    assert(s_refuel.count == 4 && s_refuel.anchor_x100 == 6500);
+    repeat(180, 800, 0, 8500);
+    assert(s_refuel.anchor_x100 == 8500);
     // The threshold applies to all three hits. Changing it starts a new streak.
     repeat(182, 800, 20, 3000);
     assert(s_refuel.anchor_x100 == 3000 && s_refuel.count == 4);
@@ -150,5 +213,6 @@ int main(void)
     repeat(6, 0, 0, 10000);
     repeat(3, 0, 5, 10000);
     assert(s_refuel.count == 6 && s_refuel.anchor_x100 == 10000);
+    test_rising_level();
     return 0;
 }

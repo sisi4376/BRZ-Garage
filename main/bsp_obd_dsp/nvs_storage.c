@@ -124,9 +124,9 @@ typedef struct {
     // are never treated as a saved mean. Record IDs and intervals survive.
     uint16_t anchor_x100;
     uint16_t anchor_format;
-    uint8_t rebase_pending;
+    uint8_t anchor_state; // 0/1 retain their v1 meanings, 2 marks an open merge
     uint8_t count;
-    uint16_t history_revision; /* increments only when a saved node is deleted */
+    uint16_t history_revision; /* changes on deletions and volume corrections */
     uint64_t baseline_duration_ms;
     uint64_t baseline_distance_mm;
     uint64_t baseline_fuel_ul;
@@ -140,6 +140,12 @@ static bool s_refuel_dirty;
 static bool s_refuel_checkpoint; // statistics task owns flash I/O
 #define REFUEL_MEAN_FORMAT 0xA301U  // outside both old percent and invalid sentinel
 #define REFUEL_WINDOW_S 180U
+#define REFUEL_FREEZE_X100 600  // 3 L on the nominal 50 L tank
+#define REFUEL_HOLD_US  (180LL * 1000000)
+#define REFUEL_MERGE_US (180LL * 1000000)
+enum { REFUEL_TRACKING = 0, REFUEL_REBASE = 1, REFUEL_MERGING = 2 };
+static int64_t s_refuel_hold_until_us;
+static int64_t s_refuel_merge_until_us;
 static struct {
     uint32_t second;
     uint16_t level;
@@ -152,10 +158,13 @@ static void refuel_init_anchor(void)
 {
     memset(s_refuel_window, 0, sizeof(s_refuel_window));
     s_refuel_hits = 0;
-    if (s_refuel.anchor_format != REFUEL_MEAN_FORMAT || s_refuel.anchor_x100 > 10000U) {
+    s_refuel_hold_until_us = 0;
+    s_refuel_merge_until_us = 0;
+    if (s_refuel.anchor_format != REFUEL_MEAN_FORMAT || s_refuel.anchor_x100 > 10000U ||
+        s_refuel.anchor_state > REFUEL_MERGING) {
         s_refuel.anchor_format = REFUEL_MEAN_FORMAT;
         s_refuel.anchor_x100 = UINT16_MAX;
-        s_refuel.rebase_pending = 0;
+        s_refuel.anchor_state = REFUEL_TRACKING;
     }
 }
 
@@ -259,7 +268,9 @@ static void refuel_reset_locked(uint16_t flags, uint16_t detected_added_ml)
     s_refuel.current_start_epoch_s = now_epoch;
     // Manual and automatic records both consume this rise. Persist the latch
     // with the record so a reboot at zero RPM and speed cannot duplicate it.
-    s_refuel.rebase_pending = 1;
+    s_refuel.anchor_state = REFUEL_REBASE;
+    s_refuel_hold_until_us = 0;
+    s_refuel_merge_until_us = 0;
     s_refuel_hits = 0;
     s_refuel_dirty = true;
 }
@@ -1171,9 +1182,9 @@ void nvs_fuel_get_snapshot(nvs_fuel_snapshot_t *out)
 // dominating the three-minute mean. Only the resulting reference goes to NVS.
 static void refuel_update_anchor_locked(uint16_t level)
 {
-    if (s_refuel.rebase_pending) {
+    if (s_refuel.anchor_state == REFUEL_REBASE) {
         memset(s_refuel_window, 0, sizeof(s_refuel_window));
-        s_refuel.rebase_pending = 0;
+        s_refuel.anchor_state = REFUEL_TRACKING;
         s_refuel_dirty = true;
         s_refuel_checkpoint = true;
     }
@@ -1197,34 +1208,82 @@ static void refuel_update_anchor_locked(uint16_t level)
     }
 }
 
+// Reuse the original record and its timestamp. Never extend the deadline
+// when another plateau is observed or restart the trip counters a second time.
+static bool refuel_merge_locked(int64_t now_us, int16_t median_x100)
+{
+    nvs_refuel_record_t *record = s_refuel.count ? &s_refuel.records[s_refuel.count - 1U] : NULL;
+    if (!record || record->id != s_refuel.next_id || !(record->flags & 0x01U)) return false;
+    if (!s_refuel_merge_until_us) {
+        // After power loss monotonic time has restarted. Only a trusted clock
+        // can prove this is still the same fill. Otherwise leave history alone.
+        uint64_t epoch = s_time_valid ? (uint64_t)time(NULL) : 0;
+        if (!record->end_epoch_s || epoch < record->end_epoch_s ||
+            epoch - record->end_epoch_s >= REFUEL_MERGE_US / 1000000) return false;
+        int64_t elapsed_us = (int64_t)(epoch - record->end_epoch_s) * 1000000;
+        s_refuel_merge_until_us = now_us + REFUEL_MERGE_US - elapsed_us;
+    }
+    if (now_us >= s_refuel_merge_until_us) return false;
+    if (median_x100 > s_refuel.anchor_x100 && median_x100 <= 10000) {
+        uint16_t added_ml = (uint16_t)((median_x100 - s_refuel.anchor_x100) * 5U);
+        if (added_ml > record->detected_added_ml) {
+            record->detected_added_ml = added_ml;
+            if (++s_refuel.history_revision == 0U) ++s_refuel.history_revision;
+            s_refuel_dirty = true;
+        }
+    }
+    return true;
+}
+
 void nvs_refuel_observe_fuel_level(uint16_t raw_x100, int16_t median_x100,
                                    bool new_window, bool update_anchor)
 {
     if (!s_mux || raw_x100 > 10000U) return;
     xSemaphoreTake(s_mux, portMAX_DELAY);
-    // Nominal 50 L tank: one hundredth of a percent is 5 ml.
+    int64_t now_us = esp_timer_get_time();
     uint16_t threshold_x100 = s_cfg.refuel_detect_threshold_ml / 5U;
     if (new_window || threshold_x100 != s_refuel_hit_threshold) {
         s_refuel_hits = 0;
         s_refuel_hit_threshold = threshold_x100;
     }
+    if (s_refuel.anchor_state == REFUEL_MERGING) {
+        if (refuel_merge_locked(now_us, median_x100)) {
+            xSemaphoreGive(s_mux);
+            return;
+        }
+        s_refuel.anchor_state = REFUEL_REBASE;
+        s_refuel_dirty = true;
+        s_refuel_checkpoint = true;
+    }
+
     bool valid_median = median_x100 >= 0 && median_x100 <= 10000;
-    bool compare = !s_refuel.rebase_pending && s_refuel.anchor_x100 <= 10000U;
-    uint32_t trigger = (uint32_t)s_refuel.anchor_x100 + threshold_x100;
-    if (compare && raw_x100 >= trigger) {
-        // Freeze the same pre-rise mean for all three independent PID replies.
-        // By the third hit their median is available, even after reconnect.
-        if (++s_refuel_hits >= 3U && valid_median) {
+    bool compare = s_refuel.anchor_state == REFUEL_TRACKING && s_refuel.anchor_x100 <= 10000U;
+    int32_t rise = (int32_t)raw_x100 - s_refuel.anchor_x100;
+    if (compare && rise >= threshold_x100) {
+        // All three new samples must exceed the same reference. No extra
+        // stability gate: a later increase corrects this record in place.
+        if (++s_refuel_hits >= 3U && valid_median && median_x100 >= s_refuel.anchor_x100 + threshold_x100) {
             uint16_t added_ml = (uint16_t)((median_x100 - s_refuel.anchor_x100) * 5U);
             refuel_reset_locked(0x01U, added_ml);
+            s_refuel.anchor_state = REFUEL_MERGING;
+            s_refuel_merge_until_us = now_us + REFUEL_MERGE_US;
             s_refuel_checkpoint = true;
-            if (update_anchor) refuel_update_anchor_locked(median_x100);
         }
     } else {
         s_refuel_hits = 0;
-        // A rejected two-sample spike can still occupy the display median.
-        if (update_anchor && valid_median && (!compare || (uint32_t)median_x100 < trigger))
+        bool elevated = compare && (rise >= REFUEL_FREEZE_X100 ||
+                        (valid_median && median_x100 >= s_refuel.anchor_x100 + REFUEL_FREEZE_X100));
+        if (!elevated) {
+            s_refuel_hold_until_us = 0;
+        } else if (!s_refuel_hold_until_us) {
+            s_refuel_hold_until_us = now_us + REFUEL_HOLD_US;
+        }
+        // A small persistent increase below the configured threshold should
+        // not pin the old mean indefinitely. Never absorb a stale high median.
+        if (update_anchor && valid_median && now_us >= s_refuel_hold_until_us &&
+            (!compare || median_x100 < s_refuel.anchor_x100 + threshold_x100)) {
             refuel_update_anchor_locked(median_x100);
+        }
     }
     xSemaphoreGive(s_mux);
 }
@@ -1374,6 +1433,8 @@ esp_err_t nvs_refuel_delete_node(uint32_t id)
     }
 
     const nvs_refuel_record_t removed = s_refuel.records[index];
+    if (s_refuel.anchor_state == REFUEL_MERGING && removed.id == s_refuel.next_id)
+        s_refuel.anchor_state = REFUEL_REBASE;
     if ((uint8_t)(index + 1U) < s_refuel.count) {
         /* The following node remains the end of the merged interval. */
         nvs_refuel_record_t *following = &s_refuel.records[index + 1U];
@@ -1416,6 +1477,8 @@ esp_err_t nvs_refuel_discard_before_first_node(uint32_t oldest_id)
         xSemaphoreGive(s_mux);
         return ESP_ERR_NOT_FOUND;
     }
+    if (s_refuel.anchor_state == REFUEL_MERGING && oldest_id == s_refuel.next_id)
+        s_refuel.anchor_state = REFUEL_REBASE;
     if (s_refuel.count > 1U) {
         memmove(&s_refuel.records[0], &s_refuel.records[1],
                 (size_t)(s_refuel.count - 1U) * sizeof(s_refuel.records[0]));
