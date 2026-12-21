@@ -3,6 +3,7 @@ import { webview } from '@kit.ArkWeb';
 import { util } from '@kit.ArkTS';
 import { VehicleArtwork } from './VehicleArtwork';
 import { utf8Decode, utf8Encode } from '../core/Archive';
+import { plateGlyphLeft } from '../core/PlateLayout';
 
 interface GlyphLayer { path: string; cutout: boolean; }
 interface GlyphTable { glyphs: Record<string, GlyphLayer[]>; }
@@ -33,6 +34,8 @@ export struct Vehicle3D {
   private controller: webview.WebviewController = new webview.WebviewController();
   private host: VehicleHost = new VehicleHost();
   private alive: boolean = false;
+  private renderedPlate: string = '';
+  private renderedUrl: string = '';
   aboutToAppear(): void {
     this.alive = true;
     this.host.onReady = () => { this.ready = true; this.sendState(); };
@@ -46,19 +49,34 @@ export struct Vehicle3D {
   private async sendState(): Promise<void> {
     if (!this.ready || !this.alive) return;
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    let plateUrl = '';
-    if (this.plate) {
-      const glyphs = (JSON.parse(utf8Decode(await context.resourceManager.getRawFileContent('plate/glyphs.json'))) as GlyphTable).glyphs;
-      const chars = Array.from(this.plate.replace(/[·•.\s-]/g, ''));
-      if (chars.length === 7 && chars.every((c: string) => glyphs[c] !== undefined)) {
-        let svg = '<svg xmlns="http://www.w3.org/2000/svg" width="2640" height="840" viewBox="0 0 440 140"><rect width="440" height="140" rx="10" fill="#0052A8"/><rect x="5" y="5" width="430" height="130" rx="6.2" fill="none" stroke="white" stroke-width="1"/><circle cx="134" cy="70" r="5" fill="white"/>';
-        chars.forEach((c: string, i: number) => { const x = i === 0 ? 15 : i === 1 ? 72 : 151 + (i - 2) * 57;
-          glyphs[c].forEach((layer: GlyphLayer) => svg += '<path transform="translate('+x+',25)" fill="'+(layer.cutout?'#0052A8':'white')+'" d="'+layer.path+'"/>'); });
-        svg += '</svg>'; plateUrl = 'data:image/svg+xml;base64,' + new util.Base64Helper().encodeToStringSync(utf8Encode(svg));
+    const plate = this.plate;
+    if (plate !== this.renderedPlate) {
+      let url = '';
+      if (plate) {
+        try {
+          const base = utf8Decode(await context.resourceManager.getRawFileContent('plate/base.svg'));
+          const glyphs = (JSON.parse(utf8Decode(await context.resourceManager.getRawFileContent('plate/glyphs.json'))) as GlyphTable).glyphs;
+          const chars = Array.from(plate.replace(/[·•.\s-]/g, ''));
+          if (chars.length === 7 && chars.every((c: string) => glyphs[c] !== undefined)) {
+            let paths = '';
+            chars.forEach((c: string, i: number) => {
+              glyphs[c].forEach((layer: GlyphLayer) => {
+                paths += '<path transform="translate('+plateGlyphLeft(i)+',25)" fill="'+(layer.cutout?'#0052A8':'white')+'" d="'+layer.path+'"/>';
+              });
+            });
+            const svg = base.replace('</svg>', paths + '</svg>');
+            url = 'data:image/svg+xml;base64,' + new util.Base64Helper().encodeToStringSync(utf8Encode(svg));
+          }
+        } catch (_) {
+          if (this.alive && plate === this.plate) this.failed = true;
+          return;
+        }
       }
+      if (!this.alive || plate !== this.plate) return;
+      this.renderedPlate = plate;
+      this.renderedUrl = url;
     }
-    if (!this.alive) return;
-    const value: VehiclePayload = { model: this.model.toLowerCase(), color: this.color, finish: this.finish, plate: this.plate, visible: !!this.plate, plateUrl };
+    const value: VehiclePayload = { model: this.model.toLowerCase(), color: this.color, finish: this.finish, plate, visible: !!this.renderedUrl, plateUrl: this.renderedUrl };
     this.run('window.BrzVehicle?.apply(' + JSON.stringify(value) + ')');
   }
   private intercept(url: string): WebResourceResponse {

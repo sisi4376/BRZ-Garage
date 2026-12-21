@@ -11,11 +11,13 @@ SOURCE = ROOT / "preview/vehicle-3d"
 
 
 def verify(apk):
-    files = ["app.html", "real-models.js", "vehicle-camera.mjs", "vendor/three.module.js", "vendor/GLTFLoader.js",
+    files = ["app.html", "real-models.js", "vehicle-camera.mjs", "vehicle-plate.mjs", "vendor/three.module.js", "vendor/GLTFLoader.js",
              "vendor/BufferGeometryUtils.js", "vendor/THREE-LICENSE.txt"]
     for model in ("zd8", "zc6"):
         files += [f"models/{model}/{name}" for name in ("vehicle.glb", "source.json", "original/license.txt")]
     with zipfile.ZipFile(apk) as archive:
+        glyphs = "assets/license_plate_vector/glyphs.json"
+        assert archive.read(glyphs) == (ROOT / "android_app/app/src/main" / glyphs).read_bytes(), glyphs
         prefix = "assets/vehicle-3d/"
         actual = {name[len(prefix):] for name in archive.namelist() if name.startswith(prefix) and not name.endswith("/")}
         assert actual == set(files), f"Unexpected or missing runtime assets: {actual ^ set(files)}"

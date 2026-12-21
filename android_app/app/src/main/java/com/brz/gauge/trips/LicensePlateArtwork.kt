@@ -49,12 +49,13 @@ object LicensePlateArtwork {
             }
         }
 
-        drawGlyph(context, canvas, value.province, 15f, paint)
-        drawGlyph(context, canvas, value.authority, 72f, paint)
+        // Seven 45 mm slots, seven 12 mm gaps and a 10 mm dot leave 15.5 mm per side.
+        drawGlyph(context, canvas, value.province, 15.5f, paint)
+        drawGlyph(context, canvas, value.authority, 72.5f, paint)
         paint.color = Color.WHITE
-        canvas.drawCircle(134f, 70f, 5f, paint)
+        canvas.drawCircle(134.5f, 70f, 5f, paint)
         value.serial.forEachIndexed { index, character ->
-            drawGlyph(context, canvas, character, 151f + index * 57f, paint)
+            drawGlyph(context, canvas, character, 151.5f + index * 57f, paint)
         }
         canvas.restore()
     }

@@ -15,6 +15,11 @@ are fitted to the 45 mm x 90 mm character dimensions specified by GA 36-2018.
 The extraction includes both free-form curves and rectangular strokes; the
 latter are required for complete glyphs such as `川` and `云`.
 
+Letters and digits share a 90 mm ink height. The extractor samples the
+positive contours to measure each glyph and applies one transform to its
+original curves and cutouts. The narrow glyphs `1` and `I` retain their
+aspect ratio and are centered within the 45 mm slot.
+
 Province contours are kept as compound paths with nonzero winding, matching
 the source PDF's fill rule. Inner contours must stay in the same path as the
 surrounding strokes; filling each separately turns counters such as those in

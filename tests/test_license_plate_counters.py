@@ -59,6 +59,18 @@ def ink(character, x, y):
 
 
 class LicensePlateCounterTests(unittest.TestCase):
+    def test_letter_and_number_ink_is_level_and_centered(self):
+        for character in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789":
+            # Use points on the plotted curves, not the Illustrator control hull.
+            xs, ys = zip(*(p for layer in GLYPHS[character] if not layer["cutout"]
+                           for polygon in contours(layer["path"]) for p in polygon))
+            with self.subTest(character=character):
+                self.assertAlmostEqual(min(ys), 0, delta=.01)
+                self.assertAlmostEqual(max(ys), 90, delta=.01)
+                self.assertAlmostEqual((min(xs) + max(xs)) / 2, 22.5, delta=.01)
+                expected_width = {"1": 11.96, "I": 25.13}.get(character, 45)
+                self.assertAlmostEqual(max(xs) - min(xs), expected_width, delta=.02)
+
     def test_enclosed_regions_show_plate_background(self):
         # These points lie inside counters in the original Appendix B outlines.
         holes = {"京": [(22, 38)], "晋": [(23, 18), (22, 57), (22, 74)],
@@ -76,8 +88,10 @@ class LicensePlateCounterTests(unittest.TestCase):
                 self.assertTrue(ink(character, *point), (character, point))
 
     def test_letter_and_digit_counters_still_show_background(self):
-        for character, point in [("A", (22, 50)), ("B", (20, 25)), ("8", (22, 24)), ("0", (22, 44))]:
+        for character, point in [("A", (22, 50)), ("B", (20, 25)), ("R", (20, 25)), ("8", (22, 24)), ("0", (22, 44))]:
             self.assertFalse(ink(character, *point), (character, point))
+        for point in [(5, 1), (5, 89), (40, 89)]:
+            self.assertTrue(ink("R", *point), point)
 
 
 if __name__ == "__main__":

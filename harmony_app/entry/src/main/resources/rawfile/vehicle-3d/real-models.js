@@ -2,6 +2,7 @@
 import * as T from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { VehicleCamera } from './vehicle-camera.mjs';
+import { createPlates, plateMount } from './vehicle-plate.mjs';
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -9,7 +10,7 @@ import { VehicleCamera } from './vehicle-camera.mjs';
   const loading = $('loading');
   const embedded=document.documentElement.dataset.embedded==='true';
   const host=embedded?window.BrzHost:null;
-  let nativePlateUrl='',plateImageSerial=0,active=true;
+  let nativePlateUrl='',previewGlyphs=null,active=true;
   const fail=()=>host?.failed();
   let frameDirty=true;
   document.addEventListener('input',()=>{frameDirty=true;});
@@ -85,39 +86,14 @@ import { VehicleCamera } from './vehicle-camera.mjs';
   dome.geometry.dispose();dome.material.dispose();pmrem.dispose();
 
   const paint = new T.MeshPhysicalMaterial({side:T.DoubleSide});
-  const black = new T.MeshStandardMaterial({color:0x151d27,roughness:.55});
-  const chrome = new T.MeshStandardMaterial({color:0xc8d4e3,metalness:.9,roughness:.2});
   const car = new T.Group(); car.name='vehicle'; scene.add(car);
   function mesh(geometry, material, parent=car) {
     const result = new T.Mesh(geometry,material);result.castShadow=true;result.receiveShadow=true;parent.add(result);return result;
   }
-  function box(w,h,d,x,y,z,mat,parent=car) {
-    const obj=mesh(new T.BoxGeometry(w,h,d),mat,parent);obj.position.set(x,y,z);return obj;
-  }
-  const plates=[];
-  const plateMount={width:.465,height:.154,depth:.014,clearance:.0025};
-  const plateCanvas=document.createElement('canvas');
-  plateCanvas.width=Math.min(2640,renderer.capabilities.maxTextureSize);
-  plateCanvas.height=Math.round(plateCanvas.width*140/440);
-  const ctx=plateCanvas.getContext('2d');
-  // Keep text layout in logical units while uploading the full-resolution texture.
-  ctx.scale(plateCanvas.width/1024,plateCanvas.height/320);
-  const plateTexture=new T.CanvasTexture(plateCanvas);plateTexture.colorSpace=T.SRGBColorSpace;
-  plateTexture.anisotropy=renderer.capabilities.getMaxAnisotropy();
-  const plateFace=new T.MeshStandardMaterial({map:plateTexture,roughness:.42,metalness:.06,
-    emissive:0xffffff,emissiveMap:plateTexture,emissiveIntensity:.31});
-  for(const front of [true,false]) {
-    const mount=new T.Group();mount.name=front?'front-plate-mount':'rear-plate-mount';
-    mount.position.set(0,front?.535:.635,front?2.205:-2.192);mount.rotation.y=front?0:Math.PI;car.add(mount);
-    box(plateMount.width,plateMount.height,plateMount.depth,0,0,0,black,mount);
-    box(.455,.143,.003,0,0,.0085,chrome,mount);
-    const face=mesh(new T.PlaneGeometry(embedded?.44:.445,embedded?.14:.136),plateFace,mount);face.position.z=.0105;
-    for(const x of (embedded?[-.105,.105]:[-.202,.202]))for(const y of [-.055,.055]) {
-      const screw=mesh(new T.CylinderGeometry(.006,.006,.004,12),chrome,mount);screw.rotation.x=Math.PI/2;screw.position.set(x,y,.013);
-      box(.007,.0015,.001,x,y,.0155,black,mount);
-    }
-    plates.push(mount);
-  }
+  const plateDisplay=createPlates(renderer,()=>{frameDirty=true;},fail);
+  car.add(plateDisplay.group);
+  const plates=plateDisplay.group.children;
+  plates.forEach(mount=>mount.visible=false);
   // One transparent draw for the floor, chassis occlusion and four tyre patches.
   const shadowCanvas=document.createElement('canvas');
   shadowCanvas.width=320;shadowCanvas.height=480;
@@ -174,19 +150,8 @@ import { VehicleCamera } from './vehicle-camera.mjs';
     frameDirty=true;
     document.querySelector('[data-view="plate"]').hidden=!state.visible;
     if(!state.visible && (orbit.detail || orbit.mode==='plate'||orbit.mode==='rearPlate'))view('front');
-    const green=state.style==='green',white=state.style==='white';
-    if(green){const g=ctx.createLinearGradient(0,0,0,320);g.addColorStop(0,'#f0fff0');g.addColorStop(1,'#68d780');ctx.fillStyle=g;}
-    else ctx.fillStyle=white?'#f3f4f1':'#0752bd';
-    ctx.fillRect(0,0,1024,320);ctx.strokeStyle=white||green?'#25312c':'#f5f8ff';ctx.lineWidth=7;ctx.strokeRect(15,15,994,290);
-    ctx.fillStyle=ctx.strokeStyle;ctx.textAlign='center';ctx.textBaseline='middle';
-    const text=state.plate.trim()||'BRZ';let size=190;ctx.font=`600 ${size}px "Microsoft YaHei", sans-serif`;
-    while(ctx.measureText(text).width>910 && size>60){size-=2;ctx.font=`600 ${size}px "Microsoft YaHei", sans-serif`;}
-    ctx.fillText(text,512,168);plateTexture.needsUpdate=true;plates.forEach(p=>p.visible=state.visible && !!activeModel);renderer.shadowMap.needsUpdate=true;save();
-    if(embedded && nativePlateUrl){
-      const serial=++plateImageSerial,img=new Image();
-      img.onload=()=>{if(serial!==plateImageSerial)return;ctx.clearRect(0,0,1024,320);ctx.drawImage(img,0,0,1024,320);plateTexture.needsUpdate=true;frameDirty=true;};
-      img.onerror=()=>{if(serial===plateImageSerial)fail();};img.src=nativePlateUrl;
-    }else{plateImageSerial++;}
+    plateDisplay.update(state,nativePlateUrl,previewGlyphs);
+    save();
   }
   for(const [name,color] of palette){const b=document.createElement('button');b.className='swatch';b.dataset.color=color;b.style.setProperty('--paint',color);b.setAttribute('aria-label',name);b.innerHTML=`<i aria-hidden="true"></i>${name}`;b.onclick=()=>{state.color=color;state.name=currentName=name;updatePaint();};$('swatches').appendChild(b);}
   $('custom-color').oninput=e=>{state.color=e.target.value;state.name=currentName='自定义';updatePaint();};
@@ -264,6 +229,7 @@ import { VehicleCamera } from './vehicle-camera.mjs';
     if(document.hidden || !active)return;
     if(!frameDirty&&!automatic&&!orbit.flight)return;
     orbit.advance(time);
+    if(plateDisplay.group.visible)plateDisplay.setView(orbit);
     if(automatic)orbit.yaw+=dt*.26;
     frameDirty=false;
     const {up,fov,shiftX,shiftY}=orbit.framing(camera.aspect);
@@ -311,7 +277,7 @@ import { VehicleCamera } from './vehicle-camera.mjs';
       }
       const z=points.length?(sign===1?Math.max(...points):Math.min(...points)):sign*config.length/2;
       mount.position.set(0,y,z+sign*(plateMount.depth/2+plateMount.clearance));mount.rotation.set(0,index===0?0:Math.PI,0);
-      mount.visible=state.visible;
+      mount.visible=true;
     });
     renderer.shadowMap.needsUpdate=true;
   }
@@ -392,6 +358,13 @@ import { VehicleCamera } from './vehicle-camera.mjs';
     }
   }
   $('vehicle-model').onchange=e=>loadModel(e.target.value);
+  // Only the standalone previews need glyphs. App hosts already render their artwork offline.
+  if(!host){
+    fetch('../../android_app/app/src/main/assets/license_plate_vector/glyphs.json')
+      .then(r=>r.ok?r.json():null)
+      .then(table=>{if(table){previewGlyphs=table.glyphs;updatePlate();}})
+      .catch(()=>{}); // The standalone demo can also be served without the Android tree.
+  }
   if(embedded){
     window.BrzVehicle={
       apply(value){

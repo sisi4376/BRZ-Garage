@@ -49,9 +49,10 @@ class LicensePlateAssetTests(unittest.TestCase):
         source = ARTWORK_SOURCE.read_text(encoding="utf-8")
         self.assertIn('"license_plate_vector/glyphs.json"', source)
         self.assertIn("canvas.translate(leftMm, 25f)", source)
-        self.assertIn("drawGlyph(context, canvas, value.province, 15f, paint)", source)
-        self.assertIn("drawGlyph(context, canvas, value.authority, 72f, paint)", source)
-        self.assertIn("151f", source)
+        self.assertIn("drawGlyph(context, canvas, value.province, 15.5f, paint)", source)
+        self.assertIn("drawGlyph(context, canvas, value.authority, 72.5f, paint)", source)
+        self.assertIn("151.5f + index * 57f", source)
+        self.assertIn("canvas.drawCircle(134.5f, 70f, 5f, paint)", source)
         self.assertIn("canvas.drawPath(layer.path, paint)", source)
         self.assertNotIn('Typeface.create("sans-serif-condensed"', source)
         self.assertNotIn("BitmapFactory", source)
@@ -80,8 +81,9 @@ class LicensePlateAssetTests(unittest.TestCase):
         self.assertIn("LicensePlateArtwork.renderBitmap", hero)
         self.assertIn("Paint.DITHER_FLAG", hero)
         self.assertIn("setPolyToPoly(source, 0, destination, 0, 4)", hero)
-        self.assertIn("drawPlateMount(canvas, destination)", hero)
-        self.assertEqual(models.count("frontPlateQuad = floatArrayOf("), 2)
+        self.assertLess(hero.index("canvas.concat(perspective)"), hero.index("canvas.drawRoundRect("))
+        self.assertLess(hero.index("canvas.drawRoundRect("), hero.index("canvas.drawBitmap(plate,"))
+        self.assertIn("val frontPlateQuad: FloatArray get() = body.frontPlateQuad", models)
         self.assertIn('card(body, "我的车辆")', activity)
         self.assertIn('button("自定义车牌")', activity)
         self.assertNotIn('card(body, "车辆工具")', activity)
@@ -90,9 +92,9 @@ class LicensePlateAssetTests(unittest.TestCase):
         models = (
             ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/SupportedVehicleModel.kt"
         ).read_text(encoding="utf-8")
-        quads = re.findall(r"frontPlateQuad = floatArrayOf\((.*?)\)", models, re.DOTALL)
-        self.assertEqual(2, len(quads))
-        for block in quads:
+        quads = re.findall(r'(ZD8|ZC6)\("[^"]+",\s*floatArrayOf\((.*?)\)', models, re.DOTALL)
+        self.assertCountEqual(["ZD8", "ZC6"], [name for name, _ in quads])
+        for _, block in quads:
             values = [float(value) for value in re.findall(r"([0-9.]+)f", block)]
             self.assertEqual(8, len(values))
             tl, tr, br, bl = [values[index:index + 2] for index in range(0, 8, 2)]

@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
@@ -81,32 +80,15 @@ class VehicleHeroView @JvmOverloads constructor(
             plate.width.toFloat(), plate.height.toFloat(),
             0f, plate.height.toFloat(),
         )
-        drawPlateMount(canvas, destination)
         val perspective = Matrix()
         if (!perspective.setPolyToPoly(source, 0, destination, 0, 4)) return
         canvas.save()
         canvas.concat(perspective)
+        // Project the rounded 446 × 142 mm carrier with the same homography as the plate.
+        val mm = plate.width.toFloat() / LicensePlateGenerator.WIDTH_MM
+        canvas.drawRoundRect(-3 * mm, -mm, plate.width + 3 * mm, plate.height + mm,
+            11 * mm, 11 * mm, plateMountPaint)
         canvas.drawBitmap(plate, 0f, 0f, bitmapPaint)
         canvas.restore()
-    }
-
-    /** A narrow dark carrier around the calibrated quad makes the plate sit on the bumper. */
-    private fun drawPlateMount(canvas: Canvas, quad: FloatArray) {
-        val centerX = (quad[0] + quad[2] + quad[4] + quad[6]) / 4f
-        val centerY = (quad[1] + quad[3] + quad[5] + quad[7]) / 4f
-        val expanded = FloatArray(8)
-        repeat(4) { corner ->
-            val index = corner * 2
-            expanded[index] = centerX + (quad[index] - centerX) * 1.035f
-            expanded[index + 1] = centerY + (quad[index + 1] - centerY) * 1.10f + 0.5f
-        }
-        val path = Path().apply {
-            moveTo(expanded[0], expanded[1])
-            lineTo(expanded[2], expanded[3])
-            lineTo(expanded[4], expanded[5])
-            lineTo(expanded[6], expanded[7])
-            close()
-        }
-        canvas.drawPath(path, plateMountPaint)
     }
 }

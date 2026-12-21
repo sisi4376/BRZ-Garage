@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { utf8Decode } from '../core/Archive';
+import { plateGlyphLeft, PLATE_DOT_X } from '../core/PlateLayout';
 interface GlyphLayer { path:string; cutout:boolean; }
 interface GlyphTable { glyphs:Record<string,GlyphLayer[]>; }
 @Component
@@ -22,9 +23,9 @@ export struct VehicleArtwork {
   const q=this.model==='ZC6'?[.763096,.607513,.886630,.596958,.888194,.666154,.763878,.676709]:[.768657,.587020,.890448,.580752,.892239,.649708,.770448,.655976];
   const p=q.map((v:number,i:number)=>i%2===0?left+v*dw:top+v*dh);const dx1=p[2]-p[4],dx2=p[6]-p[4],dx3=p[0]-p[2]+p[4]-p[6],dy1=p[3]-p[5],dy2=p[7]-p[5],dy3=p[1]-p[3]+p[5]-p[7],det=dx1*dy2-dx2*dy1,g=(dx3*dy2-dx2*dy3)/det,j=(dx1*dy3-dx3*dy1)/det;
   this.matrix=[p[2]-p[0]+g*p[2],p[6]-p[0]+j*p[6],p[0],p[3]-p[1]+g*p[3],p[7]-p[1]+j*p[7],p[1],g,j];
-  this.roundRect(-7,-7,454,156,10);c.fillStyle='#9B04070B';c.fill();this.roundRect(0,0,440,140,10);c.fillStyle='#0052A8';c.fill();this.roundRect(5,5,430,130,6.2);c.strokeStyle='#FFFFFF';c.lineWidth=dw*.00067;c.stroke();
+  this.roundRect(-3,-1,446,142,11);c.fillStyle='#9B04070B';c.fill();this.roundRect(0,0,440,140,10);c.fillStyle='#0052A8';c.fill();this.roundRect(5,5,430,130,6.2);c.strokeStyle='#FFFFFF';c.lineWidth=dw*.00067;c.stroke();
   for(const x of [115,325])for(const y of [12.5,127.5]){this.roundRect(x-7.5,y-4,15,8,4);c.fillStyle='#CAD3DD';c.fill();}
-  chars.forEach((char:string,i:number)=>this.glyph(char,i===0?15:i===1?72:151+(i-2)*57));c.beginPath();for(let i=0;i<=16;i++){const a=i*Math.PI/8;if(i===0)this.move(134+5*Math.cos(a),70+5*Math.sin(a));else this.line(134+5*Math.cos(a),70+5*Math.sin(a));}c.closePath();c.fillStyle='#FFFFFF';c.fill();
+  chars.forEach((char:string,i:number)=>this.glyph(char,plateGlyphLeft(i)));c.beginPath();for(let i=0;i<=16;i++){const a=i*Math.PI/8;if(i===0)this.move(PLATE_DOT_X+5*Math.cos(a),70+5*Math.sin(a));else this.line(PLATE_DOT_X+5*Math.cos(a),70+5*Math.sin(a));}c.closePath();c.fillStyle='#FFFFFF';c.fill();
  }
  build(){Stack(){Image(this.model==='ZC6'?$r('app.media.brz_zc6_hero'):$r('app.media.brz_zd8_hero')).width('100%').height('100%').objectFit(ImageFit.Contain);Canvas(this.canvas).width('100%').height('100%').onReady(()=>this.paint()).onAreaChange(()=>this.paint())}.width('100%').height(228)}
 }

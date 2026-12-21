@@ -154,42 +154,32 @@ def android_path_data(path: list[tuple]) -> str:
     return "".join(parts)
 
 
-def fit_paths_to_character_size(paths: list[list[tuple]]) -> list[list[tuple]]:
-    """Fit outlined ink to the GA 36-2018 45 mm x 90 mm character size."""
-    points = [
-        point
-        for path in paths
-        for operation in path
-        for point in operation[1:]
-    ]
+def fit_character_layers(character: str, layers: list[tuple[int, list[tuple], bool]]) -> list[tuple[int, list[tuple], bool]]:
+    """Place all ink and counters together, independently of the chart's cell margins."""
+    if character in PROVINCE_CHARACTERS:
+        # Keep the established fit of the compound province paths.
+        points = [p for _, path, _ in layers for op in path for p in op[1:]]
+    else:
+        # Cubic control points can lie several mm outside the printed letter.
+        # Measure the curve itself, then apply the fit to the original Béziers.
+        points = [p for _, path, cutout in layers if not cutout
+                  for polygon in flattened_polygons(path, steps=128) for p in polygon]
     min_x = min(point[0] for point in points)
     max_x = max(point[0] for point in points)
     min_y = min(point[1] for point in points)
     max_y = max(point[1] for point in points)
-    scale_x = TARGET_WIDTH / (max_x - min_x)
     scale_y = TARGET_HEIGHT / (max_y - min_y)
+    width = (max_x - min_x) * scale_y if character in ("1", "I") else TARGET_WIDTH
+    scale_x = width / (max_x - min_x)
+    left = (TARGET_WIDTH - width) / 2
 
     def transform_point(point: tuple[float, float]) -> tuple[float, float]:
-        return ((point[0] - min_x) * scale_x, (point[1] - min_y) * scale_y)
+        return (left + (point[0] - min_x) * scale_x, (point[1] - min_y) * scale_y)
 
-    fitted: list[list[tuple]] = []
-    for path in paths:
-        fitted_path: list[tuple] = []
-        for operation in path:
-            if operation[0] in ("m", "l"):
-                fitted_path.append((operation[0], transform_point(operation[1])))
-            elif operation[0] == "c":
-                fitted_path.append(
-                    (
-                        "c",
-                        transform_point(operation[1]),
-                        transform_point(operation[2]),
-                        transform_point(operation[3]),
-                    )
-                )
-            else:
-                fitted_path.append(operation)
-        fitted.append(fitted_path)
+    fitted = []
+    for index, path, cutout in layers:
+        fitted_path = [(op[0], *(transform_point(p) for p in op[1:])) for op in path]
+        fitted.append((index, fitted_path, cutout))
     return fitted
 
 
@@ -227,18 +217,11 @@ def _cell_layers(page: object, cell: Cell) -> list[tuple[int, list[tuple], bool]
     if not layers:
         codepoint = f"U+{ord(cell.character):04X}"
         raise ValueError(f"No vector paths found for {cell.character!r} ({codepoint}) in {cell}")
-    if cell.character in PROVINCE_CHARACTERS:
-        fitted_paths = fit_paths_to_character_size([path for _, path, _ in layers])
-        layers = [
-            (index, fitted_path, cutout)
-            for (index, _, cutout), fitted_path in zip(layers, fitted_paths)
-        ]
-        if all(not cutout for _, _, cutout in layers):
-            # Province outlines in the source use PDF's nonzero winding fill.
-            # Filling each contour independently loses the counter contours.
-            # Joining them retains holes and nested islands without guessing
-            # cutouts from color or replacing the original outline geometry.
-            layers = [(0, [operation for _, path, _ in layers for operation in path], False)]
+    layers = fit_character_layers(cell.character, layers)
+    if cell.character in PROVINCE_CHARACTERS and all(not cutout for _, _, cutout in layers):
+        # Province outlines in the source use PDF's nonzero winding fill.
+        # Joining them retains holes and nested islands.
+        layers = [(0, [operation for _, path, _ in layers for operation in path], False)]
     return layers
 
 
@@ -286,7 +269,7 @@ def cubic_points(
     return points
 
 
-def flattened_polygons(path: list[tuple]) -> list[list[tuple[float, float]]]:
+def flattened_polygons(path: list[tuple], steps: int = 12) -> list[list[tuple[float, float]]]:
     polygons: list[list[tuple[float, float]]] = []
     current: list[tuple[float, float]] = []
     cursor = (0.0, 0.0)
@@ -301,7 +284,7 @@ def flattened_polygons(path: list[tuple]) -> list[list[tuple[float, float]]]:
             cursor = operation[1]
             current.append(cursor)
         elif command == "c":
-            current.extend(cubic_points(cursor, operation[1], operation[2], operation[3]))
+            current.extend(cubic_points(cursor, operation[1], operation[2], operation[3], steps))
             cursor = operation[3]
         elif command == "h":
             if current:
@@ -355,7 +338,7 @@ def make_preview(source: Path, destination: Path) -> None:
                     radius=4 * scale,
                     fill=(202, 211, 221, 255),
                 )
-        positions = (15, 72, 151, 208, 265, 322, 379)
+        positions = (15.5, 72.5, 151.5, 208.5, 265.5, 322.5, 379.5)
         for character, left in zip(sample, positions):
             for cutout, polygons in paths[character]:
                 fill = PLATE_BLUE if cutout else (255, 255, 255, 255)
@@ -374,7 +357,7 @@ def make_preview(source: Path, destination: Path) -> None:
                 mask = ImageMath.lambda_eval(lambda args: (args["w"] != 0) * 255, w=winding).convert("L")
                 image.paste(fill, (int(left * scale), int(top + 25 * scale)), mask)
         draw.ellipse(
-            ((134 - 5) * scale, top + (70 - 5) * scale, (134 + 5) * scale, top + (70 + 5) * scale),
+            ((134.5 - 5) * scale, top + (70 - 5) * scale, (134.5 + 5) * scale, top + (70 + 5) * scale),
             fill=(255, 255, 255, 255),
         )
 

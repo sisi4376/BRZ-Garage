@@ -1,21 +1,54 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto');
 const ts=require('C:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/ets/build-tools/ets-loader/node_modules/typescript');
 const raw=path.join(__dirname,'../entry/src/main/resources/rawfile');
-test('3D interceptor serves bundled modules and denies remote URLs, traversal and unknown resources',async()=>{
+function loadView(){
  let source=fs.readFileSync(path.join(__dirname,'../entry/src/main/ets/components/Vehicle3D.ets'),'utf8').split('  build()')[0]+'\n}';
  source=source.replace('@Component','').replace('export struct Vehicle3D','export class Vehicle3D').replace(/@Prop @Watch\('sendState'\) /g,'').replace(/@State /g,'');
  class Response{setResponseCode(n){this.code=n;}setReasonMessage(){}setResponseData(b){this.data=b;}setResponseIsReady(b){this.ready=b;}setResponseMimeType(m){this.mime=m;}setResponseEncoding(){}}
- const exports={};vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports,require:id=>id==='@kit.ArkWeb'?{webview:{WebviewController:class{}}}:{},WebResourceResponse:Response});
+ const compile=code=>ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
+ const layout={};
+ vm.runInNewContext(compile(fs.readFileSync(path.join(__dirname,'../entry/src/main/ets/core/PlateLayout.ts'),'utf8')),{exports:layout});
+ const imports={
+   '@kit.ArkWeb':{webview:{WebviewController:class{}}},
+   '@kit.ArkTS':{util:{Base64Helper:class{encodeToStringSync(bytes){return Buffer.from(bytes).toString('base64');}}}},
+   '../core/Archive':{utf8Encode:s=>Buffer.from(s),utf8Decode:b=>Buffer.from(b).toString('utf8')},
+   '../core/PlateLayout':layout
+ };
+ const exports={};vm.runInNewContext(compile(source),{exports,require:id=>imports[id]||{},WebResourceResponse:Response});
  const view=new exports.Vehicle3D();view.getUIContext=()=>({getHostContext:()=>({resourceManager:{getRawFileContent:async name=>new Uint8Array(fs.readFileSync(path.join(raw,name)))}})});
+ return view;
+}
+test('3D SVG reuses the plate preview, including the dot, slots and centred glyphs',async()=>{
+ const view=loadView();
+ view.ready=true;view.alive=true;view.plate='粤B·BR086';
+ let payload;
+ view.run=script=>{payload=JSON.parse(script.slice(script.indexOf('(')+1,-1));};
+ await view.sendState();
+ assert.ok(payload.visible);
+ const svg=Buffer.from(payload.plateUrl.split(',')[1],'base64').toString('utf8');
+ assert.ok(svg.includes('width="2640" height="840"'));
+ assert.ok(svg.includes('stroke-width="2.4"'));
+ assert.ok(svg.includes('cx="134.5"'));
+ for(const x of [15.5,72.5,151.5,208.5,265.5,322.5,379.5])assert.ok(svg.includes('translate('+x+',25)'));
+ const glyphs=JSON.parse(fs.readFileSync(raw+'/plate/glyphs.json','utf8')).glyphs;
+ for(const layer of glyphs.R)assert.ok(svg.includes('d="'+layer.path+'"'));
+ view.plate='';await view.sendState();
+ assert.equal(payload.visible,false);assert.equal(payload.plateUrl,'');
+});
+test('3D interceptor serves bundled modules and denies remote URLs, traversal and unknown resources',async()=>{
+ const view=loadView();
  for(const url of ['https://example.com/a','https://brz.local/vehicle-3d/../secret','file:///data/private','https://brz.local/vehicle-3d/%2e%2e/secret'])assert.equal(view.intercept(url).code,403);
  const ok=view.intercept('https://brz.local/vehicle-3d/real-models.js?v=4.1.3'),missing=view.intercept('https://brz.local/vehicle-3d/missing.js');await new Promise(r=>setImmediate(r));
  assert.equal(ok.code,200);assert.equal(ok.mime,'text/javascript');assert.equal(ok.ready,true);assert.ok(ok.data.byteLength>1000);assert.equal(missing.code,404);assert.equal(missing.ready,true);
 });
-test('bundled licensed 3D renderer matches Android and firmware matches its declared version',()=>{
- const main=process.env.BRZ_ANDROID_REFERENCE_ROOT||'C:/Users/18739/Documents/ChatGPT/BRZ_OBD';
- const names=['app.html','real-models.js','vehicle-camera.mjs','vendor/three.module.js','vendor/GLTFLoader.js','vendor/BufferGeometryUtils.js','vendor/THREE-LICENSE.txt',...['zd8','zc6'].flatMap(m=>['vehicle.glb','source.json','original/license.txt'].map(n=>'models/'+m+'/'+n))];
- const hash=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+const main=process.env.BRZ_ANDROID_REFERENCE_ROOT||path.resolve(__dirname,'../..');
+const hash=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+test('bundled licensed 3D renderer and plate glyphs match Android',()=>{
+ const names=['app.html','real-models.js','vehicle-camera.mjs','vehicle-plate.mjs','vendor/three.module.js','vendor/GLTFLoader.js','vendor/BufferGeometryUtils.js','vendor/THREE-LICENSE.txt',...['zd8','zc6'].flatMap(m=>['vehicle.glb','source.json','original/license.txt'].map(n=>'models/'+m+'/'+n))];
+ assert.equal(hash(raw+'/plate/glyphs.json'),hash(main+'/android_app/app/src/main/assets/license_plate_vector/glyphs.json'));
  for(const name of names)assert.equal(hash(raw+'/vehicle-3d/'+name),hash(main+'/preview/vehicle-3d/'+name),name);
+});
+test('firmware matches its declared version',()=>{
  const manifest=JSON.parse(fs.readFileSync(raw+'/firmware/latest.json','utf8'));
  const android=main+'/android_app/app/src/main/assets/firmware';
  const current=JSON.parse(fs.readFileSync(android+'/latest.json','utf8'));
