@@ -149,7 +149,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   function updatePlate(){
     frameDirty=true;
     document.querySelector('[data-view="plate"]').hidden=!state.visible;
-    if(!state.visible && (orbit.detail || orbit.mode==='plate'||orbit.mode==='rearPlate'))view('front');
+    if(!state.visible && (orbit.detail || orbit.plateActive))view('front');
     plateDisplay.update(state,nativePlateUrl,previewGlyphs);
     save();
   }
@@ -166,11 +166,17 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
   const roofLabels={nose:['↓','下'],left:['←','左'],tail:['↑','上'],side:['→','右']};
   function selectView(name) {
-    if(name==='rearPlate')name='plate';
+    if(name && orbit.plateActive)name='plate';
     for(const b of document.querySelectorAll('[data-view]')){
       const selected=b.dataset.view===name;
       b.classList.toggle('selected',selected);
       b.setAttribute('aria-pressed',String(selected));
+      if(b.dataset.view==='plate'){
+        const action=orbit.plateAngled?'正看':'斜看';
+        const label=b.querySelector('span')||b;
+        label.textContent=selected?action+'车牌':(embedded?'车牌':'车牌特写');
+        b.setAttribute('aria-label',selected?action+'车牌':'查看车牌特写');
+      }
       if(b.dataset.view==='top'){
         const [arrow,direction]=roofLabels[orbit.roofAxis];
         b.textContent=selected?'顶视'+arrow:'顶视';
@@ -181,7 +187,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     $('views')?.classList.toggle('free',!name||name==='plate');
   }
   function view(name,heading){
-    if(name==='plate'&&Math.cos(orbit.yaw)<-.001)name='rearPlate';
+    if(name==='plate')name=orbit.nextPlateView;
     orbit.transitionTo(name,performance.now(),reducedMotion.matches,heading);
     frameDirty=true;setAuto(false);selectView(orbit.mode);
   }
@@ -218,7 +224,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     }
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pointers.size===2){const [a,b]=[...pointers.values()],d=Math.hypot(a.x-b.x,a.y-b.y);if(previousPinch)orbit.zoom(previousPinch/d);previousPinch=d;}
-    if(pinched&&!dragged){selectView(null);dragged=true;}
+    if(pinched&&!dragged){selectView(orbit.plateActive?orbit.mode:null);dragged=true;}
   });
   function endPointer(e){
     if(!pointers.delete(e.pointerId))return;
@@ -230,7 +236,11 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     if(!pointers.size)dragStart=null;
   }
   viewport.addEventListener('pointerup',endPointer);viewport.addEventListener('pointercancel',endPointer);viewport.addEventListener('lostpointercapture',endPointer);
-  viewport.addEventListener('wheel',e=>{e.preventDefault();frameDirty=true;selectView(null);orbit.zoom(Math.exp(e.deltaY*.001));},{passive:false});
+  viewport.addEventListener('wheel',e=>{
+    e.preventDefault();frameDirty=true;
+    orbit.zoom(Math.exp(e.deltaY*.001));
+    selectView(orbit.plateActive?orbit.mode:null);
+  },{passive:false});
   function resize(){const w=viewport.clientWidth,h=viewport.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;frameDirty=true;}
   const observer=new ResizeObserver(resize);observer.observe(viewport);resize();sync();
   renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();loading.hidden=false;loading.textContent='3D 显示已中断，请刷新页面恢复。';fail();});
@@ -287,6 +297,8 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
       }
       const z=points.length?(sign===1?Math.max(...points):Math.min(...points)):sign*config.length/2;
       mount.position.set(0,y,z+sign*(plateMount.depth/2+plateMount.clearance));mount.rotation.set(0,index===0?0:Math.PI,0);
+      if(index===0)orbit.frontPlateZ=mount.position.z;
+      else orbit.rearPlateZ=mount.position.z;
       mount.visible=true;
     });
     renderer.shadowMap.needsUpdate=true;

@@ -4,7 +4,8 @@ const overview = 8;
 const angles = {
   front: [-.83, .19], nose: [0, .075], side: [-halfPi, .095],
   left: [halfPi, .095], rear: [-Math.PI + .83, .18], tail: [-Math.PI, .075],
-  plate: [0, .025], rearPlate: [-Math.PI, .025]
+  plate: [0, .025], rearPlate: [-Math.PI, .025],
+  plateAngle: [-.81,.18], rearPlateAngle: [Math.PI-.81,.18]
 };
 // At the pole the eye is stationary. Yaw determines the camera's up vector.
 // Looking from the nose / left / tail / right puts the nose down / left / up / right.
@@ -19,7 +20,8 @@ const delta = (a, b) => Math.atan2(Math.sin(b-a), Math.cos(b-a));
 const mix = (a, b, t) => a + (b-a)*t;
 const smooth = t => t*t*t*(10+t*(6*t-15));
 const knownView = name => name==='top'||Object.prototype.hasOwnProperty.call(angles,name);
-const detailView = name => name==='plate'||name==='rearPlate';
+const oblique = name => name==='plateAngle'||name==='rearPlateAngle';
+const detailView = name => name==='plate'||name==='rearPlate'||oblique(name);
 
 // Outer bumper corners, shoulders, tyres, mirrors and roof, in metres.
 // Projecting this small envelope keeps the wheels and nose clear of the card
@@ -49,11 +51,16 @@ export class VehicleCamera {
       return {yaw:angles[roofAxis(heading)][0],pitch:halfPi,distance:overview,target:[...this.center],detail:0};
     }
     const [yaw,pitch]=angles[name];
-    const detail=detailView(name);
-    let target=[...this.center];
-    if(name==='plate') target=[0,this.frontPlateY??.45,1.2];
-    if(name==='rearPlate') target=[0,this.rearPlateY??.61,-1.2];
-    return {yaw,pitch,distance:detail?2:overview,target,detail:detail?1:0};
+    if(detailView(name)){
+      const rear=name==='rearPlate'||name==='rearPlateAngle';
+      const y=rear ? this.rearPlateY??.61 : this.frontPlateY??.45;
+      const z=rear ? this.rearPlateZ??-2.12 : this.frontPlateZ??2.12;
+      // Pivot around the installed surface. Bias the aim toward the nearer edge
+      // to compensate for perspective while keeping both ends of the plate in view.
+      const target=oblique(name)?[rear ? .031 : -.031,y+.007,z]:[0,y,z];
+      return {yaw,pitch,distance:oblique(name) ? 1.12 : 2,target,detail:1};
+    }
+    return {yaw,pitch,distance:overview,target:[...this.center],detail:0};
   }
   preset(name) {
     if(!knownView(name)) return;
@@ -66,6 +73,13 @@ export class VehicleCamera {
   }
   reset() { this.beforeRoof=null;this.preset('front'); }
   get goalYaw() { return this.flight?.to?.yaw??this.yaw; }
+  get plateActive() { return detailView(this.mode); }
+  get plateAngled() { return oblique(this.mode); }
+  get nextPlateView() {
+    const rear=this.plateActive ? this.mode.startsWith('rear') : Math.cos(this.yaw)<-.001;
+    const name=rear?'rearPlate':'plate';
+    return this.mode===name ? name+'Angle' : name;
+  }
   get roofAxis() { return roofAxis(this.goalYaw); }
   get nextRoofYaw() { return this.goalYaw+halfPi; }
   // Start at the last rendered pose, including when a second tap retargets a flight.
@@ -104,7 +118,7 @@ export class VehicleCamera {
     // Hold the wide shot while turning, then ease towards the plate. Reverse
     // that order on exit so the camera never cuts through the bumper.
     const dolly=to.detail>from.detail ? t*t : to.detail<from.detail ? 1-(1-t)**2 : t;
-    const lift=Math.min(1,arc/1.5)*4*t*(1-t);
+    const lift=Math.min(1,arc/1.5)*4*t*(1-t)*(1-Math.min(from.detail,to.detail));
     this.yaw=from.yaw+turn*t;
     this.pitch=Math.min(halfPi,mix(from.pitch,to.pitch,t)+.045*lift);
     this.distance=mix(from.distance,to.distance,dolly)+.23*lift;
@@ -171,7 +185,7 @@ export class VehicleCamera {
       this.flight=null;
       this.mode='orbit';
     }
-    this.distance=clamp(this.distance*factor,mix(3.4,1.5,this.detail),12);
+    this.distance=clamp(this.distance*factor,mix(3.4,(this.plateAngled || this.distance<1.5) ? .65 : 1.5,this.detail),12);
   }
   setActive(value) { this.active=!!value; if(!this.active)this.reset(); }
   position(aspect) {
@@ -196,7 +210,7 @@ export class VehicleCamera {
     const vertical=(top-bottom)/(2*(this.embedded ? .81 : .73));
     // Blend across the width/height constraint instead of changing zoom speed abruptly.
     const half=(horizontal+vertical+Math.hypot(horizontal-vertical,.008))/2;
-    const scale=mix(half,Math.max(.225,.34/aspect),this.detail);
+    const scale=mix(half,Math.max(.111,.174/aspect),this.detail);
     return {
       up, fov:2*Math.atan(scale)*180/Math.PI,
       shiftX:(right+left)/(2*scale*aspect)*(1-this.detail),

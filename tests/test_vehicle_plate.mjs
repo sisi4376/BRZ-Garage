@@ -1,9 +1,69 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Matrix4 } from '../preview/vehicle-3d/vendor/three.module.js';
-import { makePlateMount, createPlates, plateMount } from '../preview/vehicle-3d/vehicle-plate.mjs';
+import { Matrix4, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from '../preview/vehicle-3d/vendor/three.module.js';
+import { makePlateMount, createPlates, plateMount, traceInk, buildLettering } from '../preview/vehicle-3d/vehicle-plate.mjs';
+import { VehicleCamera } from '../preview/vehicle-3d/vehicle-camera.mjs';
 
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,`${a} != ${b}`);
+
+test('plate button alternates full and angled views on the same bumper, including mid-flight',()=>{
+  for(const rear of [false,true])for(const reduced of [false,true]){
+    const camera=new VehicleCamera(true);
+    camera.frontPlateZ=2.165;camera.rearPlateZ=-2.04;
+    camera.preset(rear?'tail':'nose');
+    const end=rear?'rearPlate':'plate';
+    for(const name of [end,end+'Angle',end]){
+      assert.equal(camera.nextPlateView,name);
+      camera.transitionTo(camera.nextPlateView,0,reduced);
+      assert.equal(camera.plateAngled,name.endsWith('Angle'));
+      assert.equal(camera.plateActive,true);
+      if(reduced)assert.equal(camera.flight,null);
+      for(let t=0;t<=1200;t+=30){
+        camera.advance(t);
+        assert.ok(camera.position(1.7)[2]*(rear?-1:1)>2.2);
+      }
+      close(camera.target[2],rear?camera.rearPlateZ:camera.frontPlateZ);
+    }
+    camera.transitionTo(camera.nextPlateView,1300,false);
+    camera.advance(1500);
+    const eye=camera.position(1.7);
+    camera.transitionTo(camera.nextPlateView,1500,false);
+    camera.advance(1500);
+    assert.deepEqual(camera.position(1.7),eye);
+    assert.equal(camera.mode,end);
+    camera.setActive(false);
+    assert.equal(camera.plateActive,false);
+  }
+});
+
+function counterMask() {
+  const data=new Uint8Array(64*96*4);
+  for(let y=3;y<93;y++)for(let x=10;x<55;x++){
+    if(x>20 && x<45 && ((y>12 && y<42)||(y>53 && y<83)))continue;
+    data[(y*64+x)*4]=255;
+  }
+  return {width:64,height:96,data};
+}
+
+test('caps and walls are real surfaces, with two holes open down to the backing',()=>{
+  const shapes=traceInk(counterMask(),1,1,188,22);
+  assert.equal(shapes.length,1);
+  assert.equal(shapes[0].holes.length,2);
+  const geometry=buildLettering(shapes);
+  geometry.computeBoundingBox();
+  close(geometry.boundingBox.max.z,.0022);
+  assert.ok(geometry.boundingBox.min.z<=0);
+  const material=new MeshBasicMaterial();
+  const mesh=new Mesh(geometry,[material,material]);
+  const shoot=(x,y,z,dx,dz)=>new Raycaster(new Vector3(x,y,z),new Vector3(dx,0,dz)).intersectObject(mesh);
+  for(const y of [-.02,.02]){
+    assert.equal(shoot(0,y,.01,0,-1).length,0);
+    assert.equal(shoot(0,y,.001,1,0)[0].face.materialIndex,1);
+  }
+  close(shoot(0,0,.01,0,-1)[0].point.z,.0022);
+  assert.equal(shoot(-.04,0,.001,1,0)[0].face.materialIndex,1);
+  assert.equal(shoot(-.04,0,.003,1,0).length,0);
+});
 
 test('rounded mount keeps the 440 × 140 face, complete UVs and four clear fixings',()=>{
   const [back,panel,screws]=makePlateMount().children;
@@ -37,7 +97,8 @@ test('rounded mount keeps the 440 × 140 face, complete UVs and four clear fixin
 
 test('both plates share one texture and ignore stale artwork on edits, hide and repaint',t=>{
   const images=[],draws=[];
-  const ctx={scale(){},clearRect(){},beginPath(){},arc(){},fill(){},drawImage(img){draws.push(img.src);}};
+  const ctx={scale(){},clearRect(){},beginPath(){},arc(){},fill(){},drawImage(img){draws.push(img.src);},
+    getImageData:counterMask,save(){},restore(){},fillRect(){},moveTo(){},lineTo(){},closePath(){}};
   globalThis.document={createElement:()=>({getContext:()=>ctx})};
   globalThis.Image=class { constructor(){images.push(this);} };
   t.after(()=>{delete globalThis.document;delete globalThis.Image;});
@@ -54,6 +115,10 @@ test('both plates share one texture and ignore stale artwork on edits, hide and 
   assert.equal(plates.group.visible,false);
   images[1].onload();
   assert.equal(plates.group.visible,true);
+  const geo=front.getObjectByName('raised-plate-letters').geometry;
+  assert.equal(geo,rear.getObjectByName('raised-plate-letters').geometry);
+  let disposals=0;
+  geo.addEventListener('dispose',()=>disposals++);
   plates.update({...show,color:'#155dcc'},'b');
   plates.update(show,'c');
   plates.update({visible:false},'c');
@@ -63,6 +128,12 @@ test('both plates share one texture and ignore stale artwork on edits, hide and 
   assert.equal(plates.group.visible,true);
   assert.equal(images.length,3);
   assert.deepEqual(draws,['b']);
+  assert.equal(disposals,0);
+  plates.update(show,'d');
+  images[3].onload();
+  assert.equal(disposals,1);
+  assert.notEqual(geo,front.getObjectByName('raised-plate-letters').geometry);
+  assert.equal(front.children.length,4);
   plates.setView({detail:1,yaw:0,pitch:0});
   const bright=face.emissiveIntensity;
   plates.setView({detail:1,yaw:Math.PI,pitch:0});
