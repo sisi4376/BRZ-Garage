@@ -9,7 +9,6 @@ import android.graphics.Color
 import android.graphics.RectF
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -18,7 +17,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -29,7 +27,6 @@ import java.util.Locale
 class Vehicle3DView(context: Context) : FrameLayout(context) {
     private val fallback = VehicleHeroView(context)
     private val surface = FrameLayout(context)
-    private val controls = LinearLayout(context).apply { gravity = Gravity.CENTER }
     private var render3D = true
     private val status = TextView(context).apply {
         text = "正在加载 3D 车辆…"
@@ -51,23 +48,10 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
     private val timeout = Runnable { showFallback() }
 
     init {
-        addView(surface, LayoutParams(-1, -1).apply { bottomMargin = dp(36) })
+        addView(surface, LayoutParams(-1, -1))
         surface.addView(fallback, LayoutParams(-1, -1))
         addView(status, LayoutParams(-1, dp(24), Gravity.TOP))
         status.setOnClickListener { if (!loaded) { releaseWeb(); startWeb() } }
-        listOf("前侧" to "front", "后侧" to "rear", "车牌" to "plate", "车色" to "color").forEach { (title, action) ->
-            controls.addView(TextView(context).apply {
-                text = title; textSize = 11f; gravity = Gravity.CENTER
-                setTextColor(Color.rgb(216, 229, 245))
-                isClickable = true; isFocusable = true
-                contentDescription = if (action == "color") "设置车身颜色与漆面" else "3D 车辆$title 视角"
-                setOnClickListener {
-                    if (action == "color") showAppearance()
-                    else web?.evaluateJavascript("window.BrzVehicle?.view(${JSONObject.quote(action)})", null)
-                }
-            }, LinearLayout.LayoutParams(0, -1, 1f))
-        }
-        addView(controls, LayoutParams(-1, dp(36), Gravity.BOTTOM))
     }
 
     fun setVehicleArtwork(bitmap: Bitmap?, vehicleModel: SupportedVehicleModel) {
@@ -80,10 +64,6 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
     fun set3DEnabled(enabled: Boolean) {
         render3D = enabled
         updateDescription()
-        controls.visibility = if (enabled) VISIBLE else GONE
-        surface.layoutParams = (surface.layoutParams as LayoutParams).apply {
-            bottomMargin = if (enabled) dp(36) else 0
-        }
         web?.visibility = if (enabled) VISIBLE else GONE
         fallback.visibility = if (!enabled || !loaded) VISIBLE else GONE
         status.visibility = if (enabled && !loaded) VISIBLE else GONE
@@ -191,6 +171,10 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
                 false
             }
             target.addJavascriptInterface(object {
+                @JavascriptInterface fun appearance() { post {
+                    if (web === target && loaded && render3D && isAttachedToWindow &&
+                        appearanceDialog?.isShowing != true) showAppearance()
+                } }
                 @JavascriptInterface fun ready() { post {
                     if (web !== target) return@post
                     ready = true; sendState(); setActive(windowVisibility == VISIBLE)

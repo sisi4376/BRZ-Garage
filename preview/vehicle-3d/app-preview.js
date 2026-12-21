@@ -14,7 +14,6 @@ let vehiclePage=true;
 const show3D=document.getElementById('show-3d');
 show3D.onchange=()=>{
   car.style.display=show3D.checked?'':'none';
-  document.querySelector('.toolbar').style.display=show3D.checked?'':'none';
   document.getElementById('flat-car').style.display=show3D.checked?'none':'block';
   car.contentWindow.BrzVehicle?.setActive(show3D.checked && vehiclePage);
 };
@@ -26,8 +25,7 @@ document.getElementById('switch-page').onclick=()=>{
   const reads=car.contentWindow.performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/vehicle.glb')).length;
   document.getElementById('cache-status').textContent=`本次预览模型读取：${reads} 次`;
 };
-document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>car.contentWindow.BrzVehicle?.view(b.dataset.view));
-document.getElementById('color').onclick=()=>palette.showModal();
+car.addEventListener('load',()=>car.contentWindow.addEventListener('appearance',()=>palette.showModal()));
 palette.querySelector('.close').onclick=()=>palette.close();
 document.getElementById('satin').onchange=apply;
 document.getElementById('show-plate').onchange=apply;

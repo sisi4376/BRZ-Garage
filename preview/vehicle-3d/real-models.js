@@ -11,7 +11,7 @@ import { VehicleCamera } from './vehicle-camera.mjs';
   const host=embedded?window.BrzHost:null;
   let nativePlateUrl='',plateImageSerial=0,active=true;
   const fail=()=>host?.failed();
-  let frameDirty=true,lastView='';
+  let frameDirty=true;
   document.addEventListener('input',()=>{frameDirty=true;});
   document.addEventListener('change',()=>{frameDirty=true;});
   document.addEventListener('click',()=>{frameDirty=true;});
@@ -19,7 +19,7 @@ import { VehicleCamera } from './vehicle-camera.mjs';
   let renderer;
   try { renderer = new T.WebGLRenderer({ antialias: true, alpha: true }); }
   catch (_) { loading.textContent = '当前浏览器无法启用 WebGL，请使用支持硬件加速的浏览器。'; fail(); return; }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, embedded?1.5:2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, embedded ? 2.5 : 2));
   // The studio uses a soft contact shadow; low-resolution directional shadows made a hard slab.
   renderer.shadowMap.enabled = false;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
@@ -39,59 +39,60 @@ import { VehicleCamera } from './vehicle-camera.mjs';
       return mix(color, vec3(newPeak), g);
     }`);
   renderer.toneMapping = T.CustomToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = .94;
   renderer.shadowMap.autoUpdate = false;
   viewport.appendChild(renderer.domElement);
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(30, 1, .05, 80);
-  scene.add(new T.HemisphereLight(0xffffff, 0x3a3a3a, .22));
-  function light(color, power, x, y, z) {
-    const lamp = new T.DirectionalLight(color, power); lamp.position.set(x,y,z); scene.add(lamp); return lamp;
-  }
-  const key = light(0xffffff, .65, -3, 7, 5);
+  scene.add(new T.HemisphereLight(0xfffaf4,0x464d5b,.36));
+  const key=new T.DirectionalLight(0xfff9f1,.54);
+  key.position.set(-4,7,3);
+  scene.add(key);
 
-  // Neutral softboxes supply both diffuse illumination and coherent paint reflections.
-  // Broad sources avoid the isolated white hotspots from multiple directional lights.
-  const studio = new T.Scene(); studio.background = new T.Color('#626262');
-  for (const [x,y,z,w,h,power] of [[-3,6,2,7,3,2.2],[-6,2,0,7,3,2],[5,3,-4,5,4,2.0],[0,1,7,7,2,.7]]) {
-    const panel = new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({color:new T.Color(power,power,power),side:T.DoubleSide}));
-    panel.position.set(x,y,z); panel.lookAt(0,0,0); studio.add(panel);
-  }
+  // Bake a continuous studio once. The long side strips trace the shoulders,
+  // and the dark horizon separates their reflections from the floor bounce.
+  const studio=new T.Scene();
+  const dome=new T.Mesh(new T.BoxGeometry(10,10,10),new T.ShaderMaterial({
+    side:T.BackSide,
+    vertexShader:`
+      varying vec3 direction;
+      void main(){
+        direction=position;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec3 direction;
+      float band(float x,float center,float width){
+        float t=(x-center)/width;
+        return exp(-t*t);
+      }
+      void main(){
+        vec3 d=normalize(direction);
+        vec3 cool=vec3(.74,.86,1.), warm=vec3(1.,.96,.90);
+        float side=smoothstep(.06,.65,abs(d.x));
+        vec3 light=cool*(.018+.19*band(d.y,-.38,.19));
+        light+=cool*(.23+.52*side)*smoothstep(.18,.82,d.y);
+        light+=warm*3.6*band(d.x,-.26,.32)*smoothstep(.61,.96,d.y);
+        light+=cool*side*band(d.y,.38+.14*d.z,.064)*3.25;
+        light+=warm*side*band(d.y,.75-.09*d.z,.115)*1.55;
+        light+=mix(cool,warm,smoothstep(-.5,.5,d.z))*1.9*band(d.y,.49,.20)*(1.-side);
+        gl_FragColor=vec4(light,1.);
+      }`
+  }));
+  studio.add(dome);
   const pmrem = new T.PMREMGenerator(renderer);
-  const environment = pmrem.fromScene(studio,.08); scene.environment = environment.texture;
-  studio.traverse(o=>{o.geometry?.dispose();o.material?.dispose();}); pmrem.dispose();
+  const environment = pmrem.fromScene(studio,.018); scene.environment = environment.texture;
+  dome.geometry.dispose();dome.material.dispose();pmrem.dispose();
 
-  const paint = new T.MeshPhysicalMaterial({color:'#155dcc',metalness:.48,roughness:.32,clearcoat:1,clearcoatRoughness:.14,envMapIntensity:1.0});
-  const glass = new T.MeshPhysicalMaterial({color:0x142332,metalness:.45,roughness:.13,clearcoat:1});
-  const rubber = new T.MeshStandardMaterial({color:0x101419,roughness:.9});
+  const paint = new T.MeshPhysicalMaterial({side:T.DoubleSide});
   const black = new T.MeshStandardMaterial({color:0x151d27,roughness:.55});
-  const alloy = new T.MeshStandardMaterial({color:0x7c8799,metalness:.95,roughness:.26});
   const chrome = new T.MeshStandardMaterial({color:0xc8d4e3,metalness:.9,roughness:.2});
-  const red = new T.MeshStandardMaterial({color:0xbb152b,roughness:.25,metalness:.3});
-  const whiteLight = new T.MeshStandardMaterial({color:0xe5f3ff,emissive:0xc6e5ff,emissiveIntensity:1.5});
-  const redLight = new T.MeshStandardMaterial({color:0xbb1730,emissive:0xff1028,emissiveIntensity:.6});
   const car = new T.Group(); car.name='vehicle'; scene.add(car);
   function mesh(geometry, material, parent=car) {
     const result = new T.Mesh(geometry,material);result.castShadow=true;result.receiveShadow=true;parent.add(result);return result;
   }
   function box(w,h,d,x,y,z,mat,parent=car) {
     const obj=mesh(new T.BoxGeometry(w,h,d),mat,parent);obj.position.set(x,y,z);return obj;
-  }
-  function surface(rows, material, parent=car) {
-    const vertices=[], indices=[];
-    rows.forEach(row=>row.forEach(p=>vertices.push(...p)));
-    const n=rows[0].length;
-    for(let a=0;a<rows.length-1;a++)for(let b=0;b<n-1;b++) {
-      const i=a*n+b;indices.push(i,i+n,i+1,i+1,i+n,i+n+1);
-    }
-    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));g.setIndex(indices);g.computeVertexNormals();
-    return mesh(g,material,parent);
-  }
-  // Materials are double-sided where thin exterior body shells meet their cabin panels.
-  paint.side=T.DoubleSide; glass.side=T.DoubleSide;
-  function line(points,material=black,radius=.006,parent=car) {
-    const curve=new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)));
-    return mesh(new T.TubeGeometry(curve,Math.max(12,points.length*8),radius,6,false),material,parent);
   }
   const plates=[];
   const plateMount={width:.465,height:.154,depth:.014,clearance:.0025};
@@ -103,7 +104,8 @@ import { VehicleCamera } from './vehicle-camera.mjs';
   ctx.scale(plateCanvas.width/1024,plateCanvas.height/320);
   const plateTexture=new T.CanvasTexture(plateCanvas);plateTexture.colorSpace=T.SRGBColorSpace;
   plateTexture.anisotropy=renderer.capabilities.getMaxAnisotropy();
-  const plateFace=new T.MeshStandardMaterial({map:plateTexture,roughness:.38,metalness:.15});
+  const plateFace=new T.MeshStandardMaterial({map:plateTexture,roughness:.42,metalness:.06,
+    emissive:0xffffff,emissiveMap:plateTexture,emissiveIntensity:.31});
   for(const front of [true,false]) {
     const mount=new T.Group();mount.name=front?'front-plate-mount':'rear-plate-mount';
     mount.position.set(0,front?.535:.635,front?2.205:-2.192);mount.rotation.y=front?0:Math.PI;car.add(mount);
@@ -116,11 +118,27 @@ import { VehicleCamera } from './vehicle-camera.mjs';
     }
     plates.push(mount);
   }
-  // Soft contact shadow under the chassis, including when hardware shadow filtering is limited.
-  const shadowCanvas=document.createElement('canvas');shadowCanvas.width=128;shadowCanvas.height=128;
-  const sc=shadowCanvas.getContext('2d'),gradient=sc.createRadialGradient(64,64,8,64,64,64);
-  gradient.addColorStop(0,'rgba(30,43,62,.32)');gradient.addColorStop(1,'rgba(30,43,62,0)');sc.fillStyle=gradient;sc.fillRect(0,0,128,128);
-  const contact=mesh(new T.PlaneGeometry(2.8,5.5),new T.MeshBasicMaterial({map:new T.CanvasTexture(shadowCanvas),transparent:true,depthWrite:false}),scene);contact.rotation.x=-Math.PI/2;contact.position.y=.003;contact.castShadow=false;
+  // One transparent draw for the floor, chassis occlusion and four tyre patches.
+  const shadowCanvas=document.createElement('canvas');
+  shadowCanvas.width=320;shadowCanvas.height=480;
+  const sc=shadowCanvas.getContext('2d');
+  sc.setTransform(80,0,0,80,160,240);
+  function shadow(x,z,w,h,opacity) {
+    sc.save();sc.translate(x,z);sc.scale(w,h);
+    const gradient=sc.createRadialGradient(0,0,.23,0,0,1);
+    gradient.addColorStop(0,'rgba(0,0,0,'+opacity+')');
+    gradient.addColorStop(1,'rgba(0,0,0,0)');
+    sc.fillStyle=gradient;sc.fillRect(-1,-1,2,2);sc.restore();
+  }
+  shadow(0,0,1.95,2.94,.47);
+  for(const z of [-1,1]){
+    shadow(0,z*.85,1.19,1.62,.84);
+    for(const x of [-.78,.78])shadow(x,z*1.29,.36,.48,.95);
+  }
+  const contact=mesh(new T.PlaneGeometry(4,6),new T.MeshBasicMaterial({
+    map:new T.CanvasTexture(shadowCanvas),transparent:true,depthWrite:false,toneMapped:false
+  }),scene);
+  contact.rotation.x=-Math.PI/2;contact.position.y=.002;contact.castShadow=false;
 
   let activeModel=null;
   const defaults={model:'zd8',color:'#155dcc',name:'拉力蓝',finish:'gloss',plate:'粤B·BRZ86',style:'blue',visible:true};
@@ -139,13 +157,23 @@ import { VehicleCamera } from './vehicle-camera.mjs';
   function save(){if(embedded)return;try{localStorage.setItem('brz-3d-prototype-v1',JSON.stringify(state));}catch(_){}}
   function updatePaint(){
     frameDirty=true;
-    paint.color.set(state.color);paint.roughness=state.finish==='satin'?.62:.32;paint.clearcoat=state.finish==='satin'?.08:1;paint.clearcoatRoughness=state.finish==='satin'?.45:.14;
+    const satin=state.finish==='satin';
+    const pearl=state.color.toLowerCase()==='#e7e9e8', silver=state.color.toLowerCase()==='#a4b1bf';
+    paint.color.set(state.color);
+    paint.metalness=pearl ? .20 : silver ? .69 : .54;
+    paint.roughness=satin ? .56 : silver ? .34 : .32;
+    paint.clearcoat=satin ? .24 : .88;
+    paint.clearcoatRoughness=satin ? .48 : .12;
+    paint.envMapIntensity=pearl ? .84 : .94;
+    document.documentElement.style.setProperty('--paint',state.color);
     $('custom-color').value=state.color;$('finish').value=state.finish;
     document.querySelectorAll('.swatch').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.color===state.color)));
     $('selection').textContent=`${currentName} · ${state.finish==='satin'?'哑光车漆':'亮面车漆'}`;save();
   }
   function updatePlate(){
     frameDirty=true;
+    document.querySelector('[data-view="plate"]').hidden=!state.visible;
+    if(!state.visible && (orbit.detail || orbit.mode==='plate'||orbit.mode==='rearPlate'))view('front');
     const green=state.style==='green',white=state.style==='white';
     if(green){const g=ctx.createLinearGradient(0,0,0,320);g.addColorStop(0,'#f0fff0');g.addColorStop(1,'#68d780');ctx.fillStyle=g;}
     else ctx.fillStyle=white?'#f3f4f1':'#0752bd';
@@ -170,33 +198,81 @@ import { VehicleCamera } from './vehicle-camera.mjs';
 
   const orbit=new VehicleCamera(embedded);
   let automatic=false,lastTime=0;
-  function view(name){if(name==='plate'&&Math.cos(orbit.yaw)<0)name='rearPlate';frameDirty=true;orbit.preset(name);setAuto(false);document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===name));}
+  const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+  function selectView(name) {
+    if(name==='rearPlate')name='plate';
+    for(const b of document.querySelectorAll('[data-view]')){
+      const selected=b.dataset.view===name;
+      b.classList.toggle('selected',selected);
+      b.setAttribute('aria-pressed',String(selected));
+      if(selected&&b.parentElement.id==='views') $('views').style.setProperty('--index',b.dataset.index);
+    }
+    $('views')?.classList.toggle('free',!name||name==='plate');
+  }
+  function view(name){
+    if(name==='plate'&&Math.cos(orbit.yaw)<-.001)name='rearPlate';
+    orbit.transitionTo(name,performance.now(),reducedMotion.matches);
+    frameDirty=true;setAuto(false);selectView(orbit.mode);
+  }
   function setAuto(value){automatic=value;$('rotate').setAttribute('aria-pressed',String(value));$('rotate').textContent=value?'暂停旋转':'自动旋转';}
-  document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>view(b.dataset.view));
-  $('rotate').onclick=()=>{if(!automatic){orbit.orbit(0,0);document.querySelectorAll('[data-view]').forEach(b=>b.classList.remove('selected'));}setAuto(!automatic);};
+  document.querySelectorAll('[data-view]').forEach((b,i)=>{
+    b.dataset.index=i;
+    b.onclick=()=>view(b.dataset.view);
+  });
+  if(embedded)$('appearance').onclick=()=>{
+    if(host)host.appearance();
+    else window.dispatchEvent(new Event('appearance'));
+  };
+  $('rotate').onclick=()=>{if(!automatic){orbit.orbit(0,0);selectView(null);}setAuto(!automatic);};
   $('reset').onclick=()=>{const model=state.model;state={...defaults,model};sync();view('front');};
-  const pointers=new Map();let previousPinch=0;
-  viewport.addEventListener('pointerdown',e=>{viewport.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});previousPinch=0;setAuto(false);});
+  const pointers=new Map();let previousPinch=0,dragged=false,pinched=false;
+  viewport.addEventListener('pointerdown',e=>{
+    if(!pointers.size){dragged=false;pinched=false;}
+    else pinched=true;
+    viewport.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});previousPinch=0;setAuto(false);
+  });
   viewport.addEventListener('pointermove',e=>{
     const old=pointers.get(e.pointerId);if(!old)return;
-    if(pointers.size===1)orbit.orbit(e.clientX-old.x,e.clientY-old.y);
+    frameDirty=true;
+    if(pointers.size===1){
+      const dx=e.clientX-old.x,dy=e.clientY-old.y;
+      if(!dragged&&Math.hypot(dx,dy)<3)return;
+      if(!dragged)selectView(null);
+      dragged=true;
+      orbit.orbit(dx,dy,reducedMotion.matches?undefined:performance.now());
+    }
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pointers.size===2){const [a,b]=[...pointers.values()],d=Math.hypot(a.x-b.x,a.y-b.y);if(previousPinch)orbit.zoom(previousPinch/d);previousPinch=d;}
-    document.querySelectorAll('[data-view]').forEach(b=>b.classList.remove('selected'));
+    if(pinched&&!dragged){selectView(null);dragged=true;}
   });
-  function endPointer(e){pointers.delete(e.pointerId);previousPinch=0;}
+  function endPointer(e){
+    if(!pointers.delete(e.pointerId))return;
+    previousPinch=0;
+    if(!pointers.size&&dragged&&!pinched&&e.type==='pointerup'){
+      const nearby=orbit.nearbyView();
+      if(nearby)view(nearby);
+    }
+  }
   viewport.addEventListener('pointerup',endPointer);viewport.addEventListener('pointercancel',endPointer);viewport.addEventListener('lostpointercapture',endPointer);
-  viewport.addEventListener('wheel',e=>{e.preventDefault();orbit.zoom(Math.exp(e.deltaY*.001));},{passive:false});
-  function resize(){const w=viewport.clientWidth,h=viewport.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();frameDirty=true;}
+  viewport.addEventListener('wheel',e=>{e.preventDefault();frameDirty=true;selectView(null);orbit.zoom(Math.exp(e.deltaY*.001));},{passive:false});
+  function resize(){const w=viewport.clientWidth,h=viewport.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;frameDirty=true;}
   const observer=new ResizeObserver(resize);observer.observe(viewport);resize();sync();
   renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();loading.hidden=false;loading.textContent='3D 显示已中断，请刷新页面恢复。';fail();});
   function render(time){
     const dt=Math.min((time-lastTime)/1000,.05);lastTime=time;
     if(document.hidden || !active)return;
-    if(automatic && !document.hidden)orbit.yaw+=dt*.26;
-    const viewKey=[orbit.yaw,orbit.pitch,orbit.distance,...orbit.target,camera.aspect].join(',');
-    if(!frameDirty && lastView===viewKey)return;
-    lastView=viewKey;frameDirty=false;
+    if(!frameDirty&&!automatic&&!orbit.flight)return;
+    orbit.advance(time);
+    if(automatic)orbit.yaw+=dt*.26;
+    frameDirty=false;
+    const {up,fov,shiftX,shiftY}=orbit.framing(camera.aspect);
+    // The light preview floor needs less occlusion. Fade the tyre patches
+    // under the body as the view rises above the roof.
+    contact.material.opacity=(embedded ? 1 : .64)*(.42+.58*up[1]);
+    camera.up.set(...up);
+    camera.fov=fov;
+    camera.setViewOffset(camera.aspect,1,shiftX*camera.aspect/2,-shiftY/2,camera.aspect,1);
     camera.position.set(...orbit.position(camera.aspect));
     camera.lookAt(...orbit.target);renderer.render(scene,camera);
   }
@@ -204,7 +280,7 @@ import { VehicleCamera } from './vehicle-camera.mjs';
   window.addEventListener('pagehide',()=>setActive(false));
   document.addEventListener('visibilitychange',()=>setActive(!document.hidden));
   window.addEventListener('pageshow',()=>setActive(true));
-  function setActive(value){active=!!value;orbit.setActive(active);pointers.clear();previousPinch=0;setAuto(false);lastTime=0;frameDirty=true;renderer.setAnimationLoop(active?render:null);}
+  function setActive(value){active=!!value;orbit.setActive(active);pointers.clear();previousPinch=0;setAuto(false);if(!active)selectView('front');lastTime=0;frameDirty=true;renderer.setAnimationLoop(active?render:null);}
 
   const models={
     // Visual calibration against Subaru's 2021-11 TechTIPS p.7 bumper landmarks.
@@ -260,13 +336,24 @@ import { VehicleCamera } from './vehicle-camera.mjs';
           if(m.name===config.paint){oldPaint.add(m);paintMeshCount++;return paint;}
           // The exports use pure black, mirror-smooth wheels and rubber. Give each its own finish.
           if(/^(2022_Subaru_BRZ_Tires|tires)$/.test(m.name)){
-            m.color.set('#252525');m.metalness=0;m.roughness=.88;
+            m.color.set('#282a2d');m.metalness=0;m.roughness=.84;
           }else if(/^(2022_Subaru_BRZ_Rims1|wheel1)$/.test(m.name)){
-            m.color.set('#41454a');m.metalness=.7;m.roughness=.3;
+            m.color.set('#4e535b');m.metalness=.79;m.roughness=.32;
           }else if(m.name==='2022_Subaru_BRZ_Rims2'){
             m.metalness=.85;m.roughness=.28;
           }else if(/^(2022_Subaru_BRZ_Windows|material_19|material_23)$/.test(m.name)){
-            m.color.set('#70777d');m.metalness=0;m.roughness=.12;
+            m.color.set('#182635');m.metalness=.18;m.roughness=.11;m.opacity=.73;
+          }else if(/^(2022_Subaru_BRZ_(HeadLightsGlass|BrakeLightsGlass)|lamp0)$/.test(m.name)){
+            m.color.set('#4d5967');m.metalness=.08;m.roughness=.10;m.opacity=.26;
+          }else if(/^2022_Subaru_BRZ_(RedMain|Red1|Reflectors|RedGlass)$/.test(m.name)){
+            m.color.set('#b10b1c');m.metalness=.36;m.roughness=.24;
+            m.emissive.set('#65000a');m.emissiveIntensity=.65;
+          }else if(m.name==='2022_Subaru_BRZ_Calipers'){
+            m.color.set('#bc1513');m.metalness=.28;m.roughness=.38;
+          }else if(/^(2022_Subaru_BRZ_(ChromeTrims|Exhausts)|chrome1?)$/.test(m.name)){
+            m.roughness=.21;m.metalness=.92;
+          }else if(/^(2022_Subaru_BRZ_(BlackTrims|BlackGrille1|BlackGrille2|Interior)|black1?)$/.test(m.name)){
+            m.color.set('#15191e');m.metalness=.08;m.roughness=.55;
           }
           if(m.transparent)m.depthWrite=false;
           if(m.emissiveIntensity>1.5)m.emissiveIntensity=1.5;
@@ -286,7 +373,8 @@ import { VehicleCamera } from './vehicle-camera.mjs';
       if(activeModel){car.remove(activeModel);disposeModel(activeModel);}
       activeModel=wrapper;car.add(activeModel);state.model=key;
       const centeredBounds=new T.Box3().setFromObject(wrapper);
-      orbit.setCenter(centeredBounds.getCenter(new T.Vector3()).toArray());orbit.rearPlateY=config.rearY;
+      orbit.setCenter(centeredBounds.getCenter(new T.Vector3()).toArray());
+      orbit.frontPlateY=config.frontY;orbit.rearPlateY=config.rearY;
       frameDirty=true;
       installPlates(config);updatePaint();save();
       $('vehicle-title').textContent=`SUBARU / ${key.toUpperCase()} · 6MT`;

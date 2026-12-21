@@ -1,35 +1,157 @@
-// Camera state shared by the viewer and host tests. All free orbit targets the vehicle center.
+// +Z is the nose. The imported cars show their right flank from -X.
+const halfPi = Math.PI / 2;
+const overview = 8;
+const angles = {
+  front: [-.83, .19], nose: [0, .075], side: [-halfPi, .095],
+  left: [halfPi, .095], rear: [-Math.PI + .83, .18], tail: [-Math.PI, .075],
+  top: [-halfPi, halfPi], plate: [0, .025], rearPlate: [-Math.PI, .025]
+};
+const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
+const delta = (a, b) => Math.atan2(Math.sin(b-a), Math.cos(b-a));
+const mix = (a, b, t) => a + (b-a)*t;
+const smooth = t => t*t*t*(10+t*(6*t-15));
+const knownView = name => Object.prototype.hasOwnProperty.call(angles,name);
+const detailView = name => name==='plate'||name==='rearPlate';
+
+// Outer bumper corners, shoulders, tyres, mirrors and roof, in metres.
+// Projecting this small envelope keeps the wheels and nose clear of the card
+// edges even halfway through a turn, without traversing the GLB on each frame.
+const outline = [];
+for (const s of [-1, 1]) {
+  for (const z of [-1, 1]) {
+    for (const [x,y,d] of [[.56,.15,2.14],[.77,.2,2.02],[.89,.36,1.78],
+      [.7,.81,2.01],[.88,.88,1.52],[.85,0,1.38],[.64,1.34,.54]]) {
+      outline.push([s*x,y,z*d]);
+    }
+  }
+  outline.push([s*1.02,.97,.52],[s*.68,1.03,-1.45]);
+}
+outline.push([0,1.38,-.17],[0,1.46,-.76],[0,.45,2.17],[0,.6,-2.17]);
+
 export class VehicleCamera {
-  constructor(embedded=false){
-    this.embedded=embedded;this.center=[0,.64,0];this.active=true;this.reset();
+  constructor(embedded=false) {
+    this.embedded=embedded;
+    this.center=[0,.64,0];
+    this.active=true;
+    this.reset();
   }
-  setCenter(center){this.center=[...center];this.reset();}
-  preset(name){
-    const presets={
-      front:[-.88,.12,this.embedded?5.35:8.0],
-      side:[-Math.PI/2,.09,this.embedded?6.2:8.0],
-      rear:[-2.3,.13,this.embedded?5.35:8.0],
-      plate:[-.10,.06,this.embedded?2.0:2.65],
-      rearPlate:[Math.PI+.10,.06,this.embedded?2.0:2.65]
+  setCenter(center) { this.center=[...center]; this.reset(); }
+  pose(name) {
+    const [yaw,pitch]=angles[name];
+    const detail=detailView(name);
+    let target=[...this.center];
+    if(name==='plate') target=[0,this.frontPlateY??.45,1.2];
+    if(name==='rearPlate') target=[0,this.rearPlateY??.61,-1.2];
+    return {yaw,pitch,distance:detail?2:overview,target,detail:detail?1:0};
+  }
+  preset(name) {
+    if(!knownView(name)) return;
+    this.flight=null;
+    this.mode=name;
+    Object.assign(this,this.pose(name));
+  }
+  reset() { this.preset('front'); }
+  // Start at the last rendered pose, including when a second tap retargets a flight.
+  transitionTo(name,now,reduced=false) {
+    if(!this.active || !knownView(name)) return;
+    if(reduced) return this.preset(name);
+    const to=this.pose(name);
+    const turn=delta(this.yaw,to.yaw);
+    const arc=Math.hypot(turn,to.pitch-this.pitch);
+    const travel=Math.abs(to.distance-this.distance)/overview;
+    if(arc+travel<.001 && this.detail===to.detail) return this.preset(name);
+    this.mode=name;
+    this.flight={
+      start:now, duration:clamp(330+210*arc+360*travel,330,1100),
+      from:{yaw:this.yaw,pitch:this.pitch,distance:this.distance,target:this.target,detail:this.detail},
+      to, turn, arc
     };
-    if(!presets[name])return;
-    [this.yaw,this.pitch,this.distance]=presets[name];this.mode=name;
-    this.target=[...this.center];
-    if(name==='plate')this.target=[0,.45,1.2];
-    if(name==='rearPlate')this.target=[0,this.rearPlateY??.61,-1.2];
   }
-  reset(){this.preset('front');}
-  orbit(dx,dy){
-    if(this.mode==='plate'||this.mode==='rearPlate')this.distance=this.embedded?5.35:8.0;
-    this.target=[...this.center];this.mode='orbit';
-    this.yaw-=dx*.008;this.pitch=Math.max(.02,Math.min(.72,this.pitch+dy*.006));
+  advance(now) {
+    if(!this.flight) return;
+    const {start,duration,from,to,turn,arc}=this.flight;
+    const progress=clamp((now-start)/duration,0,1);
+    // When a drag takes over a close-up, yaw and pitch belong to the finger.
+    if(this.mode==='orbit'){
+      const t=smooth(progress);
+      this.distance=mix(from.distance,overview,t);
+      this.target=from.target.map((v,i)=>mix(v,this.center[i],t));
+      this.detail=from.detail*(1-t);
+      if(progress===1)this.flight=null;
+      return;
+    }
+    if(progress===1) return this.preset(this.mode);
+    const t=smooth(progress);
+    // Hold the wide shot while turning, then ease towards the plate. Reverse
+    // that order on exit so the camera never cuts through the bumper.
+    const dolly=to.detail>from.detail ? t*t : to.detail<from.detail ? 1-(1-t)**2 : t;
+    const lift=Math.min(1,arc/1.5)*4*t*(1-t);
+    this.yaw=from.yaw+turn*t;
+    this.pitch=Math.min(halfPi,mix(from.pitch,to.pitch,t)+.045*lift);
+    this.distance=mix(from.distance,to.distance,dolly)+.23*lift;
+    this.target=from.target.map((v,i)=>mix(v,to.target[i],dolly));
+    this.detail=mix(from.detail,to.detail,dolly);
   }
-  zoom(factor){this.distance=Math.max(this.isDetail?1.5:3.4,Math.min(12,this.distance*factor));}
-  get isDetail(){return this.mode==='plate'||this.mode==='rearPlate';}
-  setActive(value){this.active=!!value;if(!this.active)this.reset();}
-  position(aspect){
-    const d=this.distance*(this.isDetail?1:Math.max(1,1.28/aspect));
+  orbit(dx,dy,now) {
+    if(this.detail && now!==undefined){
+      if(this.mode!=='orbit'||!this.flight){
+        this.flight={start:now,duration:400,
+          from:{distance:this.distance,target:this.target,detail:this.detail}};
+      }
+    }else{
+      this.flight=null;
+      if(this.detail) this.distance=overview;
+      this.detail=0;
+      this.target=[...this.center];
+    }
+    this.mode='orbit';
+    this.yaw-=dx*.008;
+    this.pitch=clamp(this.pitch+dy*.006,.02,halfPi);
+  }
+  nearbyView() {
+    if(this.mode!=='orbit'||Math.abs(this.distance-overview)>.01) return;
+    return Object.keys(angles).find(name=>{
+      const [yaw,pitch]=angles[name];
+      return !detailView(name) &&
+        Math.abs(delta(this.yaw,yaw))<.10 && Math.abs(this.pitch-pitch)<.08;
+    });
+  }
+  zoom(factor) {
+    if(!Number.isFinite(factor)||factor<=0) return;
+    if(this.flight) {
+      this.flight=null;
+      this.mode='orbit';
+    }
+    this.distance=clamp(this.distance*factor,mix(3.4,1.5,this.detail),12);
+  }
+  setActive(value) { this.active=!!value; if(!this.active)this.reset(); }
+  position(aspect) {
+    const d=this.distance*mix(Math.max(1,1.28/aspect),1,this.detail);
     return [this.target[0]+Math.sin(this.yaw)*Math.cos(this.pitch)*d,
       this.target[1]+Math.sin(this.pitch)*d,this.target[2]+Math.cos(this.yaw)*Math.cos(this.pitch)*d];
+  }
+  framing(aspect) {
+    const sy=Math.sin(this.yaw),cy=Math.cos(this.yaw),sp=Math.sin(this.pitch),cp=Math.cos(this.pitch);
+    // Explicit up keeps roll continuous at the pole, including a true 90° roof view.
+    const up=[-sy*sp,cp,-cy*sp];
+    const radius=overview*Math.max(1,1.28/aspect);
+    let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
+    for(const [x,y,z] of outline) {
+      const h=y-this.center[1], along=x*sy+z*cy;
+      const depth=radius-along*cp-h*sp;
+      const u=(x*cy-z*sy)/depth,v=(h*cp-along*sp)/depth;
+      left=Math.min(left,u); right=Math.max(right,u);
+      top=Math.max(top,v); bottom=Math.min(bottom,v);
+    }
+    const horizontal=(right-left)/(2*(this.embedded ? .90 : .84)*aspect);
+    const vertical=(top-bottom)/(2*(this.embedded ? .81 : .73));
+    // Blend across the width/height constraint instead of changing zoom speed abruptly.
+    const half=(horizontal+vertical+Math.hypot(horizontal-vertical,.008))/2;
+    const scale=mix(half,Math.max(.225,.34/aspect),this.detail);
+    return {
+      up, fov:2*Math.atan(scale)*180/Math.PI,
+      shiftX:(right+left)/(2*scale*aspect)*(1-this.detail),
+      shiftY:(top+bottom)/(2*scale)*(1-this.detail)
+    };
   }
 }
