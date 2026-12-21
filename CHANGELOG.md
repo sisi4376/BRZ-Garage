@@ -1,3 +1,7 @@
+# 2026-12-22 BRZ Garage 4.7.0 Beta
+
+Android 4.7.0 和鸿蒙 0.6.14 源码整合立体车牌、车漆与四向顶视。只用滑动切换视角，松手自动吸附。车色与漆面移至「车辆设置 → 3D 车辆」。仪表 4.1.8-beta.1 仅支持单表，调整转速、车速、油温、油位与分段加油识别，修复鸿蒙兜底授时占用数据连接。同步更新 Windows r4 烧录包。Android OBD Studio beta.17 新增森林人 SK7 / SKE 采集，Windows 版沿用 1.9。见[完整更新与下载](docs/RELEASE_4_7_0.md)。
+
 # 2026-12-16 BRZ Garage 4.6.10 Beta
 
 Android 4.6.10 和鸿蒙 0.6.13 源码支持开机素材完整显示、缩放、拖动取景和另存副本。OBD Studio Android beta.16 与 Windows 1.9 新增多模块探测、只读诊断快照和 10 分钟全量采集。沿用仪表固件 4.1.7-beta.1 和 r4 烧录包。见[完整更新与下载](docs/RELEASE_4_6_10.md)。

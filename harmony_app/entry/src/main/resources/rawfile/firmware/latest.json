@@ -17,16 +17,16 @@
   },
   "firmware": {
     "project": "obd_brz_gauge",
-    "version": "4.1.7-beta.1",
-    "build_tag": "main-140-09f99b62f4f5",
+    "version": "4.1.8-beta.1",
+    "build_tag": "main-157-05afada0ca76",
     "idf": "v5.5.3",
-    "source_commit": "09f99b62f4f530e072112e82db096a0e3b5fdc6e"
+    "source_commit": "05afada0ca762453489e7338d844f35de4a66c9a"
   },
   "files": {
     "firmware": {
       "path": "obd_brz_gauge.bin",
-      "size": 2245936,
-      "sha256": "0952659edfb2cae0f2daaa128a865d239342948987c7a8d23a107f4440639922",
+      "size": 2225600,
+      "sha256": "6fe780c9eeeb953ea1d9c38c0c8ba954436c8520c9ddde2e4bd55dd67704fd06",
       "ota_only": true
     }
   },

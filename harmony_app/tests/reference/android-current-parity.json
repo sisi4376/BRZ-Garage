@@ -1,10 +1,10 @@
 {
-  "android": "4.6.10",
-  "harmony": "0.6.13",
-  "firmware": "4.1.7-beta.1",
+  "android": "4.7.0",
+  "harmony": "0.6.14",
+  "firmware": "4.1.8-beta.1",
   "files": {
-    "android_app/app/build.gradle.kts": "d90216442edc0c3576ed4207b1dc808a67318eaff9e359b5a1012dbd875ad7a3",
-    "android_app/app/src/main/assets/firmware/latest.json": "60f9b410d0d70437fae26dcdaa58f0fb5827109920cd40e36510c073201b5e01",
+    "android_app/app/build.gradle.kts": "029aa413081a1da6f4b6005279bb8da362820128aa727498429162bad8424d7e",
+    "android_app/app/src/main/assets/firmware/latest.json": "adf3aa685a67d6023f888e17d41ca75934fdc69ebd3ba7d91812a7a1247cd8d2",
     "android_app/app/src/main/assets/gauge-pages/index.html": "a879f055a75ccce0a5fbfcab8280168bbe0608f6ff9ebd7589ee250c51311306",
     "android_app/app/src/main/assets/gauge-pages/lvgl-0.png": "8c8c66bf52b15497128c3deb9010b30443e1cdb67c34f7388460a1a0d0b73515",
     "android_app/app/src/main/assets/gauge-pages/lvgl-1.png": "612b8d7034efa8a62c4a341a1b4319d8090875faa7191715593c2366f3f091b1",
@@ -56,11 +56,11 @@
     "android_app/app/src/main/java/com/brz/gauge/trips/GaugePresenceServiceModern.kt": "c74f9ba7bc1722357a996485a0fcd5643e48acda38aeaa28175e51c5eee7fd40",
     "android_app/app/src/main/java/com/brz/gauge/trips/LedgerReminderJob.kt": "2ecb9e9f4a381dac266355ff6ce57147b80c4355da1e065ba2e7c86b43ab4a5f",
     "android_app/app/src/main/java/com/brz/gauge/trips/LedgerReminders.kt": "704f097b762450b9c91cffeae506be9f45850ead5530c4bddfba0c825cb988e8",
-    "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlateArtwork.kt": "5b157541e97880fe9b6e56fd6411fc369962f2f7312a9f549ae752bfec8acd34",
+    "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlateArtwork.kt": "9c580679813cbd666ce25f626ca966f10ca689f246adc98285d7d44beb65def5",
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlateGenerator.kt": "33362feb6f435ae372c92fb15e1f5b056436f93c3824520c413cfcc37893cb44",
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlateGeneratorActivity.kt": "2414f1b14e2f705162080a2c321b46ae74c577129e480a225e36fd4e70682d4f",
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlatePreviewView.kt": "327366518d54c6e482d4df5b134011f49624ed1f6780b12699da49cd0a3f75a1",
-    "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt": "efea124e3482ddfb4ee22ea0d99d8515d7a25b849e54ed5edf4bd3fc0f3436ec",
+    "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt": "018210234ab7a7ac08713d4095f8db47a5754efab22a97d92b460bc60f218226",
     "android_app/app/src/main/java/com/brz/gauge/trips/MaintenanceSchedule.kt": "3160ab6c656393f6d810738552bef5c643c790f72b7eafc15363ca5415db6ca0",
     "android_app/app/src/main/java/com/brz/gauge/trips/MileageEstimator.kt": "b175c44caaae8c5bc2388ac661c60ed34bffd714b291b41657183e5b29dbf47f",
     "android_app/app/src/main/java/com/brz/gauge/trips/NotificationPreferences.kt": "ebcd50da440436aceb6b6755589537e919cb1fac150cfbaa875f455ac475d4b3",
@@ -83,9 +83,9 @@
     "android_app/app/src/main/java/com/brz/gauge/trips/TripRecord.kt": "3081196e22f05d4fa4fc6ce30fe25d3c3bf52fd3ef6059c882c9ead139c5ec7d",
     "android_app/app/src/main/java/com/brz/gauge/trips/TripSyncService.kt": "3abedae6ba95917e0715f86c8b81da56f3496216797f185fe157f1797cbe574b",
     "android_app/app/src/main/java/com/brz/gauge/trips/UserNotice.kt": "c449ccf38f6fa88140496b0257dce23fc4f812fa51013f343387be869de14a1b",
-    "android_app/app/src/main/java/com/brz/gauge/trips/Vehicle3DView.kt": "adf644ec282d765e598a04c99190c89fe8d9bf5df0b917ec6b5702e2ad6c429e",
+    "android_app/app/src/main/java/com/brz/gauge/trips/Vehicle3DView.kt": "d17d5ec0cd05db5e4093d6b33ca6ed6b8d1f38eccf2d5c3e2b266fb6b138745d",
     "android_app/app/src/main/java/com/brz/gauge/trips/VehicleDisplayName.kt": "edb2224e0c45506fc76b1d71ad097d0869f4d4e092cd2bb5c9c46ea5c9bfdbed",
-    "android_app/app/src/main/java/com/brz/gauge/trips/VehicleHeroView.kt": "35d98c5e1a4c3a258c8df4dd074aef2e5a2af1e4fb35297a6344a859fd96c9a5",
+    "android_app/app/src/main/java/com/brz/gauge/trips/VehicleHeroView.kt": "92df8b9799df20f3b23c99d944b27cc9f295825ba31580cc681ee7598e33aa50",
     "android_app/app/src/main/java/com/brz/gauge/trips/VehicleRegistration.kt": "661db970c18a93583d0965e70324f781d77d66b067e0bf949fea3af0d793983a",
     "android_app/app/src/main/java/com/brz/gauge/trips/VehicleState.kt": "2b1570cfad6cb3d59b9236f36ea350bc1d538be331d137d0240e1fe696aa9922",
     "android_app/app/src/main/java/com/brz/gauge/trips/WaitingNotification.kt": "73b1cc4c112dc6eb66a10214099011cf8fee23513f907fdc4053b0da911cb0bc"
@@ -159,6 +159,14 @@
       "Both clients import videos and GIFs up to 10 seconds and still images for 2 seconds. Their private libraries retain independent 320 px JPEG frames in BRZJ format, with one selection installed on the gauge.",
       "Both clients check the live BLE capability and match the SoftAP identity before writing. Both require the installed acknowledgment for a selection and for restore. Neither operation uses a firmware partition.",
       "Android manages Wi-Fi selection in the foreground service and blocks conflicting data transfers. Harmony uses the system Wi-Fi settings and holds the gallery route during a transfer. Archive formats are unchanged."
+    ]
+  },
+  "sourceReview20261221": {
+    "scope": "4.7.0 and 0.6.14 source parity, excluding real-device verification.",
+    "changes": [
+      "Both apps use the same gesture-only camera, GLBs and plate meshes. The home card uses the same default view and forced stops. The 3D settings page controls visibility and per-model finish and color.",
+      "The two plate renderers use the same glyph outlines, dot location and mount dimensions. Android supplies a PNG and Harmony supplies SVG.",
+      "Both apps bundle the same 4.1.8-beta.1 firmware and retain the v8 archive format."
     ]
   }
 }

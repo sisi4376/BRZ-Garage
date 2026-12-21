@@ -109,6 +109,8 @@ class MainActivity : Activity() {
     private var showingLegalNotice = false
     private var showingGaugeSettings = false
     private var showingVehicleSettings = false
+    private var showingVehicle3D = false
+    private var fromVehicleDetails = false
     private var showingFeedback = false
     private var showingFirmwareUpdate = false
     private var showingAppUpdate = false
@@ -218,6 +220,8 @@ class MainActivity : Activity() {
             { showTripDetails(it, current = it.tripId == 0L, returnTab = 1) })
         showingGaugeSettings = savedInstanceState?.getBoolean("gauge_settings_page") ?: false
         showingVehicleSettings = savedInstanceState?.getBoolean("vehicle_settings_page") ?: false
+        showingVehicle3D = savedInstanceState?.getBoolean("vehicle_3d_page") ?: false
+        fromVehicleDetails = savedInstanceState?.getBoolean("vehicle_3d_details") ?: false
         showingFeedback = savedInstanceState?.getBoolean("feedback_page") ?: false
         showingFirmwareUpdate = savedInstanceState?.getBoolean("firmware_update_page") ?: false
         showingAppUpdate = savedInstanceState?.getBoolean("app_update_page") ?: false
@@ -226,6 +230,7 @@ class MainActivity : Activity() {
             showingAppUpdate -> appUpdatePage()
             showingFirmwareUpdate -> firmwareUpdatePage()
             showingFeedback -> feedbackPage()
+            showingVehicle3D -> vehicle3DPage(fromVehicleDetails)
             showingVehicleSettings -> vehicleSettingsPage()
             showingGaugeSettings -> gaugeSettingsPage()
             else -> showTab(tab)
@@ -260,6 +265,8 @@ class MainActivity : Activity() {
         outState.putBoolean("legal_notice_page", showingLegalNotice)
         outState.putBoolean("gauge_settings_page", showingGaugeSettings)
         outState.putBoolean("vehicle_settings_page", showingVehicleSettings)
+        outState.putBoolean("vehicle_3d_page", showingVehicle3D)
+        outState.putBoolean("vehicle_3d_details", fromVehicleDetails)
         outState.putBoolean("feedback_page", showingFeedback)
         outState.putBoolean("firmware_update_page", showingFirmwareUpdate)
         outState.putBoolean("app_update_page", showingAppUpdate)
@@ -277,6 +284,7 @@ class MainActivity : Activity() {
             showingFirmwareUpdate -> showTab(3)
             showingAppUpdate -> showTab(3)
             showingFeedback -> showTab(3)
+            showingVehicle3D -> leaveVehicle3D()
             showingVehicleSettings -> showTab(3)
             showingGaugeSettings -> showTab(3)
             showingAccountingAssets -> { showingAccountingAssets=false; showTab(2) }
@@ -449,6 +457,7 @@ class MainActivity : Activity() {
         showingTripDetail -> 5
         showingRefuelDetail -> 6
         showingCustomTripDetail -> 7
+        showingVehicle3D -> 17
         showingVehicleSettings -> 8
         showingGaugeSettings -> 4
         showingFeedback -> 9
@@ -476,6 +485,7 @@ class MainActivity : Activity() {
         showingLedgerNotifications = false
         showingGaugeSettings = false
         showingVehicleSettings = false
+        showingVehicle3D = false
         showingFeedback = false
         showingFirmwareUpdate = false
         showingAppUpdate = false
@@ -922,6 +932,7 @@ class MainActivity : Activity() {
             if (updated && showingCustomTripDetail) showCustomTripDetails()
             else if (updated && showingFirmwareUpdate) firmwareUpdatePage()
             else if (updated && showingAppUpdate) Unit
+            else if (updated && showingVehicle3D) Unit
             else if (updated && showingVehicleSettings) vehicleSettingsPage()
             else if (updated && showingGaugeSettings) gaugeSettingsPage()
             else if (updated && showingFeedback) Unit
@@ -4168,12 +4179,112 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun vehicle3DSettingsSwitch() = settingsSwitchRow(
-        SettingsIconView.Icon.DISPLAY, "显示 3D 车辆", "关闭后展示原来的 2D 车辆图片",
-        bookkeepingFuel, state.show3DVehicle,
-    ) { enabled ->
-        state.show3DVehicle = enabled
-        homeVehicleHero?.set3DEnabled(enabled)
+    private fun vehicle3DSettingsRow() = settingsListRow(
+        SettingsIconView.Icon.DISPLAY, "3D 车辆", "首页显示、车身颜色与漆面",
+        bookkeepingFuel, value = if (state.show3DVehicle) "已开启" else "已关闭",
+        action = { vehicle3DPage(showingVehicleSettings) },
+    )
+
+    private fun leaveVehicle3D() {
+        if (fromVehicleDetails) vehicleSettingsPage() else showTab(3)
+    }
+
+    private fun vehicle3DPage(fromDetails: Boolean) {
+        rememberCurrentScroll()
+        showingVehicle3D = true
+        fromVehicleDetails = fromDetails
+        showingVehicleSettings = false
+        tab = 3
+        content.removeAllViews()
+        navigation.removeAllViews()
+        navigation.visibility = View.GONE
+        val model = state.selectedVehicleModel
+        val prefs = getSharedPreferences("vehicle_appearance", MODE_PRIVATE)
+        val body = page("3D 车辆", "Subaru BRZ ${model.bodyName} · 按车型保存外观")
+        settingsBackPill(body, if (fromDetails) "返回车辆设置" else "返回设置") { leaveVehicle3D() }
+        settingsListGroup(body, listOf(settingsSwitchRow(
+            SettingsIconView.Icon.DISPLAY, "显示 3D 车辆", "关闭后首页显示 2D 车辆图片",
+            bookkeepingFuel, state.show3DVehicle,
+        ) { enabled ->
+            state.show3DVehicle = enabled
+            homeVehicleHero?.set3DEnabled(enabled)
+            vehicle3DPage(fromDetails)
+        }))
+        if (state.show3DVehicle) {
+            val preview = homeVehicleHero ?: Vehicle3DView(this).also { homeVehicleHero = it }
+            (preview.parent as? ViewGroup)?.removeView(preview)
+            preview.set3DEnabled(true)
+            loadVehicleHero(preview, model)
+            preview.showInstalledPlate(state.customLicensePlate?.let { LicensePlateGenerator.parse(it).plate },
+                state.showCustomLicensePlate)
+            val stage = column().apply {
+                background = rounded(Color.rgb(24, 35, 52))
+                setPadding(dp(8), dp(8), dp(8), dp(4))
+            }
+            stage.addView(preview, LinearLayout.LayoutParams(-1, dp(220)))
+            add(body, stage, 12)
+        }
+        val colors = listOf("拉力蓝" to "#155dcc", "珍珠白" to "#e7e9e8", "烈焰红" to "#b91930",
+            "石墨灰" to "#565d66", "曜石黑" to "#141a22", "冰银" to "#a4b1bf")
+        fun options(title: String, key: String, choices: List<Pair<String, String>>, columns: Int) {
+            val group = card(body, title)
+            val buttons = mutableListOf<Pair<TextView, String>>()
+            fun mark(current: String) {
+                buttons.forEach { (chip, value) ->
+                    chip.isSelected = current.equals(value, true)
+                    chip.setTextColor(if (chip.isSelected) bookkeepingFuel else ink)
+                    chip.background = rounded(if (chip.isSelected) soften(bookkeepingFuel) else Color.rgb(245,247,250), 13).apply {
+                        if (chip.isSelected) setStroke(dp(1), bookkeepingFuel)
+                    }
+                }
+            }
+            choices.chunked(columns).forEach { line ->
+                val row = LinearLayout(this)
+                line.forEach { (title, value) ->
+                    val chip = label(title, 13f, ink, true).apply {
+                        gravity = Gravity.CENTER
+                        isFocusable = true
+                        minHeight = dp(50)
+                        if (value.startsWith("#")) {
+                            val swatch = rounded(Color.parseColor(value), 10).apply {
+                                setBounds(0, 0, dp(17), dp(17))
+                                setStroke(dp(1), Color.argb(36, 22, 43, 68))
+                            }
+                            setCompoundDrawablesRelative(swatch, null, null, null)
+                            compoundDrawablePadding = dp(4)
+                            setPadding(dp(7), dp(5), dp(7), dp(5))
+                        }
+                        setOnClickListener {
+                            prefs.edit().putString(key, value).apply()
+                            mark(value)
+                            homeVehicleHero?.refreshAppearance()
+                        }
+                    }
+                    buttons.add(chip to value)
+                    row.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        if (row.childCount > 0) marginStart = dp(6)
+                    })
+                }
+                add(group, row, 8)
+            }
+            mark(prefs.getString(key, null) ?: choices.first().second)
+        }
+        options("车身颜色", "${model.bodyName}_color", colors, 3)
+        options("漆面质感", "${model.bodyName}_finish", listOf("亮面" to "gloss", "哑光" to "satin"), 2)
+        settingsListGroup(body, listOf(settingsListRow(SettingsIconView.Icon.VEHICLE, "模型来源与许可",
+            "Subaru BRZ ${model.bodyName} · CC BY 4.0", bookkeepingFuel, action = { showModelCredits(model) })))
+    }
+
+    private fun showModelCredits(model: SupportedVehicleModel) {
+        val id = if (model.bodyName == "ZD8") "2e8aca0407ae44d2802bc34761054a69" else "321a9ece66bb4616872892c01d279542"
+        val credits = TextView(this).apply {
+            text = "Subaru BRZ (${model.bodyName})\nMona x Supercars / GT Cars: Hyperspeed\nhttps://sketchfab.com/Car2022\n\nhttps://sketchfab.com/3d-models/$id\n\nCC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/\n\n修改：清理辅助几何、合并 GLB、替换车漆、添加前后车牌。\nThree.js 0.160.1 · MIT；原始许可随 App 内置。"
+            textSize = 13f; setPadding(dp(20), dp(12), dp(20), dp(12))
+            autoLinkMask = android.text.util.Linkify.WEB_URLS
+            movementMethod = android.text.method.LinkMovementMethod.getInstance()
+        }
+        AlertDialog.Builder(this).setTitle("3D 模型署名").setView(credits)
+            .setPositiveButton("关闭", null).show()
     }
 
     private fun renderVehicleSettingsOverview(body: LinearLayout) {
@@ -4192,7 +4303,7 @@ class MainActivity : Activity() {
                 bookkeepingStats, action = { calibrateMileage() }),
             settingsSwitchRow(SettingsIconView.Icon.DISPLAY, "新版首页界面", "关闭后恢复 3.9.0 经典首页布局",
                 bookkeepingFuel, usesRefinedHome()) { setRefinedHome(it) },
-            vehicle3DSettingsSwitch(),
+            vehicle3DSettingsRow(),
             settingsSwitchRow(SettingsIconView.Icon.DISPLAY, "显示车辆里程", "同步到仪表设备信息页和 App 首页",
                 bookkeepingStats, state.odometerDisplayEnabled) { checked ->
                 val started = TripSyncService.setOdometerDisplay(this, checked)
@@ -4375,7 +4486,7 @@ class MainActivity : Activity() {
             startActivity(Intent(this, LicensePlateGeneratorActivity::class.java))
         }, 10)
         add(vehicleDisplay, label(
-            "输入完整 7 位车牌号后，可将生成的蓝牌安装在首页 3D 车辆的前后牌照位；在车辆卡片下方切换视角和车色。",
+            "输入完整 7 位车牌号后，可将生成的蓝牌安装在首页 3D 车辆的前后牌照位；滑动车辆切换视角，在车辆设置 → 3D 车辆中更改车色。",
             12f,
             muted,
         ), 8)
@@ -4937,6 +5048,7 @@ class MainActivity : Activity() {
         showingFeedback = false
         showingFirmwareUpdate = false
         showingVehicleSettings = true
+        showingVehicle3D = false
         showingAppUpdate = false
         tab = 3
         content.removeAllViews()
@@ -4962,7 +5074,7 @@ class MainActivity : Activity() {
                 bookkeepingFuel, action = {
                     startActivity(Intent(this, LicensePlateGeneratorActivity::class.java))
                 }),
-            vehicle3DSettingsSwitch(),
+            vehicle3DSettingsRow(),
         ))
 
         val registration = state.vehicleRegistration()

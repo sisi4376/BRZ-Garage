@@ -1,7 +1,6 @@
 package com.brz.gauge.trips
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -44,7 +43,6 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
     private var plateVisible = false
     private var plateRevision = 0
     @Volatile private var platePng: ByteArray? = null
-    private var appearanceDialog: AlertDialog? = null
     private val timeout = Runnable { showFallback() }
 
     init {
@@ -75,7 +73,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
     }
 
     private fun updateDescription() {
-        contentDescription = model.heroDescription + if (render3D) "，拖动旋转，双指缩放" else "，2D 车辆图片"
+        contentDescription = model.heroDescription + if (render3D) "，左右滑动切换视角，下滑顶视，双指缩放" else "，2D 车辆图片"
     }
 
     fun showInstalledPlate(value: GeneratedLicensePlate?, visible: Boolean) {
@@ -117,30 +115,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
         target.evaluateJavascript("window.BrzVehicle?.apply($payload)", null)
     }
 
-    private fun showAppearance() {
-        val names = arrayOf("拉力蓝", "珍珠白", "烈焰红", "石墨灰", "曜石黑", "冰银", "切换亮面 / 哑光", "模型来源与许可")
-        val colors = arrayOf("#155dcc", "#e7e9e8", "#b91930", "#565d66", "#141a22", "#a4b1bf")
-        appearanceDialog = AlertDialog.Builder(context).setTitle("${model.bodyName} 车身外观")
-            .setItems(names) { _, index ->
-                when {
-                    index < colors.size -> prefs.edit().putString(key("color"), colors[index]).apply()
-                    index == 6 -> prefs.edit().putString(key("finish"),
-                        if (prefs.getString(key("finish"), "gloss") == "gloss") "satin" else "gloss").apply()
-                    else -> {
-                        val id = if (model.bodyName == "ZD8") "2e8aca0407ae44d2802bc34761054a69" else "321a9ece66bb4616872892c01d279542"
-                        val credits = TextView(context).apply {
-                            text = "Subaru BRZ (${model.bodyName})\nMona x Supercars / GT Cars: Hyperspeed\nhttps://sketchfab.com/Car2022\n\nhttps://sketchfab.com/3d-models/$id\n\nCC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/\n\n修改：清理辅助几何、合并 GLB、替换车漆、添加前后车牌。\nThree.js 0.160.1 · MIT；原始许可随 App 内置。"
-                            textSize = 13f; setPadding(dp(20), dp(12), dp(20), dp(12))
-                            autoLinkMask = android.text.util.Linkify.WEB_URLS
-                            movementMethod = android.text.method.LinkMovementMethod.getInstance()
-                        }
-                        appearanceDialog = AlertDialog.Builder(context).setTitle("3D 模型署名").setView(credits)
-                            .setPositiveButton("关闭", null).show()
-                    }
-                }
-                sendState()
-            }.setNegativeButton("取消", null).show()
-    }
+    fun refreshAppearance() = sendState()
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun startWeb() {
@@ -171,10 +146,6 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
                 false
             }
             target.addJavascriptInterface(object {
-                @JavascriptInterface fun appearance() { post {
-                    if (web === target && loaded && render3D && isAttachedToWindow &&
-                        appearanceDialog?.isShowing != true) showAppearance()
-                } }
                 @JavascriptInterface fun ready() { post {
                     if (web !== target) return@post
                     ready = true; sendState(); setActive(windowVisibility == VISIBLE)
@@ -237,13 +208,12 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
     }
     fun pausePresentation() { presentationActive = false; setActive(false) }
     fun resumePresentation() { presentationActive = true; if (isAttachedToWindow) setActive(true) }
-    fun dispose() { appearanceDialog?.dismiss(); appearanceDialog = null; releaseWeb() }
+    fun dispose() { releaseWeb() }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (render3D && web == null) startWeb() else setActive(render3D)
     }
     override fun onDetachedFromWindow() {
-        appearanceDialog?.dismiss(); appearanceDialog = null
         // MainActivity retains this view across tabs: keep the decoded model and GPU resources.
         setActive(false); super.onDetachedFromWindow()
     }

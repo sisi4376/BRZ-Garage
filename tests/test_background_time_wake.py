@@ -49,7 +49,7 @@ class BackgroundTimeWakeTest(unittest.TestCase):
     def test_signal_uses_direct_connection_and_clock_is_first(self):
         service = (JAVA / "TripSyncService.kt").read_text(encoding="utf-8")
         self.assertIn('ACTION_GAUGE_SIGNAL = "com.brz.gauge.trips.GAUGE_SIGNAL"', service)
-        self.assertIn("if (gaugeSignalWake && !connected)", service)
+        self.assertIn("if (gaugeSignalWake && !connected && (gatt == null || autoConnectPending))", service)
         direct = service.split("private fun connectFromGaugeSignal()", 1)[1].split(
             "private val scanCallback", 1)[0]
         self.assertIn("if (destroyed || gatt != null || !state.automatic) return", direct)

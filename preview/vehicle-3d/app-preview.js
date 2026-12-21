@@ -2,6 +2,7 @@ const car=document.getElementById('car'),picker=document.getElementById('model')
 const palette=document.getElementById('palette');
 let color='#155dcc';
 function apply(){
+  for(const b of palette.querySelectorAll('.colors button'))b.setAttribute('aria-pressed',String(b.dataset.color===color));
   car.contentWindow.BrzVehicle?.apply({model:picker.value,color,finish:document.getElementById('satin').checked?'satin':'gloss',plate:'粤B·12345',visible:document.getElementById('show-plate').checked});
   document.getElementById('subtitle').textContent=`SUBARU / ${picker.value.toUpperCase()} · 6MT`;
   document.getElementById('chip').textContent=`${picker.value.toUpperCase()} · 6MT`;
@@ -25,10 +26,10 @@ document.getElementById('switch-page').onclick=()=>{
   const reads=car.contentWindow.performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/vehicle.glb')).length;
   document.getElementById('cache-status').textContent=`本次预览模型读取：${reads} 次`;
 };
-car.addEventListener('load',()=>car.contentWindow.addEventListener('appearance',()=>palette.showModal()));
+document.getElementById('settings').onclick=()=>palette.showModal();
 palette.querySelector('.close').onclick=()=>palette.close();
 document.getElementById('satin').onchange=apply;
 document.getElementById('show-plate').onchange=apply;
 for(const [name,hex] of [['拉力蓝','#155dcc'],['珍珠白','#e7e9e8'],['烈焰红','#b91930'],['石墨灰','#565d66'],['曜石黑','#141a22'],['冰银','#a4b1bf']]){
-  const b=document.createElement('button');b.textContent=name;b.onclick=()=>{color=hex;apply();};palette.querySelector('.colors').append(b);
+  const b=document.createElement('button');b.textContent=name;b.dataset.color=hex;b.style.setProperty('--color',hex);b.onclick=()=>{color=hex;apply();};palette.querySelector('.colors').append(b);
 }

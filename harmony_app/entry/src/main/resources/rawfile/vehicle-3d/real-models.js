@@ -148,7 +148,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   }
   function updatePlate(){
     frameDirty=true;
-    document.querySelector('[data-view="plate"]').hidden=!state.visible;
+    selectView(orbit.mode);
     if(!state.visible && (orbit.detail || orbit.plateActive))view('front');
     plateDisplay.update(state,nativePlateUrl,previewGlyphs);
     save();
@@ -162,46 +162,21 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   function sync(){currentName=state.name;$('plate-text').value=state.plate;$('plate-style').value=state.style;$('plate-visible').checked=state.visible;updatePaint();updatePlate();}
 
   const orbit=new VehicleCamera(embedded);
-  let automatic=false,lastTime=0;
   const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
-  const roofLabels={nose:['↓','下'],left:['←','左'],tail:['↑','上'],side:['→','右']};
+  const names={front:'右前',nose:'正前',side:'右侧',left:'左侧',rear:'右后',tail:'正后',
+    plate:'前牌',rearPlate:'后牌',plateAngle:'前牌 · 斜视',rearPlateAngle:'后牌 · 斜视'};
+  const arrows={nose:'↓',left:'←',tail:'↑',side:'→'};
   function selectView(name) {
-    if(name && orbit.plateActive)name='plate';
-    for(const b of document.querySelectorAll('[data-view]')){
-      const selected=b.dataset.view===name;
-      b.classList.toggle('selected',selected);
-      b.setAttribute('aria-pressed',String(selected));
-      if(b.dataset.view==='plate'){
-        const action=orbit.plateAngled?'正看':'斜看';
-        const label=b.querySelector('span')||b;
-        label.textContent=selected?action+'车牌':(embedded?'车牌':'车牌特写');
-        b.setAttribute('aria-label',selected?action+'车牌':'查看车牌特写');
-      }
-      if(b.dataset.view==='top'){
-        const [arrow,direction]=roofLabels[orbit.roofAxis];
-        b.textContent=selected?'顶视'+arrow:'顶视';
-        b.setAttribute('aria-label',selected?'顶视，车头朝'+direction+'，再次点击顺时针旋转90度':'顶视');
-      }
-      if(selected&&b.parentElement.id==='views') $('views').style.setProperty('--index',b.dataset.index);
-    }
-    $('views')?.classList.toggle('free',!name||name==='plate');
+    const roof=name==='top';
+    $('pose').textContent=roof?'顶视 '+arrows[orbit.roofAxis]:(names[name]||'');
+    $('hint').textContent=roof?'左右滑动转向　上滑返回':orbit.plateActive?
+      '左右滑动换角度　下滑返回':'左右滑动转向　下滑顶视'+(state.visible?'　上滑车牌':'');
   }
-  function view(name,heading){
-    if(name==='plate')name=orbit.nextPlateView;
-    orbit.transitionTo(name,performance.now(),reducedMotion.matches,heading);
-    frameDirty=true;setAuto(false);selectView(orbit.mode);
+  function view(name,heading,zoom){
+    orbit.transitionTo(name,performance.now(),reducedMotion.matches,heading,zoom);
+    frameDirty=true;selectView(orbit.mode);
   }
-  function setAuto(value){automatic=value;$('rotate').setAttribute('aria-pressed',String(value));$('rotate').textContent=value?'暂停旋转':'自动旋转';}
-  document.querySelectorAll('[data-view]').forEach((b,i)=>{
-    b.dataset.index=i;
-    b.onclick=()=>view(b.dataset.view,b.dataset.view==='top'&&b.classList.contains('selected')?orbit.nextRoofYaw:undefined);
-  });
-  if(embedded)$('appearance').onclick=()=>{
-    if(host)host.appearance();
-    else window.dispatchEvent(new Event('appearance'));
-  };
-  $('rotate').onclick=()=>{if(!automatic){orbit.orbit(0,0);selectView(null);}setAuto(!automatic);};
-  $('reset').onclick=()=>{const model=state.model;state={...defaults,model};sync();view('front');};
+  $('reset').onclick=()=>{const model=state.model;state={...defaults,model};sync();};
   const pointers=new Map();let previousPinch=0,dragged=false,pinched=false,dragStart=null;
   viewport.addEventListener('pointerdown',e=>{
     if(!pointers.size){
@@ -210,47 +185,47 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     }
     else pinched=true;
     viewport.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});previousPinch=0;setAuto(false);
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});previousPinch=0;
   });
   viewport.addEventListener('pointermove',e=>{
     const old=pointers.get(e.pointerId);if(!old)return;
     frameDirty=true;
-    if(pointers.size===1){
+    if(pointers.size===1 && !pinched){
       const dx=e.clientX-old.x,dy=e.clientY-old.y;
       if(!dragged&&Math.hypot(dx,dy)<3)return;
-      if(!dragged)selectView(null);
+
       dragged=true;
-      orbit.orbit(dx,dy,reducedMotion.matches?undefined:performance.now());
+      if(!orbit.plateActive)orbit.orbit(dx,dy,reducedMotion.matches?undefined:performance.now());
     }
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pointers.size===2){const [a,b]=[...pointers.values()],d=Math.hypot(a.x-b.x,a.y-b.y);if(previousPinch)orbit.zoom(previousPinch/d);previousPinch=d;}
-    if(pinched&&!dragged){selectView(orbit.plateActive?orbit.mode:null);dragged=true;}
   });
   function endPointer(e){
     if(!pointers.delete(e.pointerId))return;
     previousPinch=0;
-    if(!pointers.size&&dragged&&!pinched&&dragStart&&e.type==='pointerup'){
-      const next=orbit.releaseDrag(dragStart.pose,e.clientX-dragStart.x,e.clientY-dragStart.y,e.timeStamp-dragStart.time);
-      if(next)view(next.name,next.heading);
+    if(pointers.size || !dragStart)return;
+    if(dragged){
+      const {pose,x,y,time}=dragStart;
+      const finish=!pinched && e.type==='pointerup';
+      const next=orbit.releaseDrag(pose,finish?e.clientX-x:0,finish?e.clientY-y:0,e.timeStamp-time,state.visible);
+      view(next.name,next.heading,pinched?orbit.distance:next.zoom);
     }
-    if(!pointers.size)dragStart=null;
+    dragStart=null;
   }
   viewport.addEventListener('pointerup',endPointer);viewport.addEventListener('pointercancel',endPointer);viewport.addEventListener('lostpointercapture',endPointer);
   viewport.addEventListener('wheel',e=>{
     e.preventDefault();frameDirty=true;
     orbit.zoom(Math.exp(e.deltaY*.001));
-    selectView(orbit.plateActive?orbit.mode:null);
+
   },{passive:false});
   function resize(){const w=viewport.clientWidth,h=viewport.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;frameDirty=true;}
   const observer=new ResizeObserver(resize);observer.observe(viewport);resize();sync();
   renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();loading.hidden=false;loading.textContent='3D 显示已中断，请刷新页面恢复。';fail();});
   function render(time){
-    const dt=Math.min((time-lastTime)/1000,.05);lastTime=time;
     if(document.hidden || !active)return;
-    if(!frameDirty&&!automatic&&!orbit.flight)return;
+    if(!frameDirty&&!orbit.flight)return;
     orbit.advance(time);
     if(plateDisplay.group.visible)plateDisplay.setView(orbit);
-    if(automatic)orbit.yaw+=dt*.26;
     frameDirty=false;
     const {up,fov,shiftX,shiftY}=orbit.framing(camera.aspect);
     // The light preview floor needs less occlusion. Fade the tyre patches
@@ -266,7 +241,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   window.addEventListener('pagehide',()=>setActive(false));
   document.addEventListener('visibilitychange',()=>setActive(!document.hidden));
   window.addEventListener('pageshow',()=>setActive(true));
-  function setActive(value){active=!!value;orbit.setActive(active);pointers.clear();previousPinch=0;setAuto(false);if(!active)selectView('front');lastTime=0;frameDirty=true;renderer.setAnimationLoop(active?render:null);}
+  function setActive(value){active=!!value;orbit.setActive(active);pointers.clear();previousPinch=0;if(!active)selectView('front');frameDirty=true;renderer.setAnimationLoop(active?render:null);}
 
   const models={
     // Visual calibration against Subaru's 2021-11 TechTIPS p.7 bumper landmarks.
@@ -397,7 +372,6 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
         nativePlateUrl=typeof value.plateUrl==='string'?value.plateUrl:'';
         sync();if((!activeModel && !loadingModel) || (loadingModel || state.model)!==key)loadModel(key);
       },
-      view(name){view(name);},
       setActive
     };
     if(host)host.ready();else loadModel(state.model);

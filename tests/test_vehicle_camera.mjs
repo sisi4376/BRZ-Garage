@@ -67,11 +67,11 @@ test('roof entry keeps the closest of four headings across the whole orbit',()=>
   }
 });
 
-function drag(c,dx,dy,ms){
+function drag(c,dx,dy,ms,hasPlate=false){
   const start=c.startDrag();
-  c.orbit(dx,dy);
-  const next=c.releaseDrag(start,dx,dy,ms);
-  if(next)c.transitionTo(next.name,ms,false,next.heading);
+  if(!c.plateActive)c.orbit(dx,dy);
+  const next=c.releaseDrag(start,dx,dy,ms,hasPlate);
+  if(next)c.transitionTo(next.name,ms,false,next.heading,next.zoom);
   c.advance(ms+1200);
   return c.mode;
 }
@@ -90,11 +90,13 @@ test('downward flick from each standard angle locks a stable heading and upward 
   }
 });
 
-test('four repeated taps or roof swipes turn in quarters without tipping at the pole',()=>{
+test('four consecutive roof swipes turn in quarters without tipping at the pole',()=>{
   const c=new VehicleCamera(true);
   c.preset('top');
   for(const axis of ['nose','left','tail','side']){
-    c.transitionTo('top',0,false,c.nextRoofYaw);
+    const start=c.startDrag();
+    const next=c.releaseDrag(start,-64,0,120);
+    c.transitionTo(next.name,0,false,next.heading);
     close(c.flight.turn,Math.PI/2);
     for(const t of [0,170,410,1200]){
       c.advance(t);close(c.pitch,Math.PI/2);
@@ -110,18 +112,48 @@ test('four repeated taps or roof swipes turn in quarters without tipping at the 
   assert.equal(drag(c,0,-60,150),'nose');
 });
 
-test('gentle roof drag snaps in every quadrant, zoom and ordinary free drags stay under user control',()=>{
+test('gentle diagonal roof drag snaps to the nearest quadrant, zoom survives forced snapping',()=>{
   const c=new VehicleCamera(true);
   for(const yaw of [-.6,1.05,-2.12,3.37]){
     c.reset();
     assert.equal(drag(c,(c.yaw-yaw)/.008,(1.49-c.pitch)/.006,1400),'top');
     assert.ok(Math.cos(c.yaw-yaw)>=Math.SQRT1_2);
   }
-  c.reset();assert.equal(drag(c,0,64,650),'orbit');
-  c.reset();assert.equal(drag(c,50,58,120),'orbit');
-  c.reset();c.zoom(.75);assert.equal(drag(c,0,80,120),'orbit');
+  c.reset();assert.equal(drag(c,0,64,650),'top');
+  c.reset();assert.equal(drag(c,50,58,120),'side');
+  c.reset();c.zoom(.75);assert.equal(drag(c,0,80,120),'top');
   close(c.distance,6);
-  c.preset('plate');assert.equal(drag(c,0,80,120),'orbit');
+  c.preset('plate');assert.equal(drag(c,0,80,120,true),'nose');
+});
+
+test('short swipes go one stop, tiny adjustments settle back, long drags use wraparound',()=>{
+  const c=new VehicleCamera(true);
+  for(const name of ['side','rear','tail','left','nose','front']){
+    assert.equal(drag(c,58,1,490),name);
+    assert.equal(drag(c,-12,3,570),name);
+  }
+  for(const name of ['nose','left','tail','rear','side','front'])assert.equal(drag(c,-40,2,96),name);
+  for(let x=-700;x<=700;x+=7){
+    c.reset();
+    const angle=c.yaw-.008*x;
+    const name=drag(c,x,4,920);
+    assert.ok(views.includes(name));
+    if(Math.abs(x)>=90)for(const n of views.slice(0,6)){
+      assert.ok(Math.cos(c.yaw-angle)+1e-9>=Math.cos(c.pose(n).yaw-angle));
+    }
+  }
+});
+
+test('the bumper facing the user opens on swipe up and returns with a downward swipe',()=>{
+  const c=new VehicleCamera(true);
+  for(const [from,to] of [['front','plate'],['nose','plate'],['rear','rearPlate'],['tail','rearPlate']]){
+    c.preset(from);
+    assert.equal(drag(c,1,-85,240),from);
+    assert.equal(drag(c,1,-85,240,true),to);
+    assert.equal(drag(c,-60,2,280,true),to+'Angle');
+    assert.equal(drag(c,74,2,220,true),to);
+    assert.equal(drag(c,3,69,420,true),from);
+  }
 });
 
 test('every pair of views has a finite, upright basis and reaches the exact destination',()=>{
@@ -187,17 +219,15 @@ test('plate drag keeps tracking the finger while pulling back to the car',()=>{
   }
 });
 
-test('snap respects zoom, free rotation, reduced motion and page lifecycle',()=>{
+test('all zoom levels snap on release, respecting reduced motion and page lifecycle',()=>{
   const camera=new VehicleCamera(true);
   for(const name of views){
     camera.preset(name);
-    camera.orbit(7,2);
-    assert.equal(camera.nearbyView(),name);
     camera.zoom(.9);
-    assert.equal(camera.nearbyView(),undefined);
+    assert.equal(drag(camera,7,2,150),name);
+    close(camera.distance,7.2);
   }
-  camera.reset();camera.orbit(40,20);
-  assert.equal(camera.nearbyView(),undefined);
+  camera.reset();assert.equal(drag(camera,40,20,450),'front');
   camera.transitionTo('top',0,true);
   assert.equal(camera.flight,null);close(camera.pitch,Math.PI/2);
   camera.transitionTo('nose',100);

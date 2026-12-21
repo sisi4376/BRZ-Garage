@@ -14,7 +14,11 @@ function roofAxis(yaw) {
   const quarter=Math.round(yaw/halfPi);
   return roofAxes[(quarter%4+4)%4];
 }
-const roofThreshold=halfPi-.15;
+// In increasing rightward drag order. Yaw wraps at the rear bumper.
+const ring=['front','side','rear','tail','left','nose'];
+function nearestBody(yaw) {
+  return ring.reduce((a,b)=>Math.abs(delta(yaw,angles[b][0]))<Math.abs(delta(yaw,angles[a][0]))?b:a);
+}
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
 const delta = (a, b) => Math.atan2(Math.sin(b-a), Math.cos(b-a));
 const mix = (a, b, t) => a + (b-a)*t;
@@ -71,24 +75,19 @@ export class VehicleCamera {
     this.mode=name;
     Object.assign(this,pose);
   }
-  reset() { this.beforeRoof=null;this.preset('front'); }
+  reset() { this.beforeRoof=null;this.beforePlate=null;this.preset('front'); }
   get goalYaw() { return this.flight?.to?.yaw??this.yaw; }
   get plateActive() { return detailView(this.mode); }
   get plateAngled() { return oblique(this.mode); }
-  get nextPlateView() {
-    const rear=this.plateActive ? this.mode.startsWith('rear') : Math.cos(this.yaw)<-.001;
-    const name=rear?'rearPlate':'plate';
-    return this.mode===name ? name+'Angle' : name;
-  }
   get roofAxis() { return roofAxis(this.goalYaw); }
-  get nextRoofYaw() { return this.goalYaw+halfPi; }
   // Start at the last rendered pose, including when a second tap retargets a flight.
-  transitionTo(name,now,reduced=false,heading=this.yaw) {
+  transitionTo(name,now,reduced=false,heading=this.yaw,zoom) {
     if(!this.active || !knownView(name)) return;
     if(name==='top' && this.mode!=='top' && this.mode!=='orbit'){
       this.beforeRoof=detailView(this.mode)?null:this.mode;
     }
     const to=this.pose(name,heading);
+    if(zoom!==undefined && !to.detail)to.distance=zoom;
     const turn=delta(this.yaw,to.yaw);
     const arc=Math.hypot(turn,to.pitch-this.pitch);
     const travel=Math.abs(to.distance-this.distance)/overview;
@@ -141,50 +140,51 @@ export class VehicleCamera {
     this.yaw-=dx*.008;
     this.pitch=clamp(this.pitch+dy*.006,.02,halfPi);
   }
-  nearbyView() {
-    if(this.mode!=='orbit'||this.detail||Math.abs(this.distance-overview)>.01) return;
-    if(this.pitch>=roofThreshold)return 'top';
-    return Object.keys(angles).find(name=>{
-      const [yaw,pitch]=angles[name];
-      return !detailView(name) &&
-        Math.abs(delta(this.yaw,yaw))<.10 && Math.abs(this.pitch-pitch)<.08;
-    });
-  }
-  // Keep the starting azimuth for a downward flick. Small sideways drift
-  // near a diagonal must not send the roof to a different quadrant.
   startDrag() {
-    const previous=this.mode==='orbit'||this.mode==='top'?null:this.mode;
-    return {previous,yaw:this.yaw,pitch:this.pitch,
-      full:!this.flight && !this.detail && Math.abs(this.distance-overview)<=.01};
+    const name=this.mode==='orbit'?nearestBody(this.yaw):this.mode;
+    return {name,yaw:this.yaw,heading:this.goalYaw,zoom:this.flight?.to?.distance??this.distance};
   }
-  releaseDrag(start,dx,dy,ms) {
-    if(!start?.full || this.mode!=='orbit' || this.detail)return;
-    const atRoof=start.pitch>=roofThreshold;
-    const flick=ms>=0 && ms<=350 && Math.max(Math.abs(dx),Math.abs(dy))>=Math.max(34,ms*.26);
-    if(flick && Math.abs(dy)>2*Math.abs(dx)){
-      if(dy>0 && !atRoof){
-        this.beforeRoof=start.previous;
-        return {name:'top',heading:start.yaw};
+  // A short flick advances by one stop. A longer drag uses its actual endpoint.
+  // Only explicit vertical gestures can enter a plate close-up.
+  releaseDrag(start,dx,dy,ms,hasPlate=false) {
+    const x=Math.abs(dx),y=Math.abs(dy);
+    const flick=ms>=0 && ms<=350 && Math.max(x,y)>=Math.max(34,ms*.26);
+    const vertical=y>1.7*x && (flick || y>=56);
+    const horizontal=x>1.7*y && (flick || x>=48);
+    const {name,heading}=start;
+    if(detailView(name)){
+      if(!hasPlate || (vertical && dy>0))return {name:this.beforePlate??nearestBody(heading)};
+      if(horizontal){
+        const face=name.startsWith('rear')?'rearPlate':'plate';
+        return {name:name===face?face+'Angle':face};
       }
-      if(dy<0 && atRoof){
-        const axis=roofAxis(start.yaw);
-        const previous=this.beforeRoof;
-        return {name:previous && roofAxis(angles[previous][0])===axis ? previous : axis};
+      return {name};
+    }
+    const zoom=start.zoom;
+    if(name==='top'){
+      if((vertical && dy<0) || (!horizontal && this.pitch<Math.PI/3)){
+        const axis=roofAxis(heading),previous=this.beforeRoof;
+        return {name:previous && roofAxis(angles[previous][0])===axis?previous:axis,zoom};
       }
+      return {name:'top',heading:horizontal?heading-Math.sign(dx)*halfPi:this.yaw,zoom};
     }
-    if(flick && atRoof && Math.abs(dx)>2*Math.abs(dy)){
-      return {name:'top',heading:start.yaw-Math.sign(dx)*halfPi};
+    if(vertical && dy<0 && hasPlate){
+      this.beforePlate=name;
+      return {name:Math.cos(heading)<-.001?'rearPlate':'plate'};
     }
-    const name=this.nearbyView();
-    if(name==='top'&&!atRoof)this.beforeRoof=start.previous;
-    if(name)return {name};
+    if((vertical && dy>0) || this.pitch>=Math.PI/3){
+      this.beforeRoof=name;
+      return {name:'top',heading:vertical && (flick || x<16)?heading:this.yaw,zoom};
+    }
+    let stop=nearestBody(this.yaw);
+    if(horizontal && (stop===name || x<90)){
+      stop=ring[(ring.indexOf(name)+Math.sign(dx)+ring.length)%ring.length];
+    }
+    return {name:stop,zoom};
   }
   zoom(factor) {
     if(!Number.isFinite(factor)||factor<=0) return;
-    if(this.flight) {
-      this.flight=null;
-      this.mode='orbit';
-    }
+    if(this.flight?.to)this.settle(this.mode,this.flight.to);
     this.distance=clamp(this.distance*factor,mix(3.4,(this.plateAngled || this.distance<1.5) ? .65 : 1.5,this.detail),12);
   }
   setActive(value) { this.active=!!value; if(!this.active)this.reset(); }

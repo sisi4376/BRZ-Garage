@@ -12,46 +12,22 @@ body{font:12px system-ui,sans-serif;color:#d8e5f5;user-select:none;-webkit-user-
 canvas{display:block;touch-action:none}
 #loading{position:absolute;inset:0;display:grid;place-items:center;color:#cfdded;font:12px sans-serif}
 #loading[hidden]{display:none}
-button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;background:none;border:0;padding:0;white-space:nowrap;-webkit-tap-highlight-color:transparent}
-button:focus-visible{outline:2px solid #8fdaff;outline-offset:-2px}
-button:active{opacity:.72}
-#views{--index:0;position:relative;display:flex;height:40px;isolation:isolate}
-#views::before,#views::after{content:"";position:absolute;z-index:-1}
-#views::before{inset:2px 0;border-radius:18px;background:#07111f70;box-shadow:inset 0 0 0 1px #c9e3ff1c}
-#views::after{top:6px;bottom:6px;left:0;width:calc(100% / 7);border-radius:16px;
-  background:linear-gradient(#9addff42,#61b7fc2b);box-shadow:inset 0 0 0 1px #a3dcff40;
-  transform:translateX(calc(var(--index)*100%)) scaleX(.94);transition:transform .42s cubic-bezier(.22,.72,.22,1),opacity .17s}
-#views.free::after{opacity:0}
-#views button{flex:1;min-width:0;color:#aebfd4;font-size:clamp(10px,3.55vw,12px);transition:color .22s}
-#views .selected{color:#e6f7ff;font-weight:600}
-.tool{position:absolute;top:0;height:36px;min-width:46px;font-size:11px;color:#e3edfa}
-.tool span{display:flex;align-items:center;justify-content:center;gap:5px;padding:0 9px;height:24px;border-radius:14px;background:#0a1626a8;box-shadow:inset 0 0 0 1px #c9e3ff24}
-#appearance{right:0}
-#appearance span::before{content:"";width:12px;height:12px;border-radius:50%;background:linear-gradient(155deg,#fff9,transparent 52%,#0006),var(--paint);box-shadow:0 0 0 1px #ffffff63}
-#plate-view{left:0}
-#plate-view span::before{content:"";width:13px;height:8px;border-radius:2px;box-shadow:inset 0 0 0 1px currentColor;background:repeating-linear-gradient(90deg,currentColor 0 1px,transparent 1px 3px) center/7px 3px no-repeat}
-#plate-view.selected span{background:#2b5471}
-@media(prefers-reduced-motion:reduce){#views::after,#views button{transition:none}}
+#guide{display:flex;justify-content:center;align-items:center;gap:10px;pointer-events:none;height:40px;white-space:nowrap}
+#pose{font-size:clamp(10px,3.55vw,12px);color:#cbe7ff;font-weight:600}
+#hint{font-size:clamp(9px,3.2vw,11px);color:#adc0d6;padding-left:10px;border-left:1px solid #adc0d649}
 </style>
 </head>
 <body>
-<div id="viewport" role="img" aria-label="可拖动旋转的 BRZ 三维车辆"><div id="loading" role="status">正在加载 3D 车辆…</div></div>
-<nav id="views" aria-label="车辆视角">
-  <button data-view="front">右前</button><button data-view="nose">正前</button>
-  <button data-view="side">右侧</button><button data-view="left">左侧</button>
-  <button data-view="tail">正后</button><button data-view="rear">右后</button>
-  <button data-view="top">顶视</button>
-</nav>
-<button class="tool" id="plate-view" data-view="plate" aria-label="查看车牌特写" hidden><span>车牌</span></button>
-<button class="tool" id="appearance" aria-label="设置车身颜色与漆面"><span>车色</span></button>
+<div id="viewport" role="img" aria-label="滑动切换视角，双指缩放 BRZ 三维车辆"><div id="loading" role="status">正在加载 3D 车辆…</div></div>
+<div id="guide"><output id="pose" aria-live="polite">右前</output><span id="hint"></span></div>
 <!-- The host owns persistent settings and plate artwork. -->
 <div hidden inert>
 <span id="selection"></span><span id="model-status"></span><span id="vehicle-title"></span><a id="model-source"></a>
 <select id="vehicle-model"><option value="zd8">ZD8</option><option value="zc6">ZC6</option></select>
 <div id="swatches"></div><input id="custom-color"><select id="finish"><option value="gloss">亮面</option><option value="satin">哑光</option></select>
 <input id="plate-text"><select id="plate-style"><option value="blue">蓝牌</option></select><input id="plate-visible" type="checkbox">
-<button id="rotate"></button><button id="reset"></button>
+<button id="reset"></button>
 </div>
-<script type="module" src="real-models.js?v=press5"></script>
+<script type="module" src="real-models.js?v=470"></script>
 </body>
 </html>

@@ -12,11 +12,9 @@ class VehicleHost {
   onReady: () => void = () => {};
   onLoaded: () => void = () => {};
   onFailed: () => void = () => {};
-  onAppearance: () => void = () => {};
   ready(): void { this.onReady(); }
   loaded(): void { this.onLoaded(); }
   failed(): void { this.onFailed(); }
-  appearance(): void { this.onAppearance(); }
 }
 @Component
 export struct Vehicle3D {
@@ -24,10 +22,8 @@ export struct Vehicle3D {
   @Prop @Watch('sendState') plate: string = '';
   @Prop @Watch('sendState') color: string = '#155dcc';
   @Prop @Watch('sendState') finish: string = 'gloss';
-  onAppearance: (color: string, finish: string) => void = () => {};
   @State private loaded: boolean = false;
   @State private failed: boolean = false;
-  @State private palette: boolean = false;
   @State private mounted: boolean = true;
   private ready: boolean = false;
   private timeout: number = -1;
@@ -41,7 +37,6 @@ export struct Vehicle3D {
     this.host.onReady = () => { this.ready = true; this.sendState(); };
     this.host.onLoaded = () => { if (this.alive) { this.loaded = true; this.failed = false; clearTimeout(this.timeout); } };
     this.host.onFailed = () => { if (this.alive) this.failed = true; };
-    this.host.onAppearance = () => { if (this.alive && this.loaded && !this.failed) this.palette = !this.palette; };
     this.timeout = setTimeout(() => { if (!this.loaded) this.failed = true; }, 45000);
   }
   aboutToDisappear(): void { this.alive = false; clearTimeout(this.timeout); this.run('window.BrzVehicle?.setActive(false)'); }
@@ -107,7 +102,7 @@ export struct Vehicle3D {
           Web({ src: 'https://brz.local/vehicle-3d/app.html', controller: this.controller })
             .javaScriptAccess(true).domStorageAccess(false).fileAccess(false).onlineImageAccess(false)
             .backgroundColor('#00000000').width('100%').height(264).opacity(this.loaded&&!this.failed?1:0)
-            .javaScriptProxy({ object: this.host, name: 'BrzHost', methodList: ['ready','loaded','failed','appearance'], controller: this.controller })
+            .javaScriptProxy({ object: this.host, name: 'BrzHost', methodList: ['ready','loaded','failed'], controller: this.controller })
             .onInterceptRequest((event) => this.intercept(event.request.getRequestUrl()))
             .onLoadIntercept((event) => event.data.getRequestUrl() !== 'https://brz.local/vehicle-3d/app.html')
             .onRenderExited(() => { this.failed = true; })
@@ -115,10 +110,6 @@ export struct Vehicle3D {
         }
         if (!this.loaded || this.failed) { Text(this.failed?'3D 暂不可用 · 点击重试':'正在加载 3D 车辆…').fontSize(11).fontColor('#CEDBEA').onClick(() => this.retry()) }
       }.width('100%').height(264)
-      if (this.palette) {
-        Row({space:8}) { ForEach(['#155dcc','#e7e9e8','#b91930','#565d66','#141a22','#a4b1bf'], (color: string) => { Circle().fill(color).width(28).height(28).border({width:1,color:'#D8E5F5'}).onClick(() => this.onAppearance(color,this.finish)) }) }.justifyContent(FlexAlign.Center).width('100%').padding(6)
-        Row() { Text(this.finish==='gloss'?'漆面：亮面':'漆面：哑光').fontSize(12).fontColor('#D8E5F5').padding(8).onClick(() => this.onAppearance(this.color,this.finish==='gloss'?'satin':'gloss')); Text('模型来源与许可').fontSize(12).fontColor('#D8E5F5').padding(8).onClick(() => this.getUIContext().showAlertDialog({title:'3D 模型署名',message:'Subaru BRZ ZD8 / ZC6\nMona x Supercars / GT Cars: Hyperspeed\nhttps://sketchfab.com/Car2022\nCC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/\n修改：清理辅助几何、合并 GLB、替换车漆、添加前后车牌。\nThree.js 0.160.1 · MIT\n原始许可与模型来源随应用内置。',confirm:{value:'关闭',action:()=>{}}})) }
-      }
     }.width('100%')
   }
 }

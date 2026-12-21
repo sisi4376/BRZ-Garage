@@ -651,7 +651,7 @@ struct Index {
   @Builder private vehicleArtwork(classic:boolean=false){
     Column(){
     if(this.prefEnabled('show_3d_vehicle',false)){
-      Vehicle3D({model:this.model(),plate:homePlate(this.snapshot),color:String(pref(this.snapshot,'appearance.'+this.model()+'_color','#155dcc')),finish:String(pref(this.snapshot,'appearance.'+this.model()+'_finish','gloss')),onAppearance:(color:string,finish:string)=>this.run(async()=>{const model=this.model();await repository.edit((s:Snapshot)=>{putPref(s,'appearance.'+model+'_color',color);putPref(s,'appearance.'+model+'_finish',finish);});this.refresh();})})
+      Vehicle3D({model:this.model(),plate:homePlate(this.snapshot),color:this.paintValue('color'),finish:this.paintValue('finish')})
     }else{VehicleArtwork({model:this.model(),plate:homePlate(this.snapshot)})}
     }.width('100%').margin({top:classic?4:2,bottom:classic?4:1})
   }
@@ -1287,8 +1287,59 @@ struct Index {
     }.padding(20).width('100%').backgroundColor('#FFFFFF').borderRadius(22).margin({top:14})
   }
 
-  @Builder private vehicle3DSwitch(){
-    this.switchRow('vehicle','显示 3D 车辆','默认使用 2D 图片；开启后可旋转、缩放及调整车漆',COLORS[0],() => this.prefEnabled('show_3d_vehicle',false),(v:boolean)=>this.togglePref('show_3d_vehicle',v))
+  private paintValue(key:string):string {
+    return String(pref(this.snapshot,'appearance.'+this.model()+'_'+key,key==='color'?'#155dcc':'gloss'));
+  }
+  private setPaint(key:string,value:string):void {
+    const field='appearance.'+this.model()+'_'+key;
+    this.run(async()=>{
+      await repository.edit((s:Snapshot)=>putPref(s,field,value));
+      this.refresh();
+    });
+  }
+  @Builder private vehicle3DRow(){
+    this.listRow('display','3D 车辆','首页显示、车身颜色与漆面',COLORS[0],()=>this.openRoute('vehicle3D'),
+      ()=>this.prefEnabled('show_3d_vehicle',false)?'已开启':'已关闭')
+  }
+  @Builder private paintChoice(key:string,title:string,value:string){
+    Row({space:5}){
+      if(key==='color'){Circle().width(17).height(17).fill(value).border({width:1,color:'#24162B44'})}
+      Text(title).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.paintValue(key)===value?readable(COLORS[0]):INK)
+    }.height(50).layoutWeight(1).justifyContent(FlexAlign.Center).borderRadius(13)
+      .backgroundColor(this.paintValue(key)===value?soften(COLORS[0]):'#F5F7FA')
+      .border({width:1,color:this.paintValue(key)===value?COLORS[0]:'#00000000'})
+      .accessibilityText(title+(this.paintValue(key)===value?'，已选中':'')).onClick(()=>this.setPaint(key,value))
+  }
+  @Builder private vehicle3DSettings(){
+    this.back('返回车辆设置',COLORS[0])
+    this.title('3D 车辆','Subaru BRZ '+this.model()+' · 按车型保存外观')
+    Column(){
+      this.switchRow('display','显示 3D 车辆','关闭后首页显示 2D 车辆图片',COLORS[0],() => this.prefEnabled('show_3d_vehicle',false),(v:boolean)=>this.togglePref('show_3d_vehicle',v))
+    }.width('100%').backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
+    if(this.prefEnabled('show_3d_vehicle',false)){
+      Column(){this.vehicleArtwork()}.width('100%').padding(8).backgroundColor('#182334').borderRadius(22).margin({top:12})
+    }
+    Column({space:8}){
+      Text('车身颜色').fontSize(15).fontColor(INK).fontWeight(FontWeight.Medium)
+      Row({space:6}){
+        this.paintChoice('color','拉力蓝','#155dcc')
+        this.paintChoice('color','珍珠白','#e7e9e8')
+        this.paintChoice('color','烈焰红','#b91930')
+      }.width('100%')
+      Row({space:6}){
+        this.paintChoice('color','石墨灰','#565d66')
+        this.paintChoice('color','曜石黑','#141a22')
+        this.paintChoice('color','冰银','#a4b1bf')
+      }.width('100%')
+      Text('漆面质感').fontSize(15).fontColor(INK).fontWeight(FontWeight.Medium).margin({top:8})
+      Row({space:6}){
+        this.paintChoice('finish','亮面','gloss')
+        this.paintChoice('finish','哑光','satin')
+      }.width('100%')
+    }.alignItems(HorizontalAlign.Start).width('100%').padding(14).backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
+    Column(){
+      this.listRow('vehicle','模型来源与许可','Subaru BRZ '+this.model()+' · CC BY 4.0',COLORS[0],()=>this.getUIContext().showAlertDialog({title:'3D 模型署名',message:'Subaru BRZ ZD8 / ZC6\nMona x Supercars / GT Cars: Hyperspeed\nhttps://sketchfab.com/Car2022\nCC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/\n修改：清理辅助几何、合并 GLB、替换车漆、添加前后车牌。\nThree.js 0.160.1 · MIT\n原始许可与模型来源随应用内置。',confirm:{value:'关闭',action:()=>{}}}))
+    }.width('100%').backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
   }
   @Builder private settings(){
     this.title('设置','连接、显示与仪表功能')
@@ -1301,7 +1352,7 @@ struct Index {
         this.listRow('plate','自定义车牌','生成车牌并安装到首页车辆',COLORS[0],()=>this.openRoute('plate'));this.divider()
         this.listRow('mileage','手动校准里程',() => '当前估算 '+(mileage(this.snapshot,this.gauge())/1000).toFixed(1)+' km',COLORS[3],()=>this.setting('里程校准',(mileage(this.snapshot,this.gauge())/1000).toFixed(1)));this.divider()
         this.switchRow('display','新版首页界面','关闭后恢复经典首页布局',COLORS[0],() => this.prefEnabled('refined_home_ui'),(v:boolean)=>this.togglePref('refined_home_ui',v));this.divider()
-        this.vehicle3DSwitch();this.divider()
+        this.vehicle3DRow();this.divider()
         this.switchRow('display','显示车辆里程','同步到仪表设备信息页和 App 首页',COLORS[3],() => this.prefEnabled('odometer_display_'+this.gauge(),true),(v:boolean)=>{this.togglePref('odometer_display_'+this.gauge(),v);})
       }.width('100%').padding({top:3,bottom:3}).backgroundColor('#FFFFFF').borderRadius(22).shadow({radius:2,color:'#12000000',offsetY:1}).margin({top:12})
       Column(){this.listRow('fuel','油箱与续航估算',() => '油箱 '+pref(this.snapshot,'tank','50')+' L · '+this.sourceLabel(),COLORS[0],()=>this.openRoute('vehicle'))}.width('100%').padding({top:3,bottom:3}).backgroundColor('#FFFFFF').borderRadius(22).shadow({radius:2,color:'#12000000',offsetY:1}).margin({top:12})
@@ -1339,7 +1390,7 @@ struct Index {
   }
   @Builder private vehicleSettings(){
     this.back();this.title('车辆设置','车辆资料、里程与续航');this.hero('vehicle',() => this.name(),() => 'Subaru BRZ '+this.model()+' '+this.transmission()+' · '+(mileage(this.snapshot,this.gauge())/1000).toFixed(0)+' km',() => this.connectionLabel(),COLORS[0])
-    Column(){this.listRow('vehicle','首页车辆名称','最多 9 个字符，仅保存在手机本地',COLORS[0],()=>this.setting('vehicle_display_name',this.name()),() => this.name());this.divider();this.listRow('plate','首页车牌','生成并安装自定义车牌图案',COLORS[0],()=>this.openRoute('plate'));this.divider();this.vehicle3DSwitch()}.width('100%').padding({top:3,bottom:3}).backgroundColor('#FFFFFF').borderRadius(22).shadow({radius:2,color:'#12000000',offsetY:1}).margin({top:12})
+    Column(){this.listRow('vehicle','首页车辆名称','最多 9 个字符，仅保存在手机本地',COLORS[0],()=>this.setting('vehicle_display_name',this.name()),() => this.name());this.divider();this.listRow('plate','首页车牌','生成并安装自定义车牌图案',COLORS[0],()=>this.openRoute('plate'));this.divider();this.vehicle3DRow()}.width('100%').padding({top:3,bottom:3}).backgroundColor('#FFFFFF').borderRadius(22).shadow({radius:2,color:'#12000000',offsetY:1}).margin({top:12})
     this.registrationCard()
     Column(){this.sectionTitle('车型设置');ForEach(VEHICLE_PROFILES,(vehicle:VehicleProfile)=>{Row(){Radio({value:vehicle.title,group:'vehicle'}).checked(this.draftProfile===vehicle.index).radioStyle({checkedBackgroundColor:COLORS[0]}).onChange((checked:boolean)=>{if(checked)this.draftProfile=vehicle.index;});Text(vehicle.title).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(14).fontColor(INK)}.width('100%').height(46)});this.note('车型可离线保存。自动挡需固件 4.1.0 或更新版本；关闭挡位显示，基础数据和油耗待实车验证。');this.primaryAction('保存并同步车型',COLORS[0],()=>this.setModel(this.draftProfile))}.padding({left:20,right:20,top:18,bottom:18}).width('100%').backgroundColor('#FFFFFF').borderRadius(22).shadow({radius:2,color:'#12000000',offsetY:1}).margin({top:14})
     Column(){this.sectionTitle('自动加油识别');this.readRow('识别阈值',() => this.gaugeSettings?.threshold?(this.draftThreshold??this.gaugeSettings.threshold/1000)+' L':'');Slider({value:this.draftThreshold??(this.gaugeSettings?.threshold||10000)/1000,min:5,max:20,step:1}).enabled(!!this.bound&&!!this.gaugeSettings?.threshold&&!this.busy).onChange((value:number)=>{this.draftThreshold=value;});this.action('应用加油识别阈值',COLORS[0],()=>this.writeThreshold((this.draftThreshold??(this.gaugeSettings?.threshold||10000)/1000)*1000),true,()=>!!this.bound&&!!this.gaugeSettings?.threshold);if(!this.gaugeSettings){this.action('读取仪表设置',COLORS[0],()=>this.readGauge())}this.note('仪表需要两次独立油位样本确认油量上升。阈值需连接支持该功能的仪表后调整。')}.padding({left:20,right:20,top:18,bottom:18}).width('100%').backgroundColor('#FFFFFF').borderRadius(22).shadow({radius:2,color:'#12000000',offsetY:1}).margin({top:14})
@@ -1862,6 +1913,7 @@ struct Index {
     if(!this.ready){Column({space:12}){LoadingProgress().width(32).height(32);Text('正在读取本机数据').fontFamily('GarageSans').fontSize(14).fontColor(MUTED)}.width('100%').padding(32)}else if(!this.consent){this.legalPage()}
     else if(this.route==='trip'){this.tripDetail()}
     else if(this.route==='custom'||this.route==='refuel'){this.intervalPage(this.route)}
+    else if(this.route==='vehicle3D'){this.vehicle3DSettings()}
     else if(this.route==='vehicle'){this.vehicleSettings()}
     else if(this.route==='binding'){this.bindingPage()}
     else if(this.route==='gauge'){this.gaugePage()}
