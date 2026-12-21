@@ -4,13 +4,21 @@ const overview = 8;
 const angles = {
   front: [-.83, .19], nose: [0, .075], side: [-halfPi, .095],
   left: [halfPi, .095], rear: [-Math.PI + .83, .18], tail: [-Math.PI, .075],
-  top: [-halfPi, halfPi], plate: [0, .025], rearPlate: [-Math.PI, .025]
+  plate: [0, .025], rearPlate: [-Math.PI, .025]
 };
+// At the pole the eye is stationary. Yaw determines the camera's up vector.
+// Looking from the nose / left / tail / right puts the nose down / left / up / right.
+const roofAxes=['nose','left','tail','side'];
+function roofAxis(yaw) {
+  const quarter=Math.round(yaw/halfPi);
+  return roofAxes[(quarter%4+4)%4];
+}
+const roofThreshold=halfPi-.15;
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
 const delta = (a, b) => Math.atan2(Math.sin(b-a), Math.cos(b-a));
 const mix = (a, b, t) => a + (b-a)*t;
 const smooth = t => t*t*t*(10+t*(6*t-15));
-const knownView = name => Object.prototype.hasOwnProperty.call(angles,name);
+const knownView = name => name==='top'||Object.prototype.hasOwnProperty.call(angles,name);
 const detailView = name => name==='plate'||name==='rearPlate';
 
 // Outer bumper corners, shoulders, tyres, mirrors and roof, in metres.
@@ -36,7 +44,10 @@ export class VehicleCamera {
     this.reset();
   }
   setCenter(center) { this.center=[...center]; this.reset(); }
-  pose(name) {
+  pose(name,heading=this.yaw) {
+    if(name==='top'){
+      return {yaw:angles[roofAxis(heading)][0],pitch:halfPi,distance:overview,target:[...this.center],detail:0};
+    }
     const [yaw,pitch]=angles[name];
     const detail=detailView(name);
     let target=[...this.center];
@@ -46,20 +57,28 @@ export class VehicleCamera {
   }
   preset(name) {
     if(!knownView(name)) return;
+    this.settle(name,this.pose(name));
+  }
+  settle(name,pose) {
     this.flight=null;
     this.mode=name;
-    Object.assign(this,this.pose(name));
+    Object.assign(this,pose);
   }
-  reset() { this.preset('front'); }
+  reset() { this.beforeRoof=null;this.preset('front'); }
+  get goalYaw() { return this.flight?.to?.yaw??this.yaw; }
+  get roofAxis() { return roofAxis(this.goalYaw); }
+  get nextRoofYaw() { return this.goalYaw+halfPi; }
   // Start at the last rendered pose, including when a second tap retargets a flight.
-  transitionTo(name,now,reduced=false) {
+  transitionTo(name,now,reduced=false,heading=this.yaw) {
     if(!this.active || !knownView(name)) return;
-    if(reduced) return this.preset(name);
-    const to=this.pose(name);
+    if(name==='top' && this.mode!=='top' && this.mode!=='orbit'){
+      this.beforeRoof=detailView(this.mode)?null:this.mode;
+    }
+    const to=this.pose(name,heading);
     const turn=delta(this.yaw,to.yaw);
     const arc=Math.hypot(turn,to.pitch-this.pitch);
     const travel=Math.abs(to.distance-this.distance)/overview;
-    if(arc+travel<.001 && this.detail===to.detail) return this.preset(name);
+    if(reduced || (arc+travel<.001 && this.detail===to.detail)) return this.settle(name,to);
     this.mode=name;
     this.flight={
       start:now, duration:clamp(330+210*arc+360*travel,330,1100),
@@ -80,7 +99,7 @@ export class VehicleCamera {
       if(progress===1)this.flight=null;
       return;
     }
-    if(progress===1) return this.preset(this.mode);
+    if(progress===1) return this.settle(this.mode,to);
     const t=smooth(progress);
     // Hold the wide shot while turning, then ease towards the plate. Reverse
     // that order on exit so the camera never cuts through the bumper.
@@ -109,12 +128,42 @@ export class VehicleCamera {
     this.pitch=clamp(this.pitch+dy*.006,.02,halfPi);
   }
   nearbyView() {
-    if(this.mode!=='orbit'||Math.abs(this.distance-overview)>.01) return;
+    if(this.mode!=='orbit'||this.detail||Math.abs(this.distance-overview)>.01) return;
+    if(this.pitch>=roofThreshold)return 'top';
     return Object.keys(angles).find(name=>{
       const [yaw,pitch]=angles[name];
       return !detailView(name) &&
         Math.abs(delta(this.yaw,yaw))<.10 && Math.abs(this.pitch-pitch)<.08;
     });
+  }
+  // Keep the starting azimuth for a downward flick. Small sideways drift
+  // near a diagonal must not send the roof to a different quadrant.
+  startDrag() {
+    const previous=this.mode==='orbit'||this.mode==='top'?null:this.mode;
+    return {previous,yaw:this.yaw,pitch:this.pitch,
+      full:!this.flight && !this.detail && Math.abs(this.distance-overview)<=.01};
+  }
+  releaseDrag(start,dx,dy,ms) {
+    if(!start?.full || this.mode!=='orbit' || this.detail)return;
+    const atRoof=start.pitch>=roofThreshold;
+    const flick=ms>=0 && ms<=350 && Math.max(Math.abs(dx),Math.abs(dy))>=Math.max(34,ms*.26);
+    if(flick && Math.abs(dy)>2*Math.abs(dx)){
+      if(dy>0 && !atRoof){
+        this.beforeRoof=start.previous;
+        return {name:'top',heading:start.yaw};
+      }
+      if(dy<0 && atRoof){
+        const axis=roofAxis(start.yaw);
+        const previous=this.beforeRoof;
+        return {name:previous && roofAxis(angles[previous][0])===axis ? previous : axis};
+      }
+    }
+    if(flick && atRoof && Math.abs(dx)>2*Math.abs(dy)){
+      return {name:'top',heading:start.yaw-Math.sign(dx)*halfPi};
+    }
+    const name=this.nearbyView();
+    if(name==='top'&&!atRoof)this.beforeRoof=start.previous;
+    if(name)return {name};
   }
   zoom(factor) {
     if(!Number.isFinite(factor)||factor<=0) return;

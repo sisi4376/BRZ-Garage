@@ -164,25 +164,31 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   const orbit=new VehicleCamera(embedded);
   let automatic=false,lastTime=0;
   const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const roofLabels={nose:['↓','下'],left:['←','左'],tail:['↑','上'],side:['→','右']};
   function selectView(name) {
     if(name==='rearPlate')name='plate';
     for(const b of document.querySelectorAll('[data-view]')){
       const selected=b.dataset.view===name;
       b.classList.toggle('selected',selected);
       b.setAttribute('aria-pressed',String(selected));
+      if(b.dataset.view==='top'){
+        const [arrow,direction]=roofLabels[orbit.roofAxis];
+        b.textContent=selected?'顶视'+arrow:'顶视';
+        b.setAttribute('aria-label',selected?'顶视，车头朝'+direction+'，再次点击顺时针旋转90度':'顶视');
+      }
       if(selected&&b.parentElement.id==='views') $('views').style.setProperty('--index',b.dataset.index);
     }
     $('views')?.classList.toggle('free',!name||name==='plate');
   }
-  function view(name){
+  function view(name,heading){
     if(name==='plate'&&Math.cos(orbit.yaw)<-.001)name='rearPlate';
-    orbit.transitionTo(name,performance.now(),reducedMotion.matches);
+    orbit.transitionTo(name,performance.now(),reducedMotion.matches,heading);
     frameDirty=true;setAuto(false);selectView(orbit.mode);
   }
   function setAuto(value){automatic=value;$('rotate').setAttribute('aria-pressed',String(value));$('rotate').textContent=value?'暂停旋转':'自动旋转';}
   document.querySelectorAll('[data-view]').forEach((b,i)=>{
     b.dataset.index=i;
-    b.onclick=()=>view(b.dataset.view);
+    b.onclick=()=>view(b.dataset.view,b.dataset.view==='top'&&b.classList.contains('selected')?orbit.nextRoofYaw:undefined);
   });
   if(embedded)$('appearance').onclick=()=>{
     if(host)host.appearance();
@@ -190,9 +196,12 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   };
   $('rotate').onclick=()=>{if(!automatic){orbit.orbit(0,0);selectView(null);}setAuto(!automatic);};
   $('reset').onclick=()=>{const model=state.model;state={...defaults,model};sync();view('front');};
-  const pointers=new Map();let previousPinch=0,dragged=false,pinched=false;
+  const pointers=new Map();let previousPinch=0,dragged=false,pinched=false,dragStart=null;
   viewport.addEventListener('pointerdown',e=>{
-    if(!pointers.size){dragged=false;pinched=false;}
+    if(!pointers.size){
+      dragged=false;pinched=false;
+      dragStart={x:e.clientX,y:e.clientY,time:e.timeStamp,pose:orbit.startDrag()};
+    }
     else pinched=true;
     viewport.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});previousPinch=0;setAuto(false);
@@ -214,10 +223,11 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   function endPointer(e){
     if(!pointers.delete(e.pointerId))return;
     previousPinch=0;
-    if(!pointers.size&&dragged&&!pinched&&e.type==='pointerup'){
-      const nearby=orbit.nearbyView();
-      if(nearby)view(nearby);
+    if(!pointers.size&&dragged&&!pinched&&dragStart&&e.type==='pointerup'){
+      const next=orbit.releaseDrag(dragStart.pose,e.clientX-dragStart.x,e.clientY-dragStart.y,e.timeStamp-dragStart.time);
+      if(next)view(next.name,next.heading);
     }
+    if(!pointers.size)dragStart=null;
   }
   viewport.addEventListener('pointerup',endPointer);viewport.addEventListener('pointercancel',endPointer);viewport.addEventListener('lostpointercapture',endPointer);
   viewport.addEventListener('wheel',e=>{e.preventDefault();frameDirty=true;selectView(null);orbit.zoom(Math.exp(e.deltaY*.001));},{passive:false});
