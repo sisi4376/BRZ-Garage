@@ -1313,7 +1313,6 @@ static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble
         if (param->write.handle == s_handle_can_cccd ||
             param->write.handle == s_handle_filter ||
             param->write.handle == s_handle_time_sync ||
-            param->write.handle == s_handle_harmony_time_sync ||
             param->write.handle == s_handle_trip_control ||
             param->write.handle == s_handle_brightness_control ||
             param->write.handle == s_handle_vehicle_profile_control ||
