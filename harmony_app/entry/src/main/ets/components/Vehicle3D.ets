@@ -7,7 +7,7 @@ import { plateGlyphLeft } from '../core/PlateLayout';
 
 interface GlyphLayer { path: string; cutout: boolean; }
 interface GlyphTable { glyphs: Record<string, GlyphLayer[]>; }
-interface VehiclePayload { model: string; color: string; finish: string; plate: string; visible: boolean; plateUrl: string; stageHeight: number; }
+interface VehiclePayload { model: string; color: string; finish: string; trim: Record<string,string>; plate: string; visible: boolean; plateUrl: string; stageHeight: number; }
 const compactHeight: number = 264;
 class VehicleHost {
   onReady: () => void = () => {};
@@ -24,6 +24,7 @@ export struct Vehicle3D {
   @Prop @Watch('sendState') model: string = 'ZD8';
   @Prop @Watch('sendState') plate: string = '';
   @Prop @Watch('sendState') color: string = '#155dcc';
+  @Prop @Watch('sendState') trimJson: string = '{}';
   @Prop @Watch('sendState') finish: string = 'gloss';
   @State private loaded: boolean = false;
   @State private failed: boolean = false;
@@ -80,7 +81,7 @@ export struct Vehicle3D {
       this.renderedPlate = plate;
       this.renderedUrl = url;
     }
-    const value: VehiclePayload = { model: this.model.toLowerCase(), color: this.color, finish: this.finish, plate, visible: !!this.renderedUrl, plateUrl: this.renderedUrl, stageHeight: compactHeight };
+    const value: VehiclePayload = { model: this.model.toLowerCase(), color: this.color, finish: this.finish, trim: JSON.parse(this.trimJson) as Record<string,string>, plate, visible: !!this.renderedUrl, plateUrl: this.renderedUrl, stageHeight: compactHeight };
     this.run('window.BrzVehicle?.apply(' + JSON.stringify(value) + ')');
   }
   private intercept(url: string): WebResourceResponse {

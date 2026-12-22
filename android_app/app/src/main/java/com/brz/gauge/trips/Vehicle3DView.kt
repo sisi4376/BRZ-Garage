@@ -111,6 +111,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
             put("model", model.bodyName.lowercase(Locale.ROOT))
             put("color", prefs.getString(key("color"), "#155dcc"))
             put("finish", prefs.getString(key("finish"), "gloss"))
+            put("trim", runCatching { JSONObject(prefs.getString(key("trim"), "{}") ?: "{}") }.getOrDefault(JSONObject()))
             put("plate", plateText); put("visible", plateVisible)
             put("plateUrl", if (platePng == null) "" else "$ORIGIN/plate.png?v=$plateRevision")
         }.toString()

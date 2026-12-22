@@ -1,6 +1,7 @@
 /* Downloaded BRZ models: sources and CC-BY credits are in models/. +Z front, +Y up. */
 import * as T from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
+import { installTrim, trimOptions } from './vehicle-trim.mjs';
 import { VehicleCamera, pinchDirection } from './vehicle-camera.mjs';
 import { createPlates, plateMount } from './vehicle-plate.mjs';
 (() => {
@@ -116,12 +117,14 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   }),scene);
   contact.rotation.x=-Math.PI/2;contact.position.y=.002;contact.castShadow=false;
 
-  let activeModel=null;
+  let activeModel=null,applyTrim=null;
+  const trims={zd8:trimOptions('zd8'),zc6:trimOptions('zc6')};
   const defaults={model:'zd8',color:'#155dcc',name:'拉力蓝',finish:'gloss',plate:'粤B·BRZ86',style:'blue',visible:true};
   if(embedded){defaults.plate='';defaults.visible=false;}
   let state={...defaults};
   try {
     const saved=embedded?null:JSON.parse(localStorage.getItem('brz-3d-prototype-v1'));
+    for(const key of Object.keys(trims))trims[key]=trimOptions(key,saved?.trims?.[key]);
     if(saved && /^#[0-9a-f]{6}$/i.test(saved.color)) {
       state={model:saved.model==='zc6'?'zc6':'zd8',color:saved.color,name:typeof saved.name==='string'?saved.name.slice(0,20):'自定义',
         finish:saved.finish==='satin'?'satin':'gloss',plate:typeof saved.plate==='string'?saved.plate.slice(0,10):defaults.plate,
@@ -130,7 +133,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   }catch(_){}
   const palette=[['拉力蓝','#155dcc'],['珍珠白','#e7e9e8'],['烈焰红','#b91930'],['石墨灰','#565d66'],['曜石黑','#141a22'],['冰银','#a4b1bf']];
   let currentName=state.name;
-  function save(){if(embedded)return;try{localStorage.setItem('brz-3d-prototype-v1',JSON.stringify(state));}catch(_){}}
+  function save(){if(embedded)return;try{localStorage.setItem('brz-3d-prototype-v1',JSON.stringify({...state,trims}));}catch(_){}}
   function updatePaint(){
     frameDirty=true;
     const satin=state.finish==='satin';
@@ -141,6 +144,11 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     paint.clearcoat=satin ? .24 : .88;
     paint.clearcoatRoughness=satin ? .48 : .12;
     paint.envMapIntensity=pearl ? .84 : .94;
+    applyTrim?.(trims[state.model]);
+    for(const field of document.querySelectorAll('[data-trim]')){
+      field.closest('label').hidden=state.model==='zc6'&&field.dataset.trim!=='mirror';
+      field.value=trims[state.model][field.dataset.trim];
+    }
     document.documentElement.style.setProperty('--paint',state.color);
     $('custom-color').value=state.color;$('finish').value=state.finish;
     document.querySelectorAll('.swatch').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.color===state.color)));
@@ -154,6 +162,9 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     save();
   }
   for(const [name,color] of palette){const b=document.createElement('button');b.className='swatch';b.dataset.color=color;b.style.setProperty('--paint',color);b.setAttribute('aria-label',name);b.innerHTML=`<i aria-hidden="true"></i>${name}`;b.onclick=()=>{state.color=color;state.name=currentName=name;updatePaint();};$('swatches').appendChild(b);}
+  for(const field of document.querySelectorAll('[data-trim]')){
+    field.onchange=()=>{trims[state.model][field.dataset.trim]=field.value;updatePaint();};
+  }
   $('custom-color').oninput=e=>{state.color=e.target.value;state.name=currentName='自定义';updatePaint();};
   $('finish').onchange=e=>{state.finish=e.target.value;updatePaint();};
   $('plate-text').oninput=e=>{state.plate=e.target.value;updatePlate();};
@@ -187,7 +198,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     const next=orbit.zoomStop(start,direction,state.visible,x);
     if(next.name!==start.name || orbit.mode==='orbit')view(next.name,next.heading);
   }
-  $('reset').onclick=()=>{const model=state.model;state={...defaults,model};sync();};
+  $('reset').onclick=()=>{const model=state.model;trims[model]=trimOptions(model);state={...defaults,model};sync();};
   const pointers=new Map();
   let pinch=null,dragged=false,dragStart=null,wheelSum=0,wheelTime=-Infinity;
   const span=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -402,7 +413,9 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
       orbit.wheelCenters=config.hubs;
       orbit.frontPlateY=config.frontY;orbit.rearPlateY=config.rearY;
       frameDirty=true;
-      installPlates(config);updatePaint();save();
+      installPlates(config);
+      applyTrim=installTrim(wrapper,key,paint);
+      updatePaint();save();
       $('vehicle-title').textContent=`SUBARU / ${key.toUpperCase()} · 6MT`;
       $('model-status').textContent=`${key.toUpperCase()} · ${(config.triangles/10000).toFixed(1)} 万三角面`;
       $('model-source').textContent=`Subaru BRZ (${key.toUpperCase()})`;
@@ -433,6 +446,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
           resize();
         }
         const key=value.model==='zc6'?'zc6':'zd8';
+        trims[key]=trimOptions(key,value.trim);
         if(/^#[0-9a-f]{6}$/i.test(value.color))state.color=value.color;
         state.finish=value.finish==='satin'?'satin':'gloss';
         state.plate=String(value.plate||'').slice(0,10);state.visible=!!value.visible && !!state.plate;

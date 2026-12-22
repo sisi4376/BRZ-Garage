@@ -11,7 +11,7 @@ SOURCE = ROOT / "preview/vehicle-3d"
 
 
 def verify(apk):
-    files = ["app.html", "real-models.js", "vehicle-camera.mjs", "vehicle-plate.mjs", "vendor/three.module.js", "vendor/GLTFLoader.js",
+    files = ["app.html", "real-models.js", "vehicle-camera.mjs", "vehicle-plate.mjs", "vehicle-trim.mjs", "vendor/three.module.js", "vendor/GLTFLoader.js",
              "vendor/BufferGeometryUtils.js", "vendor/THREE-LICENSE.txt"]
     for model in ("zd8", "zc6"):
         files += [f"models/{model}/{name}" for name in ("vehicle.glb", "source.json", "original/license.txt")]

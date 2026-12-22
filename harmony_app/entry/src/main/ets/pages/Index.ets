@@ -1,3 +1,4 @@
+import { preferences } from '@kit.ArkData';
 import { HarmonyUpdate, checkHarmonyUpdate } from '../platform/AppUpdate';
 import { GaugePages } from '../components/GaugePages';
 import { BootGallery } from '../components/BootGallery';
@@ -82,6 +83,9 @@ struct Index {
   @State private ledgerPage: string = '';
   @State private assetRoot: string = '';
   @State private tab: number = 0;
+  @State private zd8Trim: Record<string, string> = {};
+  @State private zc6Trim: Record<string, string> = {};
+  @State private appearanceTab: string = 'paint';
   @State private ready: boolean = false;
   @State private busy: boolean = false;
   @State private consent: boolean = false;
@@ -170,7 +174,7 @@ struct Index {
   private recordTables: string[] = ['fuel', 'expenses', 'refuel', 'custom'];
   private recordNames: string[] = ['加油账本', '费用保养', '加油区间', '自定义行程'];
 
-  aboutToAppear(): void { this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); try { this.getUIContext().getFont().registerFont({familyName:'GarageSans',familySrc:'file:///system/fonts/HarmonyOS_Sans_SC.ttf'}); } catch (_) {} this.run(async () => { await repository.open(this.context()); this.refresh(); this.ready = true; this.firmwareEntries = await firmware.catalog(this.context()); this.status = '本机数据已就绪'; }); this.refreshTimer = setInterval(() => { this.autoText = automatic.status; if (this.ready && !this.busy && !this.editKind) repository.reload().then(() => { if (!this.busy && !this.editKind) this.refresh(); }).catch(() => {}); }, 2000); }
+  aboutToAppear(): void { this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); try { this.getUIContext().getFont().registerFont({familyName:'GarageSans',familySrc:'file:///system/fonts/HarmonyOS_Sans_SC.ttf'}); } catch (_) {} this.run(async () => { await repository.open(this.context()); this.zd8Trim=this.loadTrim('ZD8'); this.zc6Trim=this.loadTrim('ZC6'); this.refresh(); this.ready = true; this.firmwareEntries = await firmware.catalog(this.context()); this.status = '本机数据已就绪'; }); this.refreshTimer = setInterval(() => { this.autoText = automatic.status; if (this.ready && !this.busy && !this.editKind) repository.reload().then(() => { if (!this.busy && !this.editKind) this.refresh(); }).catch(() => {}); }, 2000); }
   aboutToDisappear(): void {
     clearInterval(this.refreshTimer); clearTimeout(this.firmwareCheckTimer);
     if (this.route === 'firmware') { firmware.reset(); this.otaReady = false; automatic.suspended = false; }
@@ -651,7 +655,7 @@ struct Index {
   @Builder private vehicleArtwork(classic:boolean=false){
     Column(){
     if(this.prefEnabled('show_3d_vehicle',false)){
-      Vehicle3D({model:this.model(),plate:homePlate(this.snapshot),color:this.paintValue('color'),finish:this.paintValue('finish')})
+      Vehicle3D({model:this.model(),plate:homePlate(this.snapshot),color:this.paintValue('color'),finish:this.paintValue('finish'),trimJson:JSON.stringify(this.trimData())})
     }else{VehicleArtwork({model:this.model(),plate:homePlate(this.snapshot)})}
     }.width('100%').margin({top:classic?4:2,bottom:classic?4:1})
   }
@@ -1287,10 +1291,64 @@ struct Index {
     }.padding(20).width('100%').backgroundColor('#FFFFFF').borderRadius(22).margin({top:14})
   }
 
+  private trimData(): Record<string, string> {
+    return this.model()==='ZD8'?this.zd8Trim:this.zc6Trim;
+  }
+  private copyTrim(): Record<string,string> {
+    const data=this.trimData();
+    const copy: Record<string,string> = {};
+    for(const key of Object.keys(data))copy[key]=data[key];
+    return copy;
+  }
+  private loadTrim(model:string): Record<string, string> {
+    try {
+      const store=preferences.getPreferencesSync(this.context(),{name:'vehicle_trim'});
+      const data=JSON.parse(String(store.getSync(model,'{}'))) as Record<string,string>;
+      if(data && typeof data==='object' && !Array.isArray(data))return data;
+    } catch (_) { console.warn('无法读取车辆外饰'); }
+    return {};
+  }
+  private saveTrim(data:Record<string,string>):void {
+    const model=this.model();
+    if(model==='ZD8')this.zd8Trim=data;
+    else this.zc6Trim=data;
+    try {
+      const store=preferences.getPreferencesSync(this.context(),{name:'vehicle_trim'});
+      store.putSync(model,JSON.stringify(data));
+      store.flush().catch(()=>{this.status='车辆外饰未能保存';});
+    } catch (_) { this.status='车辆外饰未能保存'; }
+  }
+  private toggleTrim(key:string,enabled:boolean,off:string,on:string):void {
+    const data=this.copyTrim();
+    if(!enabled)data[key+'Saved']=this.paintValue(key);
+    data[key]=enabled?(data[key+'Saved']||on):off;
+    this.saveTrim(data);
+  }
+  private trimPreset(index:number):void {
+    const data=this.copyTrim();
+    data['mirror']=index===0?'body':'black';
+    data['fin']=data['mirror'];
+    data['front']=index===0?'off':'on';
+    data['rear']=data['front'];
+    data['wheel']=index===2?'black':'stock';
+    this.saveTrim(data);
+  }
   private paintValue(key:string):string {
+    if(key==='tab')return this.appearanceTab;
+    if(key!=='color'&&key!=='finish'){
+      return this.trimData()[key]||(key==='mirror'||key==='fin'?'body':key==='wheel'?'stock':'off');
+    }
     return String(pref(this.snapshot,'appearance.'+this.model()+'_'+key,key==='color'?'#155dcc':'gloss'));
   }
   private setPaint(key:string,value:string):void {
+    if(key==='tab'){this.appearanceTab=value;return;}
+    if(key==='preset'){this.trimPreset(Number(value));return;}
+    if(key!=='color'&&key!=='finish'){
+      const data=this.copyTrim();
+      data[key]=value;
+      this.saveTrim(data);
+      return;
+    }
     const field='appearance.'+this.model()+'_'+key;
     this.run(async()=>{
       await repository.edit((s:Snapshot)=>putPref(s,field,value));
@@ -1298,7 +1356,7 @@ struct Index {
     });
   }
   @Builder private vehicle3DRow(){
-    this.listRow('display','3D 车辆','首页显示、车身颜色与漆面',COLORS[0],()=>this.openRoute('vehicle3D'),
+    this.listRow('display','3D 车辆','首页显示、车漆与外饰配件',COLORS[0],()=>{this.appearanceTab='paint';this.openRoute('vehicle3D');},
       ()=>this.prefEnabled('show_3d_vehicle',false)?'已开启':'已关闭')
   }
   @Builder private paintChoice(key:string,title:string,value:string){
@@ -1310,6 +1368,54 @@ struct Index {
       .border({width:1,color:this.paintValue(key)===value?COLORS[0]:'#00000000'})
       .accessibilityText(title+(this.paintValue(key)===value?'，已选中':'')).onClick(()=>this.setPaint(key,value))
   }
+  @Builder private trimShade(key:string){
+    Row({space:6}){
+      if(key==='fin'){this.paintChoice(key,'随车身','body')}
+      this.paintChoice(key,'亮黑','black')
+      this.paintChoice(key,'冰银','silver')
+      this.paintChoice(key,'樱桃红','red')
+    }.width('100%').padding({bottom:12})
+  }
+  @Builder private trimSettings(){
+    if(this.appearanceTab==='exterior'){
+      Column(){
+        this.switchRow('vehicle','改色后视镜壳','拆下后随车身颜色',COLORS[0],()=>this.paintValue('mirror')!=='body',
+          (v:boolean)=>this.toggleTrim('mirror',v,'body','black'))
+        if(this.paintValue('mirror')!=='body'){this.trimShade('mirror')}
+        if(this.model()==='ZD8'){
+          this.switchRow('vehicle','鲨鱼鳍天线','拆下后保留平整车顶',COLORS[0],()=>this.paintValue('fin')!=='off',
+            (v:boolean)=>this.toggleTrim('fin',v,'off','body'))
+          if(this.paintValue('fin')!=='off'){this.trimShade('fin')}
+        }
+      }.width('100%').padding({left:12,right:12}).backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
+    }else{
+      Column(){
+        this.switchRow('vehicle','前格栅 STI 标识','安装在前格栅一侧',COLORS[0],()=>this.paintValue('front')==='on',
+          (v:boolean)=>this.setPaint('front',v?'on':'off'))
+        this.switchRow('vehicle','车尾 STI 标识','拆下后恢复 SUBARU 字标',COLORS[0],()=>this.paintValue('rear')==='on',
+          (v:boolean)=>this.setPaint('rear',v?'on':'off'))
+        this.switchRow('vehicle','type RS 轮毂','18 英寸 · 15 辐，拆下后恢复原车轮毂',COLORS[0],()=>this.paintValue('wheel')!=='stock',
+          (v:boolean)=>this.toggleTrim('wheel',v,'stock','black'))
+        if(this.paintValue('wheel')!=='stock'){
+          Row({space:6}){
+            this.paintChoice('wheel','亮黑','black')
+            this.paintChoice('wheel','枪灰','gunmetal')
+            this.paintChoice('wheel','银色','silver')
+          }.width('100%').padding({bottom:12})
+        }
+      }.width('100%').padding({left:12,right:12}).backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
+    }
+    if(this.model()==='ZD8'){
+      Column({space:8}){
+        Text('快速搭配 · 仅替换外饰与 STI 配件').fontSize(13).fontColor(MUTED)
+        Row({space:6}){
+          this.paintChoice('preset','原车','0')
+          this.paintChoice('preset','STI Sport','1')
+          this.paintChoice('preset','type RS','2')
+        }.width('100%')
+      }.alignItems(HorizontalAlign.Start).width('100%').padding(14).backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
+    }
+  }
   @Builder private vehicle3DSettings(){
     this.back('返回车辆设置',COLORS[0])
     this.title('3D 车辆','Subaru BRZ '+this.model()+' · 按车型保存外观')
@@ -1319,26 +1425,35 @@ struct Index {
     if(this.prefEnabled('show_3d_vehicle',false)){
       Column(){this.vehicleArtwork()}.width('100%').padding(8).backgroundColor('#182334').borderRadius(22).margin({top:12})
     }
-    Column({space:8}){
-      Text('车身颜色').fontSize(15).fontColor(INK).fontWeight(FontWeight.Medium)
-      Row({space:6}){
-        this.paintChoice('color','拉力蓝','#155dcc')
-        this.paintChoice('color','珍珠白','#e7e9e8')
-        this.paintChoice('color','烈焰红','#b91930')
-      }.width('100%')
-      Row({space:6}){
-        this.paintChoice('color','石墨灰','#565d66')
-        this.paintChoice('color','曜石黑','#141a22')
-        this.paintChoice('color','冰银','#a4b1bf')
-      }.width('100%')
-      Text('漆面质感').fontSize(15).fontColor(INK).fontWeight(FontWeight.Medium).margin({top:8})
-      Row({space:6}){
-        this.paintChoice('finish','亮面','gloss')
-        this.paintChoice('finish','哑光','satin')
-      }.width('100%')
-    }.alignItems(HorizontalAlign.Start).width('100%').padding(14).backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
+    Row({space:6}){
+      this.paintChoice('tab','车漆','paint')
+      this.paintChoice('tab','外饰','exterior')
+      if(this.model()==='ZD8'){this.paintChoice('tab','STI 配件','sti')}
+    }.width('100%').margin({top:12})
+    if(this.appearanceTab==='paint'||(this.model()!=='ZD8'&&this.appearanceTab==='sti')){
+      Column({space:8}){
+        Text('车身颜色').fontSize(15).fontColor(INK).fontWeight(FontWeight.Medium)
+        Row({space:6}){
+          this.paintChoice('color','拉力蓝','#155dcc')
+          this.paintChoice('color','珍珠白','#e7e9e8')
+          this.paintChoice('color','烈焰红','#b91930')
+        }.width('100%')
+        Row({space:6}){
+          this.paintChoice('color','石墨灰','#565d66')
+          this.paintChoice('color','曜石黑','#141a22')
+          this.paintChoice('color','冰银','#a4b1bf')
+        }.width('100%')
+        Text('漆面质感').fontSize(15).fontColor(INK).fontWeight(FontWeight.Medium).margin({top:8})
+        Row({space:6}){
+          this.paintChoice('finish','亮面','gloss')
+          this.paintChoice('finish','哑光','satin')
+        }.width('100%')
+      }.alignItems(HorizontalAlign.Start).width('100%').padding(14).backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
+    }else{
+      this.trimSettings()
+    }
     Column(){
-      this.listRow('vehicle','模型来源与许可','Subaru BRZ '+this.model()+' · CC BY 4.0',COLORS[0],()=>this.getUIContext().showAlertDialog({title:'3D 模型署名',message:'Subaru BRZ ZD8 / ZC6\nMona x Supercars / GT Cars: Hyperspeed\nhttps://sketchfab.com/Car2022\nCC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/\n修改：清理辅助几何、合并 GLB、替换车漆、添加前后车牌。\nThree.js 0.160.1 · MIT\n原始许可与模型来源随应用内置。',confirm:{value:'关闭',action:()=>{}}}))
+      this.listRow('vehicle','模型来源与许可','Subaru BRZ '+this.model()+' · CC BY 4.0',COLORS[0],()=>this.getUIContext().showAlertDialog({title:'3D 模型署名',message:'Subaru BRZ ZD8 / ZC6\nMona x Supercars / GT Cars: Hyperspeed\nhttps://sketchfab.com/Car2022\nCC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/\n修改：清理辅助几何、合并 GLB、替换车漆、添加前后车牌与可拆装外饰。\nThree.js 0.160.1 · MIT\n原始许可与模型来源随应用内置。',confirm:{value:'关闭',action:()=>{}}}))
     }.width('100%').backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
   }
   @Builder private settings(){

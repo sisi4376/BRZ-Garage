@@ -15,7 +15,7 @@
         <div id="viewport" role="img" aria-label="可旋转的 BRZ 车辆模型，前后保险杠安装立体车牌"><div id="loading" role="status">正在准备 3D 车库…</div></div>
         <div id="guide" class="gesture"><output id="pose" aria-live="polite">右前</output>　<span id="hint"></span>　<span id="focus"></span></div>
         <div class="caption"><span id="selection" aria-live="polite">拉力蓝 · 亮面车漆</span><span id="model-status" aria-live="polite">正在加载模型</span></div>
-        <p class="credits">模型：<a id="model-source" href="https://sketchfab.com/3d-models/subaru-brz-zd8-2e8aca0407ae44d2802bc34761054a69" target="_blank" rel="noopener">Subaru BRZ (ZD8)</a> · <a href="https://sketchfab.com/Car2022" target="_blank" rel="noopener">Mona x Supercars / GT Cars: Hyperspeed</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a><br>本预览调整车漆、清理辅助线并添加立体车牌。</p>
+        <p class="credits">模型：<a id="model-source" href="https://sketchfab.com/3d-models/subaru-brz-zd8-2e8aca0407ae44d2802bc34761054a69" target="_blank" rel="noopener">Subaru BRZ (ZD8)</a> · <a href="https://sketchfab.com/Car2022" target="_blank" rel="noopener">Mona x Supercars / GT Cars: Hyperspeed</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a><br>本预览调整车漆、清理辅助线并添加立体车牌与可拆装外饰。</p>
       </section>
       <aside>
         <label class="field model-picker">车辆型号<select id="vehicle-model" aria-label="车辆型号"><option value="zd8">BRZ ZD8 · 第二代</option><option value="zc6">BRZ ZC6 · 第一代</option></select></label>
@@ -24,7 +24,13 @@
         <label class="custom">自定义颜色 <input id="custom-color" type="color" value="#155dcc" aria-label="自定义车身颜色"></label>
         <label class="field">漆面质感<select id="finish"><option value="gloss">亮面车漆</option><option value="satin">哑光车漆</option></select></label>
         <div class="divider"></div>
-        <div class="section-title"><span>02</span><h2>立体车牌</h2></div>
+        <div class="section-title"><span>02</span><h2>外饰配件</h2></div>
+        <label class="field">后视镜壳<select data-trim="mirror"><option value="body">随车身</option><option value="black">亮黑</option><option value="silver">冰银</option><option value="red">樱桃红</option></select></label>
+        <label class="field">鲨鱼鳍<select data-trim="fin"><option value="off">不安装</option><option value="body">随车身</option><option value="black">亮黑</option><option value="silver">冰银</option><option value="red">樱桃红</option></select></label>
+        <label class="field">STI 标识<select data-trim="badge"><option value="none">无</option><option value="front">前格栅</option><option value="rear">尾标</option><option value="both">前后</option></select></label>
+        <label class="field">轮毂<select data-trim="wheel"><option value="stock">原车</option><option value="black">type RS · 黑色 15 辐</option><option value="gunmetal">STI · 枪灰 15 辐</option><option value="silver">STI · 银色 15 辐</option></select></label>
+        <div class="divider"></div>
+        <div class="section-title"><span>03</span><h2>立体车牌</h2></div>
         <label class="field">车牌号码<input id="plate-text" value="粤B·BRZ86" maxlength="10" autocomplete="off" spellcheck="false"></label>
         <label class="field">车牌样式<select id="plate-style"><option value="blue">蓝底白字</option><option value="green">新能源渐变绿</option><option value="white">白底黑字 · 展示牌</option></select></label>
         <label class="toggle"><span>安装前后车牌</span><input id="plate-visible" type="checkbox" checked></label>
@@ -35,6 +41,6 @@
     </div>
     <footer>BRZ GARAGE <span>车辆外观实验室</span></footer>
   </main>
-  <script type="module" src="real-models.js?v=471"></script>
+  <script type="module" src="real-models.js?v=471-trim2"></script>
 </body>
 </html>

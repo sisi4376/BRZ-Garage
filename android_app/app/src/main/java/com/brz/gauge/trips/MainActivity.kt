@@ -4180,7 +4180,7 @@ class MainActivity : Activity() {
     }
 
     private fun vehicle3DSettingsRow() = settingsListRow(
-        SettingsIconView.Icon.DISPLAY, "3D 车辆", "首页显示、车身颜色与漆面",
+        SettingsIconView.Icon.DISPLAY, "3D 车辆", "首页显示、车漆与外饰配件",
         bookkeepingFuel, value = if (state.show3DVehicle) "已开启" else "已关闭",
         action = { vehicle3DPage(showingVehicleSettings) },
     )
@@ -4226,8 +4226,22 @@ class MainActivity : Activity() {
         }
         val colors = listOf("拉力蓝" to "#155dcc", "珍珠白" to "#e7e9e8", "烈焰红" to "#b91930",
             "石墨灰" to "#565d66", "曜石黑" to "#141a22", "冰银" to "#a4b1bf")
-        fun options(title: String, key: String, choices: List<Pair<String, String>>, columns: Int) {
-            val group = card(body, title)
+        val trimKey = "${model.bodyName}_trim"
+        val trim = runCatching { org.json.JSONObject(prefs.getString(trimKey, "{}") ?: "{}") }.getOrDefault(org.json.JSONObject())
+        val zd8 = model.bodyName == "ZD8"
+        val panel = column()
+        val sections = if (zd8) listOf("车漆", "外饰", "STI 配件") else listOf("车漆", "外饰")
+        val tabs = LinearLayout(this)
+        add(body, tabs, 14)
+        add(body, panel)
+        fun saveTrim() {
+            prefs.edit().putString(trimKey, trim.toString()).apply()
+            homeVehicleHero?.refreshAppearance()
+        }
+        fun options(panel: LinearLayout, title: String, key: String, choices: List<Pair<String, String>>, columns: Int) {
+            val group = card(panel, title)
+            val paint = key == "color" || key == "finish"
+            val field = "${model.bodyName}_$key"
             val buttons = mutableListOf<Pair<TextView, String>>()
             fun mark(current: String) {
                 buttons.forEach { (chip, value) ->
@@ -4255,9 +4269,14 @@ class MainActivity : Activity() {
                             setPadding(dp(7), dp(5), dp(7), dp(5))
                         }
                         setOnClickListener {
-                            prefs.edit().putString(key, value).apply()
+                            if (paint) {
+                                prefs.edit().putString(field, value).apply()
+                                homeVehicleHero?.refreshAppearance()
+                            } else {
+                                trim.put(key, value)
+                                saveTrim()
+                            }
                             mark(value)
-                            homeVehicleHero?.refreshAppearance()
                         }
                     }
                     buttons.add(chip to value)
@@ -4267,10 +4286,79 @@ class MainActivity : Activity() {
                 }
                 add(group, row, 8)
             }
-            mark(prefs.getString(key, null) ?: choices.first().second)
+            val selected = if (paint) prefs.getString(field, null) else trim.optString(key, choices.first().second)
+            mark(selected ?: choices.first().second)
         }
-        options("车身颜色", "${model.bodyName}_color", colors, 3)
-        options("漆面质感", "${model.bodyName}_finish", listOf("亮面" to "gloss", "哑光" to "satin"), 2)
+        fun section(index: Int) {
+            panel.removeAllViews()
+            for (i in sections.indices) {
+                val tab = tabs.getChildAt(i) as TextView
+                tab.isSelected = i == index
+                tab.setTextColor(if (tab.isSelected) Color.WHITE else muted)
+                tab.background = rounded(if (tab.isSelected) Color.rgb(31, 47, 68) else Color.TRANSPARENT, 15)
+            }
+            if (index == 0) {
+                options(panel, "车身颜色", "color", colors, 3)
+                options(panel, "漆面质感", "finish", listOf("亮面" to "gloss", "哑光" to "satin"), 2)
+                return
+            }
+            fun part(key: String, title: String, detail: String, initial: String, off: String, on: String): Boolean {
+                val installed = trim.optString(key, initial) != off
+                settingsListGroup(panel, listOf(settingsSwitchRow(
+                    SettingsIconView.Icon.VEHICLE, title, detail, bookkeepingFuel, installed
+                ) { enabled ->
+                    if (!enabled) trim.put(key + "Saved", trim.optString(key, initial))
+                    trim.put(key, if (enabled) trim.optString(key + "Saved", on) else off)
+                    saveTrim()
+                    section(index)
+                }))
+                return installed
+            }
+            if (index == 1) {
+                val shades = listOf("亮黑" to "black", "冰银" to "silver", "樱桃红" to "red")
+                if (part("mirror", "改色后视镜壳", "拆下后随车身颜色", "body", "body", "black"))
+                    options(panel, "镜壳颜色", "mirror", shades, 3)
+                if (zd8 && part("fin", "鲨鱼鳍天线", "拆下后保留平整车顶", "body", "off", "body"))
+                    options(panel, "天线颜色", "fin", listOf("随车身" to "body") + shades, 4)
+            } else {
+                fun badge(key: String, title: String, detail: String) = settingsSwitchRow(
+                    SettingsIconView.Icon.VEHICLE, title, detail, bookkeepingFuel, trim.optString(key) == "on"
+                ) { enabled ->
+                    trim.put(key, if (enabled) "on" else "off")
+                    saveTrim()
+                }
+                settingsListGroup(panel, listOf(
+                    badge("front", "前格栅 STI 标识", "安装在前格栅一侧"),
+                    badge("rear", "车尾 STI 标识", "拆下后恢复 SUBARU 字标"),
+                ))
+                if (part("wheel", "type RS 轮毂", "18 英寸 · 15 辐，拆下后恢复原车轮毂", "stock", "stock", "black"))
+                    options(panel, "轮毂颜色", "wheel", listOf("亮黑" to "black", "枪灰" to "gunmetal", "银色" to "silver"), 3)
+            }
+            if (zd8) {
+                val presets = card(panel, "快速搭配 · 仅替换外饰与 STI 配件")
+                val row = LinearLayout(this)
+                listOf("原车", "STI Sport", "type RS").forEachIndexed { i, name ->
+                    row.addView(button(name) {
+                        val shade = if (i == 0) "body" else "black"
+                        val mark = if (i == 0) "off" else "on"
+                        trim.put("mirror", shade).put("fin", shade).put("front", mark).put("rear", mark)
+                            .put("wheel", if (i == 2) "black" else "stock")
+                        saveTrim()
+                        section(index)
+                    }.apply { textSize = 12f; setPadding(0, 0, 0, 0) },
+                        LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = dp(5) })
+                }
+                add(presets, row, 6)
+            }
+        }
+        sections.forEachIndexed { index, name ->
+            tabs.addView(label(name, 14f, ink, true).apply {
+                gravity = Gravity.CENTER
+                isFocusable = true
+                setOnClickListener { section(index) }
+            }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        }
+        section(0)
         settingsListGroup(body, listOf(settingsListRow(SettingsIconView.Icon.VEHICLE, "模型来源与许可",
             "Subaru BRZ ${model.bodyName} · CC BY 4.0", bookkeepingFuel, action = { showModelCredits(model) })))
     }
@@ -4278,7 +4366,7 @@ class MainActivity : Activity() {
     private fun showModelCredits(model: SupportedVehicleModel) {
         val id = if (model.bodyName == "ZD8") "2e8aca0407ae44d2802bc34761054a69" else "321a9ece66bb4616872892c01d279542"
         val credits = TextView(this).apply {
-            text = "Subaru BRZ (${model.bodyName})\nMona x Supercars / GT Cars: Hyperspeed\nhttps://sketchfab.com/Car2022\n\nhttps://sketchfab.com/3d-models/$id\n\nCC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/\n\n修改：清理辅助几何、合并 GLB、替换车漆、添加前后车牌。\nThree.js 0.160.1 · MIT；原始许可随 App 内置。"
+            text = "Subaru BRZ (${model.bodyName})\nMona x Supercars / GT Cars: Hyperspeed\nhttps://sketchfab.com/Car2022\n\nhttps://sketchfab.com/3d-models/$id\n\nCC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/\n\n修改：清理辅助几何、合并 GLB、替换车漆、添加前后车牌与可拆装外饰。\nThree.js 0.160.1 · MIT；原始许可随 App 内置。"
             textSize = 13f; setPadding(dp(20), dp(12), dp(20), dp(12))
             autoLinkMask = android.text.util.Linkify.WEB_URLS
             movementMethod = android.text.method.LinkMovementMethod.getInstance()
