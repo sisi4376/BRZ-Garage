@@ -36,7 +36,7 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertIn('homeStatsCard(body, "本次行程 · 仪表统计"', source)
         self.assertIn('homeStatsCard(body, "累计驾驶 · 自仪表开始记录"', source)
         self.assertIn('progressTintList = android.content.res.ColorStateList.valueOf(bookkeepingFuel)', source)
-        self.assertIn('LinearLayout.LayoutParams(-1, dp(228))', source)
+        self.assertEqual(source.count('LinearLayout.LayoutParams(-1, dp(if (state.show3DVehicle) 188 else 228))'), 2)
         self.assertIn("setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1", source)
         self.assertIn("setAutoSizeTextTypeUniformWithConfiguration(8, 9, 1", source)
         self.assertIn("Gravity.CENTER_HORIZONTAL", source)
@@ -47,6 +47,18 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertNotIn("odometerRow", refined)
         self.assertNotIn("SettingsIconView.Icon.MILEAGE", refined)
         self.assertIn("add(body, odometerText, 9)", refined)
+
+    def test_light_stage_spans_both_home_layouts_and_preview_only_in_3d(self):
+        source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("get() = state.show3DVehicle &&", source)
+        self.assertIn("getBoolean(Vehicle3DView.LIGHT_STAGE, false)", source)
+        self.assertIn("val pageInset = if (light) body.paddingLeft else 0", source)
+        self.assertIn("leftMargin = if (light) -contentInset else 0", source)
+        self.assertIn("layoutVehicleStage(body, hero, heroView, light, 18)", source)
+        self.assertIn("layoutVehicleStage(body, hero, heroView, light, 22)", source)
+        self.assertIn("layoutVehicleStage(body, stage, stage.getChildAt(0) as Vehicle3DView, light, 8)", source)
 
     def test_page_rebuild_restores_scroll_position(self):
         source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(

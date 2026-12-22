@@ -694,6 +694,35 @@ class MainActivity : Activity() {
         views.fuelHint.text = fmt("消耗 %.2f L", fuelMl / 1000.0)
     }
 
+    private val lightVehicleStage: Boolean
+        get() = state.show3DVehicle && getSharedPreferences("vehicle_appearance", MODE_PRIVATE)
+            .getBoolean(Vehicle3DView.LIGHT_STAGE, false)
+
+    private fun vehicleBackground(light: Boolean) = if (light) rounded(pageColor, 24)
+        else GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.rgb(37, 50, 70), Color.rgb(15, 21, 32))).apply { cornerRadius = dp(24).toFloat() }
+
+    // Span the whole page with the touch surface as well as the drawing.
+    // Return the page inset to the holder so chips and fuel rows stay aligned.
+    private fun layoutVehicleStage(
+        body: LinearLayout, holder: LinearLayout, vehicle: Vehicle3DView, light: Boolean, inset: Int,
+    ) {
+        val pageInset = if (light) body.paddingLeft else 0
+        val contentInset = pageInset + dp(inset)
+        body.clipToPadding = !light
+        holder.clipToPadding = !light
+        holder.setPadding(contentInset, holder.paddingTop, contentInset, holder.paddingBottom)
+        (holder.layoutParams as LinearLayout.LayoutParams).apply {
+            leftMargin = -pageInset
+            rightMargin = -pageInset
+        }
+        (vehicle.layoutParams as LinearLayout.LayoutParams).apply {
+            leftMargin = if (light) -contentInset else 0
+            rightMargin = leftMargin
+        }
+        holder.requestLayout()
+    }
+
     private fun homeRefined() {
         val model = state.selectedVehicleModel
         renderedHomeVehicleProfile = model.profileIndex
@@ -704,28 +733,26 @@ class MainActivity : Activity() {
         odometerText = label("", 13f, ink, true)
         add(body, odometerText, 9)
 
+        val light = lightVehicleStage
         val hero = column().apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(37, 50, 70), Color.rgb(15, 21, 32))).apply {
-                cornerRadius = dp(24).toFloat()
-            }
+            background = vehicleBackground(light)
             setPadding(dp(18), dp(14), dp(18), dp(17))
-            elevation = dp(2).toFloat()
+            if (!light) elevation = dp(2).toFloat()
         }
         add(body, hero, 17)
         val heroTop = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        heroTop.addView(label("${model.bodyName} · ${model.transmission}", 10f, Color.rgb(201, 237, 248), true).apply {
+        heroTop.addView(label("${model.bodyName} · ${model.transmission}", 10f, if (light) Color.rgb(44, 83, 112) else Color.rgb(201, 237, 248), true).apply {
             setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = rounded(Color.argb(48, 54, 143, 181), 13)
+            background = rounded(if (light) Color.rgb(226, 234, 242) else Color.argb(48, 54, 143, 181), 13)
         }, LinearLayout.LayoutParams(-2, -2))
         heroTop.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         val connectionChip = label("", 10f, Color.rgb(200, 246, 227), true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = rounded(Color.argb(22, 255, 255, 255), 13)
+            background = rounded(if (light) Color.WHITE else Color.argb(22, 255, 255, 255), 13)
         }
         homeConnectionChip = connectionChip
         heroTop.addView(connectionChip, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
@@ -741,20 +768,21 @@ class MainActivity : Activity() {
             )
         }
         homeVehicleHero = heroView
-        hero.addView(heroView, LinearLayout.LayoutParams(-1, dp(228)).apply {
-            topMargin = dp(2); bottomMargin = dp(1)
+        hero.addView(heroView, LinearLayout.LayoutParams(-1, dp(if (state.show3DVehicle) 188 else 228)).apply {
+            topMargin = dp(2); bottomMargin = dp(if (state.show3DVehicle) 8 else 1)
         })
+        layoutVehicleStage(body, hero, heroView, light, 18)
 
         val rangeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
         }
         val rangeCopy = column()
-        add(rangeCopy, label("预估剩余续航", 11f, Color.rgb(174, 189, 208)))
-        rangeText = label("— km", 42f, Color.WHITE, true)
+        add(rangeCopy, label("预估剩余续航", 11f, if (light) muted else Color.rgb(174, 189, 208)))
+        rangeText = label("— km", 42f, if (light) ink else Color.WHITE, true)
         add(rangeCopy, rangeText, 1)
         rangeRow.addView(rangeCopy, LinearLayout.LayoutParams(0, -2, 1f))
-        fuelText = label("剩余油量暂不可用", 12f, Color.rgb(209, 221, 234), true).apply {
+        fuelText = label("剩余油量暂不可用", 12f, if (light) Color.rgb(69, 83, 101) else Color.rgb(209, 221, 234), true).apply {
             gravity = Gravity.END
         }
         rangeRow.addView(fuelText, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
@@ -762,10 +790,10 @@ class MainActivity : Activity() {
         fuelBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 10000
             progressTintList = android.content.res.ColorStateList.valueOf(bookkeepingFuel)
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(60, 76, 96))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(if (light) Color.rgb(222, 227, 234) else Color.rgb(60, 76, 96))
         }
         hero.addView(fuelBar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(10) })
-        dataAge = label("连接仪表后显示车辆数据", 10f, Color.rgb(174, 189, 208))
+        dataAge = label("连接仪表后显示车辆数据", 10f, if (light) muted else Color.rgb(174, 189, 208))
         add(hero, dataAge, 9)
 
         refinedCurrentStats = homeStatsCard(body, "本次行程 · 仪表统计", bookkeepingFuel) {
@@ -830,9 +858,10 @@ class MainActivity : Activity() {
         val body = page(state.vehicleDisplayName, model.homeSubtitle, singleLineTitle = true)
         odometerText = label("", 14f, ink, true)
         add(body, odometerText, 8)
+        val light = lightVehicleStage
+        val secondary = if (light) muted else Color.rgb(173, 190, 209)
         val hero = column().apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(37, 50, 70), Color.rgb(15, 21, 32))).apply { cornerRadius = dp(24).toFloat() }
+            background = vehicleBackground(light)
             setPadding(dp(22), dp(20), dp(22), dp(20))
         }
         add(body, hero, 22)
@@ -846,23 +875,24 @@ class MainActivity : Activity() {
             )
         }
         homeVehicleHero = heroView
-        hero.addView(heroView, LinearLayout.LayoutParams(-1, dp(228)).apply {
+        hero.addView(heroView, LinearLayout.LayoutParams(-1, dp(if (state.show3DVehicle) 188 else 228)).apply {
             topMargin = dp(4)
-            bottomMargin = dp(4)
+            bottomMargin = dp(if (state.show3DVehicle) 8 else 4)
         })
-        add(hero, label("预估剩余续航", 13f, Color.rgb(173, 190, 209)))
-        rangeText = label("— km", 48f, Color.WHITE, true)
+        layoutVehicleStage(body, hero, heroView, light, 22)
+        add(hero, label("预估剩余续航", 13f, secondary))
+        rangeText = label("— km", 48f, if (light) ink else Color.WHITE, true)
         add(hero, rangeText, 2)
-        fuelText = label("剩余油量暂不可用", 14f, Color.rgb(209, 221, 234))
+        fuelText = label("剩余油量暂不可用", 14f, if (light) Color.rgb(69, 83, 101) else Color.rgb(209, 221, 234))
         add(hero, fuelText, 8)
         fuelBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 10000; progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(238, 89, 126))
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(60, 76, 96))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(if (light) Color.rgb(222, 227, 234) else Color.rgb(60, 76, 96))
         }
         hero.addView(fuelBar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(13) })
-        dataAge = label("连接仪表后显示车辆数据", 11f, Color.rgb(173, 190, 209))
+        dataAge = label("连接仪表后显示车辆数据", 11f, secondary)
         add(hero, dataAge, 12)
-        add(hero, label("续航仅为估计结果，请合理规划加油。", 11f, Color.rgb(173, 190, 209)), 10)
+        add(hero, label("续航仅为估计结果，请合理规划加油。", 11f, secondary), 10)
         val currentCard = card(body, "本次行程 · 仪表统计")
         currentStats = label("", 18f, ink, true); add(currentCard, currentStats, 12)
         currentCard.isClickable = true
@@ -1000,8 +1030,13 @@ class MainActivity : Activity() {
             else if (recentService) state.prefs.getString("status", "等待仪表上电")
             else "当前离线 · 打开连接页检查后台运行权限"
         homeConnectionChip?.text = if (state.connected) "●  仪表已连接" else "○  仪表离线"
-        homeConnectionChip?.setTextColor(if (state.connected) Color.rgb(200, 246, 227)
-            else Color.rgb(209, 221, 234))
+        val light = lightVehicleStage
+        homeConnectionChip?.setTextColor(when {
+            light && state.connected -> Color.rgb(19, 114, 80)
+            light -> Color.rgb(69, 83, 101)
+            state.connected -> Color.rgb(200, 246, 227)
+            else -> Color.rgb(209, 221, 234)
+        })
         homeStatusDot?.background = rounded(when {
             state.connected -> Color.rgb(40, 185, 120)
             recentService -> bookkeepingFuel
@@ -1010,7 +1045,9 @@ class MainActivity : Activity() {
         clockText.text = if (state.timeAt == 0L) "尚未收到成功授时记录"
             else "上次授时 ${date(state.timeAt)} · " + if (state.timeVerified) "已回读校验" else "仅写入确认（旧固件）"
         rangeText.text = estimateRangeKm(state.tankLitres, effectiveFuel, rangeConsumption)?.let { "$it km" } ?: "— km"
-        rangeText.setTextColor(if (isLowFuel(effectiveFuel)) lowFuelYellow else Color.WHITE)
+        rangeText.setTextColor(if (isLowFuel(effectiveFuel)) {
+            if (light) Color.rgb(159, 83, 0) else lowFuelYellow
+        } else if (light) ink else Color.WHITE)
         fuelText.text = effectiveFuel?.let {
             if (usesRefinedHome()) fmt("剩余 %.0f%%%s\n约 %.1f L", it,
                 if (manualFuel) " · App 估算" else "", state.tankLitres * it / 100.0)
@@ -4180,7 +4217,7 @@ class MainActivity : Activity() {
     }
 
     private fun vehicle3DSettingsRow() = settingsListRow(
-        SettingsIconView.Icon.DISPLAY, "3D 车辆", "首页显示、车漆与外饰配件",
+        SettingsIconView.Icon.DISPLAY, "3D 车辆", "展示背景、车漆与外饰配件",
         bookkeepingFuel, value = if (state.show3DVehicle) "已开启" else "已关闭",
         action = { vehicle3DPage(showingVehicleSettings) },
     )
@@ -4202,14 +4239,30 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("vehicle_appearance", MODE_PRIVATE)
         val body = page("3D 车辆", "Subaru BRZ ${model.bodyName} · 按车型保存外观")
         settingsBackPill(body, if (fromDetails) "返回车辆设置" else "返回设置") { leaveVehicle3D() }
-        settingsListGroup(body, listOf(settingsSwitchRow(
+        val displayRows = mutableListOf<View>(settingsSwitchRow(
             SettingsIconView.Icon.DISPLAY, "显示 3D 车辆", "关闭后首页显示 2D 车辆图片",
             bookkeepingFuel, state.show3DVehicle,
         ) { enabled ->
             state.show3DVehicle = enabled
             homeVehicleHero?.set3DEnabled(enabled)
             vehicle3DPage(fromDetails)
-        }))
+        })
+        val stage = column().apply { setPadding(dp(8), dp(8), dp(8), dp(8)) }
+        fun updateStage(light: Boolean) {
+            stage.background = rounded(if (light) pageColor else Color.rgb(24, 35, 52))
+            layoutVehicleStage(body, stage, stage.getChildAt(0) as Vehicle3DView, light, 8)
+        }
+        if (state.show3DVehicle) {
+            displayRows.add(settingsSwitchRow(
+                SettingsIconView.Icon.VEHICLE, "明亮背景", "与 App 页面使用相同底色",
+                bookkeepingFuel, lightVehicleStage,
+            ) { enabled ->
+                prefs.edit().putBoolean(Vehicle3DView.LIGHT_STAGE, enabled).apply()
+                updateStage(enabled)
+                homeVehicleHero?.refreshAppearance()
+            })
+        }
+        settingsListGroup(body, displayRows)
         if (state.show3DVehicle) {
             val preview = homeVehicleHero ?: Vehicle3DView(this).also { homeVehicleHero = it }
             (preview.parent as? ViewGroup)?.removeView(preview)
@@ -4217,12 +4270,9 @@ class MainActivity : Activity() {
             loadVehicleHero(preview, model)
             preview.showInstalledPlate(state.customLicensePlate?.let { LicensePlateGenerator.parse(it).plate },
                 state.showCustomLicensePlate)
-            val stage = column().apply {
-                background = rounded(Color.rgb(24, 35, 52))
-                setPadding(dp(8), dp(8), dp(8), dp(4))
-            }
-            stage.addView(preview, LinearLayout.LayoutParams(-1, dp(220)))
+            stage.addView(preview, LinearLayout.LayoutParams(-1, dp(180)))
             add(body, stage, 12)
+            updateStage(lightVehicleStage)
         }
         val colors = listOf("拉力蓝" to "#155dcc", "珍珠白" to "#e7e9e8", "烈焰红" to "#b91930",
             "石墨灰" to "#565d66", "曜石黑" to "#141a22", "冰银" to "#a4b1bf")

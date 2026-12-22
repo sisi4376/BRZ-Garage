@@ -6,7 +6,6 @@
 .identity h1 span{display:inline-block;margin:0 0 0 12px}
 .identity p{grid-row:1;grid-column:2;margin:0}
 #viewport{overflow:hidden;height:calc(clamp(360px,38vw,480px) + var(--extra,0px))}
-#focus{color:#356aa6}
 .view-controls{margin-top:14px}
 @media(max-width:800px){
   .identity{padding:22px 20px 0}

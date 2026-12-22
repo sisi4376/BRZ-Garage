@@ -1,14 +1,21 @@
 const car=document.getElementById('car'),picker=document.getElementById('model');
 const palette=document.getElementById('palette');
+const lightStage=document.getElementById('light-stage');
+try{lightStage.checked=localStorage.getItem('brz-light-stage')==='true';}catch{}
+lightStage.onchange=()=>{
+  try{localStorage.setItem('brz-light-stage',String(lightStage.checked));}catch{}
+  apply();
+};
 window.addEventListener('message',event=>{
   if(event.source!==car.contentWindow || event.origin!==location.origin)return;
   const extra=event.data?.vehicleExtra;
-  if(Number.isInteger(extra) && extra>=0 && extra<=400)car.style.height=(228+extra)+'px';
+  if(Number.isInteger(extra) && extra>=0 && extra<=400)car.style.height=(188+extra)+'px';
 });
 let color='#155dcc';
 function apply(){
   for(const b of palette.querySelectorAll('.colors button'))b.setAttribute('aria-pressed',String(b.dataset.color===color));
-  car.contentWindow.BrzVehicle?.apply({model:picker.value,color,finish:document.getElementById('satin').checked?'satin':'gloss',plate:'粤B·12345',visible:document.getElementById('show-plate').checked});
+  document.getElementById('vehicle-page').classList.toggle('light',show3D.checked && lightStage.checked);
+  car.contentWindow.BrzVehicle?.apply({model:picker.value,color,lightStage:lightStage.checked,finish:document.getElementById('satin').checked?'satin':'gloss',plate:'粤B·12345',visible:document.getElementById('show-plate').checked});
   document.getElementById('subtitle').textContent=`SUBARU / ${picker.value.toUpperCase()} · 6MT`;
   document.getElementById('chip').textContent=`${picker.value.toUpperCase()} · 6MT`;
   document.getElementById('flat-car').src=`../../android_app/app/src/main/res/drawable-nodpi/brz_${picker.value}_hero.png`;
@@ -19,6 +26,8 @@ picker.onchange=apply;
 let vehiclePage=true;
 const show3D=document.getElementById('show-3d');
 show3D.onchange=()=>{
+  lightStage.parentElement.hidden=!show3D.checked;
+  apply();
   car.style.display=show3D.checked?'':'none';
   document.getElementById('flat-car').style.display=show3D.checked?'none':'block';
   car.contentWindow.BrzVehicle?.setActive(show3D.checked && vehiclePage);

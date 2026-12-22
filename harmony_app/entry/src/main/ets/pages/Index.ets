@@ -84,6 +84,7 @@ struct Index {
   @State private assetRoot: string = '';
   @State private tab: number = 0;
   @State private zd8Trim: Record<string, string> = {};
+  @State private lightStage: boolean = false;
   @State private zc6Trim: Record<string, string> = {};
   @State private appearanceTab: string = 'paint';
   @State private ready: boolean = false;
@@ -174,7 +175,7 @@ struct Index {
   private recordTables: string[] = ['fuel', 'expenses', 'refuel', 'custom'];
   private recordNames: string[] = ['加油账本', '费用保养', '加油区间', '自定义行程'];
 
-  aboutToAppear(): void { this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); try { this.getUIContext().getFont().registerFont({familyName:'GarageSans',familySrc:'file:///system/fonts/HarmonyOS_Sans_SC.ttf'}); } catch (_) {} this.run(async () => { await repository.open(this.context()); this.zd8Trim=this.loadTrim('ZD8'); this.zc6Trim=this.loadTrim('ZC6'); this.refresh(); this.ready = true; this.firmwareEntries = await firmware.catalog(this.context()); this.status = '本机数据已就绪'; }); this.refreshTimer = setInterval(() => { this.autoText = automatic.status; if (this.ready && !this.busy && !this.editKind) repository.reload().then(() => { if (!this.busy && !this.editKind) this.refresh(); }).catch(() => {}); }, 2000); }
+  aboutToAppear(): void { this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); try { this.getUIContext().getFont().registerFont({familyName:'GarageSans',familySrc:'file:///system/fonts/HarmonyOS_Sans_SC.ttf'}); } catch (_) {} this.run(async () => { await repository.open(this.context()); this.lightStage=this.loadLightStage(); this.zd8Trim=this.loadTrim('ZD8'); this.zc6Trim=this.loadTrim('ZC6'); this.refresh(); this.ready = true; this.firmwareEntries = await firmware.catalog(this.context()); this.status = '本机数据已就绪'; }); this.refreshTimer = setInterval(() => { this.autoText = automatic.status; if (this.ready && !this.busy && !this.editKind) repository.reload().then(() => { if (!this.busy && !this.editKind) this.refresh(); }).catch(() => {}); }, 2000); }
   aboutToDisappear(): void {
     clearInterval(this.refreshTimer); clearTimeout(this.firmwareCheckTimer);
     if (this.route === 'firmware') { firmware.reset(); this.otaReady = false; automatic.suspended = false; }
@@ -652,12 +653,23 @@ struct Index {
     Row(){Text(resolveLabel(name)).fontFamily('GarageSans').fontSize(13).fontWeight(FontWeight.Medium).fontColor(INK).layoutWeight(1);Text(resolveLabel(value)||'等待仪表数据').fontFamily('GarageSans').fontSize(12).fontColor(resolveLabel(value)?color:MUTED).textAlign(TextAlign.End).constraintSize({maxWidth:'62%'}).margin({left:14})}.width('100%').constraintSize({minHeight:52}).padding({top:8,bottom:8})
     Divider().color('#ECEFF4')
   }
-  @Builder private vehicleArtwork(classic:boolean=false){
+  private stageColor(dark:string,light:string):string {
+    return this.lightStage && this.prefEnabled('show_3d_vehicle',false) ? light : dark;
+  }
+  // Extend only the Web surface through the page and card insets. Keep
+  // the measured column width for the labels above and below it.
+  private vehicleInset(classic:boolean,preview:boolean):number {
+    if(!this.lightStage || !this.prefEnabled('show_3d_vehicle',false))return 0;
+    return 22+(preview?8:classic?22:18);
+  }
+  @Builder private vehicleArtwork(classic:boolean=false,preview:boolean=false){
     Column(){
     if(this.prefEnabled('show_3d_vehicle',false)){
-      Vehicle3D({model:this.model(),plate:homePlate(this.snapshot),color:this.paintValue('color'),finish:this.paintValue('finish'),trimJson:JSON.stringify(this.trimData())})
+      Vehicle3D({model:this.model(),plate:homePlate(this.snapshot),color:this.paintValue('color'),finish:this.paintValue('finish'),trimJson:JSON.stringify(this.trimData()),lightStage:this.lightStage})
     }else{VehicleArtwork({model:this.model(),plate:homePlate(this.snapshot)})}
-    }.width('100%').margin({top:classic?4:2,bottom:classic?4:1})
+    }.width('calc(100% + '+(2*this.vehicleInset(classic,preview))+'vp)')
+      .margin({left:-this.vehicleInset(classic,preview),right:-this.vehicleInset(classic,preview),
+        top:classic?4:2,bottom:this.prefEnabled('show_3d_vehicle',false)?8:(classic?4:1)})
   }
   @Builder private hero(icon:string,title: DisplayText,subtitle: DisplayText,status: DisplayText,color:string,overview:boolean=false) {
     Row({space:14}) {
@@ -673,12 +685,12 @@ struct Index {
     this.title(() => this.name(),() => 'SUBARU  /  '+this.model()+' · '+this.transmission())
     if(this.prefEnabled('odometer_display_'+this.gauge(),true)){Text(this.homeMileageLabel()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(13).fontWeight(FontWeight.Medium).fontColor(INK).width('100%').margin({top:9})}
     Column() {
-      Row(){Text(this.model()+' · '+this.transmission()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(10).fontColor('#C9EDF8').padding({left:10,right:10,top:6,bottom:6}).backgroundColor('#30368FB5').borderRadius(13);Blank();Text(this.liveConnected?'●  仪表已连接':'○  仪表离线').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(10).fontColor('#D1DDEA').padding({left:10,right:10,top:6,bottom:6}).backgroundColor('#16FFFFFF').borderRadius(13)}.width('100%')
+      Row(){Text(this.model()+' · '+this.transmission()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(10).fontColor(this.stageColor('#C9EDF8','#2C5370')).padding({left:10,right:10,top:6,bottom:6}).backgroundColor(this.stageColor('#30368FB5','#E2EAF2')).borderRadius(13);Blank();Text(this.liveConnected?'●  仪表已连接':'○  仪表离线').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(10).fontColor(this.stageColor('#D1DDEA',this.liveConnected?'#137250':'#455365')).padding({left:10,right:10,top:6,bottom:6}).backgroundColor(this.stageColor('#16FFFFFF','#FFFFFF')).borderRadius(13)}.width('100%')
       this.vehicleArtwork()
-      Row(){Column({space:1}){Text('预估剩余续航').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(11).fontColor('#AEBDD0');Text((rangeKm(this.snapshot,this.gauge(),repository.vehicle())??'—')+' km').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(42).fontWeight(FontWeight.Medium).fontColor(isLowFuel(this.fuelPercent())?'#FFD166':'#FFFFFF')}.alignItems(HorizontalAlign.Start).layoutWeight(1);Text(this.homeFuelLabel(true)).margin({left:10}).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(12).fontColor('#D1DDEA')}.width('100%').alignItems(VerticalAlign.Bottom)
-      Progress({value:this.fuelPercent()||0,total:100,type:ProgressType.Linear}).visibility(this.fuelPercent()===null?Visibility.Hidden:Visibility.Visible).color(COLORS[0]).backgroundColor('#3C4C60').width('100%').height(6).margin({top:10})
-      Text(this.homeCaption()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(10).fontColor('#AEBDD0').width('100%').margin({top:9})
-    }.width('100%').padding({left:18,right:18,top:14,bottom:17}).linearGradient({angle:135,colors:[['#253246',0],['#0F1520',1]]}).borderRadius(24).margin({top:17})
+      Row(){Column({space:1}){Text('预估剩余续航').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(11).fontColor(this.stageColor('#AEBDD0',MUTED));Text((rangeKm(this.snapshot,this.gauge(),repository.vehicle())??'—')+' km').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(42).fontWeight(FontWeight.Medium).fontColor(isLowFuel(this.fuelPercent())?this.stageColor('#FFD166','#9F5300'):this.stageColor('#FFFFFF',INK))}.alignItems(HorizontalAlign.Start).layoutWeight(1);Text(this.homeFuelLabel(true)).margin({left:10}).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(12).fontColor(this.stageColor('#D1DDEA','#455365'))}.width('100%').alignItems(VerticalAlign.Bottom)
+      Progress({value:this.fuelPercent()||0,total:100,type:ProgressType.Linear}).visibility(this.fuelPercent()===null?Visibility.Hidden:Visibility.Visible).color(COLORS[0]).backgroundColor(this.stageColor('#3C4C60','#DEE3EA')).width('100%').height(6).margin({top:10})
+      Text(this.homeCaption()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(10).fontColor(this.stageColor('#AEBDD0',MUTED)).width('100%').margin({top:9})
+    }.width('100%').padding({left:18,right:18,top:14,bottom:17}).linearGradient({angle:135,colors:[[this.stageColor('#253246',PAGE),0],[this.stageColor('#0F1520',PAGE),1]]}).borderRadius(24).margin({top:17})
     StatisticsCard({title:'本次行程 · 仪表统计',color:COLORS[0],values:this.currentMetrics('current'),target:'current',onOpen:(target:string)=>{if(target==='current')this.showCurrent();else if(target)this.navigate(target);}})
     StatisticsCard({title:repository.vehicle()?'累计驾驶 · 自仪表开始记录':'已导入行程 · 手机历史合计',color:COLORS[3],values:this.currentMetrics('total'),onOpen:(target:string)=>{if(target==='current')this.showCurrent();else if(target)this.navigate(target);}})
     if(this.prefEnabled('show_since_refuel_'+this.gauge(),false)){StatisticsCard({title:'上次加油以来 · 仪表自动判断',color:COLORS[1],values:this.currentMetrics('refuel'),target:'refuel',onOpen:(target:string)=>{if(target==='current')this.showCurrent();else if(target)this.navigate(target);}})}
@@ -693,7 +705,7 @@ struct Index {
   }
   @Builder private classicHome(){
     this.title(() => this.name(),() => 'SUBARU  /  '+this.model()+' · '+this.transmission());if(this.prefEnabled('odometer_display_'+this.gauge(),true)){Text(this.homeMileageLabel()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(14).fontColor(INK).width('100%').margin({top:8})}
-    Column(){this.vehicleArtwork(true);Text('预估剩余续航').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(13).fontColor('#ADBED1').width('100%');Text((rangeKm(this.snapshot,this.gauge(),repository.vehicle())??'—')+' km').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(48).fontWeight(FontWeight.Medium).fontColor(isLowFuel(this.fuelPercent())?'#FFD166':'#FFFFFF').width('100%').margin({top:2});Text(this.homeFuelLabel(false)).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(14).fontColor('#D1DDEA').width('100%').margin({top:8});Progress({value:this.fuelPercent()||0,total:100,type:ProgressType.Linear}).visibility(this.fuelPercent()===null?Visibility.Hidden:Visibility.Visible).color('#EE597E').backgroundColor('#3C4C60').width('100%').height(6).margin({top:13});Text(this.homeCaption()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(11).fontColor('#ADBED1').width('100%').margin({top:12});Text('续航仅为估计结果，请合理规划加油。').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(11).fontColor('#ADBED1').width('100%').margin({top:10})}.width('100%').padding({left:22,right:22,top:20,bottom:20}).linearGradient({angle:135,colors:[['#253246',0],['#0F1520',1]]}).borderRadius(24).margin({top:22})
+    Column(){this.vehicleArtwork(true);Text('预估剩余续航').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(13).fontColor(this.stageColor('#ADBED1',MUTED)).width('100%');Text((rangeKm(this.snapshot,this.gauge(),repository.vehicle())??'—')+' km').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(48).fontWeight(FontWeight.Medium).fontColor(isLowFuel(this.fuelPercent())?this.stageColor('#FFD166','#9F5300'):this.stageColor('#FFFFFF',INK)).width('100%').margin({top:2});Text(this.homeFuelLabel(false)).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(14).fontColor(this.stageColor('#D1DDEA','#455365')).width('100%').margin({top:8});Progress({value:this.fuelPercent()||0,total:100,type:ProgressType.Linear}).visibility(this.fuelPercent()===null?Visibility.Hidden:Visibility.Visible).color('#EE597E').backgroundColor(this.stageColor('#3C4C60','#DEE3EA')).width('100%').height(6).margin({top:13});Text(this.homeCaption()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(11).fontColor(this.stageColor('#ADBED1',MUTED)).width('100%').margin({top:12});Text('续航仅为估计结果，请合理规划加油。').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(11).fontColor(this.stageColor('#ADBED1',MUTED)).width('100%').margin({top:10})}.width('100%').padding({left:22,right:22,top:20,bottom:20}).linearGradient({angle:135,colors:[[this.stageColor('#253246',PAGE),0],[this.stageColor('#0F1520',PAGE),1]]}).borderRadius(24).margin({top:22})
     this.classicStat('本次行程 · 仪表统计','current','current');this.classicStat(() => repository.vehicle()?'累计驾驶 · 自仪表开始记录':'已导入行程 · 手机历史合计','total');if(this.prefEnabled('show_since_refuel_'+this.gauge(),false)){this.classicStat('上次加油以来 · 仪表自动判断','refuel','refuel')}if(this.prefEnabled('show_custom_trip_'+this.gauge(),false)){this.classicStat(() => this.customTitle(),'custom','custom')}
     Column({space:12}){this.sectionTitle('仪表状态');Text(this.homeSyncStatus()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(14).fontColor(INK).width('100%');Text(this.homeClock()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(12).fontColor(MUTED).width('100%');this.action(() => this.bound?'立即连接 / 同步':'绑定我的仪表',INK,()=>{if(this.bound)this.sync();else this.navigate('binding',3);})}.width('100%').padding(20).backgroundColor('#FFFFFF').borderRadius(22).shadow({radius:2,color:'#12000000',offsetY:1}).margin({top:14})
   }
@@ -1300,6 +1312,19 @@ struct Index {
     for(const key of Object.keys(data))copy[key]=data[key];
     return copy;
   }
+  private loadLightStage():boolean {
+    try {
+      return preferences.getPreferencesSync(this.context(),{name:'vehicle_trim'}).getSync('light_stage',false)===true;
+    } catch (_) { return false; }
+  }
+  private setLightStage(light:boolean):void {
+    this.lightStage=light;
+    try {
+      const store=preferences.getPreferencesSync(this.context(),{name:'vehicle_trim'});
+      store.putSync('light_stage',light);
+      store.flush().catch(()=>{this.status='车辆展示背景未能保存';});
+    } catch (_) { this.status='车辆展示背景未能保存'; }
+  }
   private loadTrim(model:string): Record<string, string> {
     try {
       const store=preferences.getPreferencesSync(this.context(),{name:'vehicle_trim'});
@@ -1356,7 +1381,7 @@ struct Index {
     });
   }
   @Builder private vehicle3DRow(){
-    this.listRow('display','3D 车辆','首页显示、车漆与外饰配件',COLORS[0],()=>{this.appearanceTab='paint';this.openRoute('vehicle3D');},
+    this.listRow('display','3D 车辆','展示背景、车漆与外饰配件',COLORS[0],()=>{this.appearanceTab='paint';this.openRoute('vehicle3D');},
       ()=>this.prefEnabled('show_3d_vehicle',false)?'已开启':'已关闭')
   }
   @Builder private paintChoice(key:string,title:string,value:string){
@@ -1421,9 +1446,13 @@ struct Index {
     this.title('3D 车辆','Subaru BRZ '+this.model()+' · 按车型保存外观')
     Column(){
       this.switchRow('display','显示 3D 车辆','关闭后首页显示 2D 车辆图片',COLORS[0],() => this.prefEnabled('show_3d_vehicle',false),(v:boolean)=>this.togglePref('show_3d_vehicle',v))
+      if(this.prefEnabled('show_3d_vehicle',false)){
+        this.divider()
+        this.switchRow('vehicle','明亮背景','与 App 页面使用相同底色',COLORS[0],()=>this.lightStage,(v:boolean)=>this.setLightStage(v))
+      }
     }.width('100%').backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
     if(this.prefEnabled('show_3d_vehicle',false)){
-      Column(){this.vehicleArtwork()}.width('100%').padding(8).backgroundColor('#182334').borderRadius(22).margin({top:12})
+      Column(){this.vehicleArtwork(false,true)}.width('100%').padding(8).backgroundColor(this.lightStage?PAGE:'#182334').borderRadius(22).margin({top:12})
     }
     Row({space:6}){
       this.paintChoice('tab','车漆','paint')

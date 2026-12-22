@@ -112,8 +112,29 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     shadow(0,z*.85,1.19,1.62,.84);
     for(const x of [-.78,.78])shadow(x,z*1.29,.36,.48,.95);
   }
-  const contact=mesh(new T.PlaneGeometry(4,6),new T.MeshBasicMaterial({
-    map:new T.CanvasTexture(shadowCanvas),transparent:true,depthWrite:false,toneMapped:false
+  // Fade just the floor at the viewport boundary. A cropped shadow would
+  // otherwise give away the edge of the transparent stage on a light page.
+  const floor={map:{value:new T.CanvasTexture(shadowCanvas)},strength:{value:1},detail:{value:0}};
+  const contact=mesh(new T.PlaneGeometry(4,6),new T.ShaderMaterial({
+    uniforms:floor,transparent:true,depthWrite:false,toneMapped:false,
+    vertexShader:`
+      varying vec2 tex;
+      varying vec4 clip;
+      void main(){
+        tex=uv;
+        clip=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        gl_Position=clip;
+      }`,
+    fragmentShader:`
+      uniform sampler2D map;
+      uniform float strength,detail;
+      varying vec2 tex;
+      varying vec4 clip;
+      void main(){
+        vec2 edge=smoothstep(vec2(.76),vec2(1.),abs(clip.xy/clip.w));
+        float fade=mix((1.-edge.x)*(1.-edge.y),1.,detail);
+        gl_FragColor=vec4(0.,0.,0.,texture2D(map,tex).a*strength*fade);
+      }`
   }),scene);
   contact.rotation.x=-Math.PI/2;contact.position.y=.002;contact.castShadow=false;
 
@@ -180,14 +201,9 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     plate:'前牌',rearPlate:'后牌',plateAngle:'前牌 · 斜视',rearPlateAngle:'后牌 · 斜视'};
   const arrows={nose:'↓',left:'←',tail:'↑',side:'→'};
   function selectView(name) {
-    const roof=name==='top';
-    $('pose').textContent=roof?'顶视 '+arrows[orbit.roofAxis]:(names[name]||'');
-    const focus=orbit.focusFor(name,state.visible);
-    const subject=name==='side'||name==='left'?'轮毂':roof?'座舱':names[focus];
-    $('hint').textContent=orbit.detailActive?
-      (orbit.plateActive?'左右换角度　':orbit.wheelActive?'左右换轮　':name==='glass'?'左右转向　':'')+'下滑返回':
-      roof?'左右转向　上滑返回':'左右转向　↓ 顶视'+(state.visible?'　↑ 车牌':'');
-    $('focus').textContent=orbit.detailActive?'捏合还原':'双指看'+subject;
+    const pose=name==='top'?'顶视 '+arrows[orbit.roofAxis]:names[name];
+    if(pose)viewport.setAttribute('aria-label',`BRZ ${state.model.toUpperCase()}，${pose}，`+
+      (orbit.detailActive?'双指捏合还原':'滑动切换视角，双指张开看细节'));
     viewport.classList.toggle('closeup',orbit.detailActive);
   }
   function view(name,heading){
@@ -267,7 +283,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   },{passive:false});
   // Keep one drawing buffer for the entire turn. Only the visible viewport
   // and the space reserved by the host change, never the GL allocation per frame.
-  let width=0,compact=0,bufferHeight=0,extra=0;
+  let width=0,baseHeight=0,compact=0,bufferHeight=0,extra=0;
   function expand(value){
     if(value===extra)return;
     extra=value;
@@ -276,9 +292,12 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     else if(embedded && parent!==window)parent.postMessage({vehicleExtra:extra},location.origin);
   }
   function resize(){
-    const w=viewport.clientWidth,h=viewport.clientHeight-extra;
-    if(!w||h<=0 || (w===width && h===compact))return;
-    width=w;compact=h;
+    const w=viewport.clientWidth,base=viewport.clientHeight-extra;
+    // Let the full-width studio grow with the car. Always derive this from
+    // the original host height, never from an already expanded roof view.
+    const h=embedded && state.lightStage ? Math.max(base,Math.min(224,Math.round(w*.54))) : base;
+    if(!w||base<=0 || (w===width && h===compact && base===baseHeight))return;
+    width=w;baseHeight=base;compact=h;
     bufferHeight=Math.max(h,Math.ceil(orbit.roofLength(w,h)/.84));
     renderer.setSize(w,bufferHeight);
     frameDirty=true;
@@ -292,18 +311,25 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     if(plateDisplay.group.visible)plateDisplay.setView(orbit);
     frameDirty=false;
     const height=orbit.stageHeight(width,compact);
-    expand(height-compact);
+    expand(height-baseHeight);
     renderer.setViewport(0,bufferHeight-height,width,height);
     camera.aspect=width/height;
     const {up,fov,shiftX,shiftY}=orbit.framing(camera.aspect,width/compact);
     // The light preview floor needs less occlusion. Fade the tyre patches
     // under the body as the view rises above the roof.
-    contact.material.opacity=(embedded ? 1 : .64)*(.42+.58*up[1]);
+    floor.strength.value=(embedded && !state.lightStage ? 1 : .57)*(.42+.58*up[1]);
+    floor.detail.value=orbit.detail;
     camera.up.set(...up);
     camera.fov=fov;
     camera.setViewOffset(camera.aspect,1,shiftX*camera.aspect/2,-shiftY/2,camera.aspect,1);
     camera.position.set(...orbit.position(width/compact));
     camera.lookAt(...orbit.target);renderer.render(scene,camera);
+    // Keep the native placeholder until the first real frame has been submitted.
+    if(firstFramePending){
+      firstFramePending=false;
+      loading.hidden=true;
+      host?.loaded();
+    }
   }
   renderer.setAnimationLoop(render);
   window.addEventListener('pagehide',()=>setActive(false));
@@ -324,7 +350,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     zc6:{length:4.24,paint:'body',frontY:.44,rearY:.75,hubs:{height:.312,front:1.272,rear:-1.301},triangles:148158,id:'321a9ece66bb4616872892c01d279542'}
   };
   const loader=new GLTFLoader();
-  let loadSerial=0,loadingModel=null;
+  let loadSerial=0,loadingModel=null,firstFramePending=false;
   function disposeModel(root){
     const geometries=new Set(),materials=new Set(),textures=new Set();
     root.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of o.material?(Array.isArray(o.material)?o.material:[o.material]):[]){if(m!==paint)materials.add(m);}});
@@ -354,6 +380,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   async function loadModel(key){
     const serial=++loadSerial,config=models[key];
     loadingModel=key;
+    firstFramePending=false;
     loading.hidden=false;loading.textContent=`正在加载 BRZ ${key.toUpperCase()}…`;
     $('model-status').textContent='正在读取本地模型';
     $('vehicle-model').value=key;
@@ -420,8 +447,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
       $('model-status').textContent=`${key.toUpperCase()} · ${(config.triangles/10000).toFixed(1)} 万三角面`;
       $('model-source').textContent=`Subaru BRZ (${key.toUpperCase()})`;
       $('model-source').href=`https://sketchfab.com/3d-models/subaru-brz-${key}-${config.id}`;
-      viewport.setAttribute('aria-label',`可旋转的 BRZ ${key.toUpperCase()}，双指张开看细节，捏合还原`);
-      loadingModel=null;loading.hidden=true;view('front');host?.loaded();
+      loadingModel=null;firstFramePending=true;view('front');
     }catch(error){
       if(serial!==loadSerial)return;
       loadingModel=null;
@@ -441,10 +467,12 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   if(embedded){
     window.BrzVehicle={
       apply(value){
-        if(value.stageHeight>40){
-          viewport.style.setProperty('--compact',(value.stageHeight-40)+'px');
-          resize();
+        state.lightStage=!!value.lightStage;
+        viewport.classList.toggle('light',state.lightStage);
+        if(value.stageHeight>0){
+          viewport.style.setProperty('--compact',value.stageHeight+'px');
         }
+        resize();
         const key=value.model==='zc6'?'zc6':'zd8';
         trims[key]=trimOptions(key,value.trim);
         if(/^#[0-9a-f]{6}$/i.test(value.color))state.color=value.color;

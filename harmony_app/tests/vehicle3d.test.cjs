@@ -14,7 +14,7 @@ function loadView(){
    '../core/Archive':{utf8Encode:s=>Buffer.from(s),utf8Decode:b=>Buffer.from(b).toString('utf8')},
    '../core/PlateLayout':layout
  };
- const exports={};vm.runInNewContext(compile(source),{exports,require:id=>imports[id]||{},WebResourceResponse:Response});
+ const exports={};vm.runInNewContext(compile(source),{exports,require:id=>imports[id]||{},WebResourceResponse:Response,setTimeout,clearTimeout});
  const view=new exports.Vehicle3D();view.getUIContext=()=>({getHostContext:()=>({resourceManager:{getRawFileContent:async name=>new Uint8Array(fs.readFileSync(path.join(raw,name)))}})});
  return view;
 }
@@ -36,6 +36,35 @@ test('3D SVG reuses the plate preview, including the dot, slots and centred glyp
  for(const layer of glyphs.R)assert.ok(svg.includes('d="'+layer.path+'"'));
  view.plate='';await view.sendState();
  assert.equal(payload.visible,false);assert.equal(payload.plateUrl,'');
+});
+test('stage accepts the first measurement before model load and ignores updates after leaving',()=>{
+ const view=loadView();
+ view.aboutToAppear();
+ try{
+  view.ready=true;
+  assert.equal(view.loaded,false);
+  view.host.expand(36);
+  assert.equal(view.extra,36);
+  view.host.expand(500);assert.equal(view.extra,300);
+  view.host.expand(0);assert.equal(view.extra,0);
+ }finally{view.ready=false;view.aboutToDisappear();}
+ view.host.expand(36);assert.equal(view.extra,0);
+});
+test('switching stage color preserves the car and reserves no gesture row',async()=>{
+ const view=loadView();
+ view.ready=true;view.alive=true;view.model='ZC6';view.color='#141a22';
+ const updates=[];
+ view.run=script=>updates.push(JSON.parse(script.slice(script.indexOf('(')+1,-1)));
+ await view.sendState();
+ view.lightStage=true;await view.sendState();
+ view.lightStage=false;await view.sendState();
+ assert.equal(updates[0].lightStage,false);
+ assert.equal(updates[0].stageHeight,224);
+ assert.deepEqual(updates[1],{...updates[0],lightStage:true});
+ assert.deepEqual(updates[2],updates[0]);
+ const html=fs.readFileSync(raw+'/vehicle-3d/app.html','utf8');
+ assert.doesNotMatch(html,/id="(guide|pose|hint|focus)"/);
+ assert.match(html,/id="viewport" role="img" aria-label=/);
 });
 test('3D interceptor serves bundled modules and denies remote URLs, traversal and unknown resources',async()=>{
  const view=loadView();

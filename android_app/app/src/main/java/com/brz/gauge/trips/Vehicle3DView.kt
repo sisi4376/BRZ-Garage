@@ -64,6 +64,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
 
     fun set3DEnabled(enabled: Boolean) {
         render3D = enabled
+        updateStatusColor()
         updateDescription()
         web?.visibility = if (enabled) VISIBLE else GONE
         fallback.visibility = if (!enabled || !loaded) VISIBLE else GONE
@@ -103,11 +104,16 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
     }
 
     private fun key(suffix: String) = "${model.bodyName}_$suffix"
+    private fun updateStatusColor() {
+        status.setTextColor(if (prefs.getBoolean(LIGHT_STAGE, false)) Color.rgb(69, 83, 101)
+            else Color.rgb(190, 207, 227))
+    }
     private fun sendState() {
         val target = web ?: return
         if (!ready || !render3D) return
         val payload = JSONObject().apply {
             put("stageHeight", (compactHeight / resources.displayMetrics.density).roundToInt())
+            put("lightStage", prefs.getBoolean(LIGHT_STAGE, false))
             put("model", model.bodyName.lowercase(Locale.ROOT))
             put("color", prefs.getString(key("color"), "#155dcc"))
             put("finish", prefs.getString(key("finish"), "gloss"))
@@ -120,7 +126,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
         target.evaluateJavascript("window.BrzVehicle?.apply($payload)", null)
     }
 
-    fun refreshAppearance() = sendState()
+    fun refreshAppearance() { updateStatusColor(); sendState() }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun startWeb() {
@@ -162,7 +168,8 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
                 } }
                 @JavascriptInterface fun failed() { post { if (web === target) showFallback() } }
                 @JavascriptInterface fun expand(extra: Int) { post {
-                    if (web === target && loaded && stageActive && isAttachedToWindow) resizeStage(extra)
+                    // The full-width layout is measured before the first model frame.
+                    if (web === target && ready && stageActive && isAttachedToWindow) resizeStage(extra)
                 } }
             }, "BrzHost")
             target.webViewClient = object : WebViewClient() {
@@ -205,7 +212,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
     private var presentationActive = true
     private fun resizeStage(extra: Int) {
         val params = layoutParams ?: return
-        val height = compactHeight + dp(extra.coerceIn(0, 280))
+        val height = (compactHeight + dp(extra.coerceIn(0, 340))).coerceAtMost(dp(520))
         if (compactHeight <= 0 || params.height == height) return
         params.height = height
         requestLayout()
@@ -246,5 +253,8 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
         super.onWindowVisibilityChanged(visibility); setActive(visibility == VISIBLE)
     }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-    companion object { private const val ORIGIN = "https://appassets.androidplatform.net" }
+    companion object {
+        const val LIGHT_STAGE = "light_stage"
+        private const val ORIGIN = "https://appassets.androidplatform.net"
+    }
 }
