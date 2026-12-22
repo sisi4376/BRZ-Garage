@@ -167,7 +167,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     paint.envMapIntensity=pearl ? .84 : .94;
     applyTrim?.(trims[state.model]);
     for(const field of document.querySelectorAll('[data-trim]')){
-      field.closest('label').hidden=state.model==='zc6'&&field.dataset.trim!=='mirror';
+      field.closest('label').hidden=state.model==='zc6'&&!['mirror','caliper'].includes(field.dataset.trim);
       field.value=trims[state.model][field.dataset.trim];
     }
     document.documentElement.style.setProperty('--paint',state.color);
@@ -397,10 +397,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
         if(!o.isMesh)return;
         const replace=m=>{
           if(m.name===config.paint){oldPaint.add(m);paintMeshCount++;return paint;}
-          // The exports use pure black, mirror-smooth wheels and rubber. Give each its own finish.
-          if(/^(2022_Subaru_BRZ_Tires|tires)$/.test(m.name)){
-            m.color.set('#282a2d');m.metalness=0;m.roughness=.84;
-          }else if(/^(2022_Subaru_BRZ_Rims1|wheel1)$/.test(m.name)){
+          if(/^(2022_Subaru_BRZ_Rims1|wheel1)$/.test(m.name)){
             m.color.set('#4e535b');m.metalness=.79;m.roughness=.32;
           }else if(m.name==='2022_Subaru_BRZ_Rims2'){
             m.metalness=.85;m.roughness=.28;
@@ -411,8 +408,6 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
           }else if(/^2022_Subaru_BRZ_(RedMain|Red1|Reflectors|RedGlass)$/.test(m.name)){
             m.color.set('#b10b1c');m.metalness=.36;m.roughness=.24;
             m.emissive.set('#65000a');m.emissiveIntensity=.65;
-          }else if(m.name==='2022_Subaru_BRZ_Calipers'){
-            m.color.set('#bc1513');m.metalness=.28;m.roughness=.38;
           }else if(/^(2022_Subaru_BRZ_(ChromeTrims|Exhausts)|chrome1?)$/.test(m.name)){
             m.roughness=.21;m.metalness=.92;
           }else if(/^(2022_Subaru_BRZ_(BlackTrims|BlackGrille1|BlackGrille2|Interior)|black1?)$/.test(m.name)){

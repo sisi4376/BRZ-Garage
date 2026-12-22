@@ -21,7 +21,7 @@ function loadView(){
 test('3D SVG reuses the plate preview, including the dot, slots and centred glyphs',async()=>{
  const view=loadView();
  view.ready=true;view.alive=true;view.plate='粤B·BR086';
- view.trimJson=JSON.stringify({front:'on',rear:'off',fin:'off',wheel:'black'});
+ view.trimJson=JSON.stringify({caliper:'#f2af17',front:'on',rear:'off',fin:'off',wheel:'black'});
  let payload;
  view.run=script=>{payload=JSON.parse(script.slice(script.indexOf('(')+1,-1));};
  await view.sendState();
@@ -75,7 +75,7 @@ test('3D interceptor serves bundled modules and denies remote URLs, traversal an
 const main=process.env.BRZ_ANDROID_REFERENCE_ROOT||path.resolve(__dirname,'../..');
 const hash=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 test('bundled licensed 3D renderer and plate glyphs match Android',()=>{
- const names=['app.html','real-models.js','vehicle-camera.mjs','vehicle-plate.mjs','vehicle-trim.mjs','vendor/three.module.js','vendor/GLTFLoader.js','vendor/BufferGeometryUtils.js','vendor/THREE-LICENSE.txt',...['zd8','zc6'].flatMap(m=>['vehicle.glb','source.json','original/license.txt'].map(n=>'models/'+m+'/'+n))];
+ const names=['app.html','real-models.js','vehicle-camera.mjs','vehicle-plate.mjs','vehicle-trim.mjs','vehicle-tyres.mjs','vendor/three.module.js','vendor/GLTFLoader.js','vendor/BufferGeometryUtils.js','vendor/THREE-LICENSE.txt',...['zd8','zc6'].flatMap(m=>['vehicle.glb','source.json','original/license.txt'].map(n=>'models/'+m+'/'+n))];
  assert.equal(hash(raw+'/plate/glyphs.json'),hash(main+'/android_app/app/src/main/assets/license_plate_vector/glyphs.json'));
  for(const name of names)assert.equal(hash(raw+'/vehicle-3d/'+name),hash(main+'/preview/vehicle-3d/'+name),name);
 });

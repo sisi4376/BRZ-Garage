@@ -4365,6 +4365,11 @@ class MainActivity : Activity() {
                 return installed
             }
             if (index == 1) {
+                if (part("caliper", "卡钳改色", "前后轮同步，关闭后恢复默认颜色", "stock", "stock", "#f2af17"))
+                    options(panel, "卡钳颜色", "caliper", listOf(
+                        "赛道红" to "#bc1513", "明黄" to "#f2af17", "橙色" to "#ed6017",
+                        "竞速蓝" to "#165cc7", "钛银" to "#a4adb6", "炭黑" to "#25292f",
+                    ), 3)
                 val shades = listOf("亮黑" to "black", "冰银" to "silver", "樱桃红" to "red")
                 if (part("mirror", "改色后视镜壳", "拆下后随车身颜色", "body", "body", "black"))
                     options(panel, "镜壳颜色", "mirror", shades, 3)
@@ -4385,7 +4390,7 @@ class MainActivity : Activity() {
                     options(panel, "轮毂颜色", "wheel", listOf("亮黑" to "black", "枪灰" to "gunmetal", "银色" to "silver"), 3)
             }
             if (zd8) {
-                val presets = card(panel, "快速搭配 · 仅替换外饰与 STI 配件")
+                val presets = card(panel, "快速搭配 · 保留车漆和卡钳颜色")
                 val row = LinearLayout(this)
                 listOf("原车", "STI Sport", "type RS").forEachIndexed { i, name ->
                     row.addView(button(name) {

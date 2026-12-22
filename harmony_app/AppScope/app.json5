@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.brz.gauge.garage",
     "vendor": "BRZ Garage",
-    "versionCode": 617,
-    "versionName": "0.6.17",
+    "versionCode": 618,
+    "versionName": "0.6.18",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

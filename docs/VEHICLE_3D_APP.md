@@ -1,12 +1,14 @@
 # Android 3D 车辆集成
 
-车辆首页的新版与经典布局均使用 `Vehicle3DView`。Android 4.7.1-stage.3 与鸿蒙 0.6.17 共用离线渲染器。在「车辆设置 → 3D 车辆」开启首页 3D 显示。打开「明亮背景」可让 3D 展示区与页面同色并横向铺满页面，关闭后恢复深色卡片。背景设置在本机对两款车型通用。六种车色和亮面或哑光漆面按车型保存。分组设置也可从「设置 → 车辆 → 3D 车辆」直接进入。
+车辆首页的新版与经典布局均使用 `Vehicle3DView`。Android 4.7.1-wheel.4 与鸿蒙 0.6.18 共用离线渲染器。在「车辆设置 → 3D 车辆」开启首页 3D 显示。打开「明亮背景」可让 3D 展示区与页面同色并横向铺满页面，关闭后恢复深色卡片。背景设置在本机对两款车型通用。六种车色和亮面或哑光漆面按车型保存。分组设置也可从「设置 → 车辆 → 3D 车辆」直接进入。
 
 ## 可选配件（开发版）
 
-在「外饰」中可选改色后视镜壳，ZD8 还可改色或拆除鲨鱼鳍。在 ZD8 的「STI 配件」中可分别开关前格栅标、尾标和 18 英寸 15 辐轮毂。快速搭配只替换配件，保留车身颜色、漆面和车牌。配件按车型保存在本机，不随数据包迁移。
+在「外饰」中可选改色后视镜壳，开启「卡钳改色」可为前后轮选择同一颜色。再次开启时会恢复上次选色。ZD8 还可改色或拆除鲨鱼鳍。在 ZD8 的「STI 配件」中可分别开关前格栅标、尾标和 18 英寸 15 辐轮毂。快速搭配保留车身颜色、漆面、车牌和卡钳颜色。配件按车型保存在本机，不随数据包迁移。
 
-按[斯巴鲁中国 STI Sport 图册](https://www.subaru-china.cn/support/purchase/catalog/pdf/25SUBARU_BRZ_STI_Sport_Brochure.pdf?date=20240731#page=2)和[2025 款 type RS 手册](https://www.subaru-china.cn/models/stisport/brz/images/type_rs/pdf/25MY_BRZ_typeRS.pdf?date=20241210#page=2)校对黑色镜壳、黑色鲨鱼鳍和前后标识。轮毂参考 [STI 18 英寸轮毂](https://www.sti.jp/en/parts/subarubrz_zd/wheel/ST28100MF250/)建模。预设只组合上述配件，选装颜色与组合不代表特定市场或年款的原厂配置。
+两代车型的轮胎均带有四条纵向沟槽、胎肩横纹和胎壁压字。轮毂特写略微侧转，可同时看到胎面与卡钳。卡钳改色提供赛道红、明黄、橙色、竞速蓝、钛银和炭黑，关闭后 ZD8 恢复红色，ZC6 恢复银灰色。ZC6 的制动盘和卡钳是为弥补原模型缺失而补建的展示件。
+
+按[斯巴鲁中国 STI Sport 图册](https://www.subaru-china.cn/support/purchase/catalog/pdf/25SUBARU_BRZ_STI_Sport_Brochure.pdf?date=20240731#page=2)和[2025 款 type RS 手册](https://www.subaru-china.cn/models/stisport/brz/images/type_rs/pdf/25MY_BRZ_typeRS.pdf?date=20241210#page=2)校对黑色镜壳、黑色鲨鱼鳍和前后标识。前标按照片比例缩小并改用两个窄卡扣贴合格栅。轮毂参考 [STI 18 英寸轮毂](https://www.sti.jp/en/parts/subarubrz_zd/wheel/ST28100MF250/)建模。预设只组合上述配件，选装颜色与组合不代表特定市场或年款的原厂配置。
 
 `vehicle-trim.mjs` 按当前 GLB 的索引区间分离镜壳、天线、底座、原车轮芯及字标。替换模型时需重新校准这些区间、标识位置与轮轴坐标，并运行 `node --test tests/test_vehicle_trim.mjs` 核对拆装后恢复原始几何。
 

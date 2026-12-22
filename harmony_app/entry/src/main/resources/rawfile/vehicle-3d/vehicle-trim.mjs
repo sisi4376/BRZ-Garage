@@ -1,6 +1,7 @@
 // Calibrated for the two licensed GLBs listed in models/*/audit.json.
 // Index offsets are half-open triangle runs of welded, disconnected parts.
 // Keep stock rendering as the fallback if a new export changes the layout.
+import { caliperColors, installRunningGear } from './vehicle-tyres.mjs';
 import * as T from './vendor/three.module.js';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
 
@@ -23,6 +24,7 @@ export function trimOptions(key,value={}){
   value=value||{};
   const badges=value.front==='on'?(value.rear==='on'?'both':'front'):(value.rear==='on'?'rear':'none');
   return {
+    caliper:caliperColors.includes(value.caliper)?value.caliper:'stock',
     mirror:has(finishes,value.mirror)?value.mirror:'body',
     fin:zd&&(value.fin==='off'||has(finishes,value.fin))?value.fin:'body',
     badge:zd?(['both','front','rear'].includes(value.badge)?value.badge:badges):'none',
@@ -95,12 +97,17 @@ function emblem(width,depth){
 function badge(rear){
   const g=new T.Group();
   g.name=rear?'sti-rear':'sti-front';
-  const width=rear ? .095 : .106;
+  const width=rear ? .095 : .078;
   const ink=metal('#ed114c',.28,.27);
   ink.emissive.set('#920323');ink.emissiveIntensity=.42;
   if(!rear){
-    add(g,new T.BoxGeometry(.113,.043,.009),metal('#0e1116',.18,.5),'carrier').position.z=-.005;
-    g.position.set(.322,.335,2.064);g.rotation.y=.246;
+    // The emblem clips to the lower grille bar. Leave the gaps between
+    // the letters open, so the grille remains visible at oblique angles.
+    g.position.set(.343,.346,2.057);g.rotation.y=.246;
+    const clip=metal('#15191e',.08,.55);
+    for(const x of [-.018,.0075]){
+      add(g,new T.BoxGeometry(.003,.006,.009),clip,'clip').position.set(x,-.014,-.0045);
+    }
   }else{
     g.position.set(.255,.708,-2.020);
     g.rotation.order='YXZ';g.rotation.y=Math.PI-.197;g.rotation.x=-.10;
@@ -185,9 +192,11 @@ export function installTrim(root,key,paint){
   extras.name='exterior';
   extras.scale.setScalar(1/root.scale.x);
   root.add(extras);
+  const setCaliper=installRunningGear(root,key);
   let front,rear,rims;
   function render(value){
     const t=trimOptions(key,value);
+    setCaliper(t.caliper);
     for(const part of ['mirror','fin'])for(const mesh of parts[part]){
       mesh.visible=t[part]!=='off';
       if(!mesh.visible)continue;

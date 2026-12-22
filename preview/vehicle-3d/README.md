@@ -16,7 +16,7 @@
 - 作者主页：https://sketchfab.com/Car2022 （当前显示名 Mona x Supercars；ZD8 下载包署名为 GT Cars: Hyperspeed）
 - 许可：https://creativecommons.org/licenses/by/4.0/
 
-修改说明：移除不可见辅助线/透明占位面、将 glTF 和贴图合并为 GLB、在运行时按统一比例居中、替换独立车漆材质并添加前后立体车牌和可选外饰。未进行减面，不代表已完成手机性能优化；尤其 ZD8 正式接入前仍需减少面数、压缩资源并实机验证。未对第三方模型的实车尺寸精度作保证。
+修改说明：移除不可见辅助线/透明占位面、将 glTF 和贴图合并为 GLB、在运行时按统一比例居中、替换独立车漆材质并添加前后立体车牌、轮胎花纹、卡钳改色和可选外饰。未进行减面，不代表已完成手机性能优化；尤其 ZD8 正式接入前仍需减少面数、压缩资源并实机验证。未对第三方模型的实车尺寸精度作保证。
 
 重新打包：`python preview/vehicle-3d/prepare_models.py zd8 zc6`。原始资源保留在 `models/<车型>/original`，脚本不会修改原始文件。
 

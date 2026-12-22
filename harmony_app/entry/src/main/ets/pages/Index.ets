@@ -1361,7 +1361,7 @@ struct Index {
   private paintValue(key:string):string {
     if(key==='tab')return this.appearanceTab;
     if(key!=='color'&&key!=='finish'){
-      return this.trimData()[key]||(key==='mirror'||key==='fin'?'body':key==='wheel'?'stock':'off');
+      return this.trimData()[key]||(key==='mirror'||key==='fin'?'body':(key==='wheel'||key==='caliper')?'stock':'off');
     }
     return String(pref(this.snapshot,'appearance.'+this.model()+'_'+key,key==='color'?'#155dcc':'gloss'));
   }
@@ -1386,7 +1386,7 @@ struct Index {
   }
   @Builder private paintChoice(key:string,title:string,value:string){
     Row({space:5}){
-      if(key==='color'){Circle().width(17).height(17).fill(value).border({width:1,color:'#24162B44'})}
+      if(key==='color'||key==='caliper'){Circle().width(17).height(17).fill(value).border({width:1,color:'#24162B44'})}
       Text(title).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.paintValue(key)===value?readable(COLORS[0]):INK)
     }.height(50).layoutWeight(1).justifyContent(FlexAlign.Center).borderRadius(13)
       .backgroundColor(this.paintValue(key)===value?soften(COLORS[0]):'#F5F7FA')
@@ -1404,6 +1404,20 @@ struct Index {
   @Builder private trimSettings(){
     if(this.appearanceTab==='exterior'){
       Column(){
+        this.switchRow('vehicle','卡钳改色','前后轮同步，关闭后恢复默认颜色',COLORS[0],()=>this.paintValue('caliper')!=='stock',
+          (v:boolean)=>this.toggleTrim('caliper',v,'stock','#f2af17'))
+        if(this.paintValue('caliper')!=='stock'){
+          Row({space:6}){
+            this.paintChoice('caliper','赛道红','#bc1513')
+            this.paintChoice('caliper','明黄','#f2af17')
+            this.paintChoice('caliper','橙色','#ed6017')
+          }.width('100%').padding({bottom:6})
+          Row({space:6}){
+            this.paintChoice('caliper','竞速蓝','#165cc7')
+            this.paintChoice('caliper','钛银','#a4adb6')
+            this.paintChoice('caliper','炭黑','#25292f')
+          }.width('100%').padding({bottom:12})
+        }
         this.switchRow('vehicle','改色后视镜壳','拆下后随车身颜色',COLORS[0],()=>this.paintValue('mirror')!=='body',
           (v:boolean)=>this.toggleTrim('mirror',v,'body','black'))
         if(this.paintValue('mirror')!=='body'){this.trimShade('mirror')}
@@ -1432,7 +1446,7 @@ struct Index {
     }
     if(this.model()==='ZD8'){
       Column({space:8}){
-        Text('快速搭配 · 仅替换外饰与 STI 配件').fontSize(13).fontColor(MUTED)
+        Text('快速搭配 · 保留车漆和卡钳颜色').fontSize(13).fontColor(MUTED)
         Row({space:6}){
           this.paintChoice('preset','原车','0')
           this.paintChoice('preset','STI Sport','1')

@@ -73,7 +73,7 @@ export class VehicleCamera {
     }
     if(wheel(name)){
       const [side,end]=wheels[name], hubs=this.wheelCenters;
-      return {yaw:side*(halfPi-end*.24),pitch:.115,distance:3.42,
+      return {yaw:side*(halfPi-end*.5),pitch:.115,distance:3.42,
         target:[side*.855,hubs.height+.018,end>0?hubs.front:hubs.rear],detail:1};
     }
     if(name==='grille'||name==='trunk'){
