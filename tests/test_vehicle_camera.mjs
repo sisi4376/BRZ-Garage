@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { VehicleCamera, pinchDirection } from '../preview/vehicle-3d/vehicle-camera.mjs';
+import { VehicleCamera, pinchDirection, stageBuffer, detailFrame, detailProjection } from '../preview/vehicle-3d/vehicle-camera.mjs';
 
 for (const embedded of [true,false]) {
   test(`overview stays centered, including after a plate closeup (embedded=${embedded})`,()=>{
@@ -341,5 +341,43 @@ test('the roof rotates at constant projected length and leaves room for the rows
     pinch(c,1);assert.equal(c.stageHeight(w,h),previous);
     pinch(c,-1);assert.equal(c.roofAxis,'nose');
     c.setActive(false);c.setActive(true);assert.equal(c.stageHeight(w,h),h);
+  }
+});
+
+test('light detail fits one buffer from horizontal to upright roof, header excluded from page height',()=>{
+  const camera=new VehicleCamera(true);
+  for(const w of [320,390,430,768]){
+    const h=Math.max(188,Math.min(224,Math.round(w*.54)));
+    const roof=camera.roofLength(w,h);
+    assert.equal(stageBuffer(w,h,roof,false,0),Math.max(h,Math.ceil(roof/.84)));
+    for(const header of [0,94,120]){
+      const buffer=stageBuffer(w,h,roof,true,header);
+      assert.ok(buffer<=520+header);
+      assert.deepEqual(detailFrame(w,h,buffer,header,0),{pad:0,rise:0,pageHeight:h,height:h});
+      for(const original of [h,Math.round(roof/.84)]){
+        let previous=original;
+        for(const amount of [.001,.25,.5,.75,1]){
+          const frame=detailFrame(w,original,buffer,header,amount);
+          assert.ok(frame.pageHeight>=previous && frame.height<=buffer);
+          assert.equal(frame.height-frame.pageHeight,header);
+          assert.equal(frame.pageHeight-original,2*frame.pad);
+          previous=frame.pageHeight;
+        }
+      }
+    }
+  }
+  assert.deepEqual(detailFrame(390,211,640,120,1),{pad:55,rise:120,pageHeight:321,height:441});
+});
+
+test('extending the projection behind the header preserves focal length and the original centre',()=>{
+  for(const shift of [-.12,0,.09]){
+    const fov=30;
+    assert.deepEqual(detailProjection(fov,shift,211,211,0),{fov,shiftY:shift});
+    for(const rise of [0,94,120]){
+      const height=321+rise;
+      const next=detailProjection(fov,shift,211,height,rise);
+      assert.ok(Math.abs(Math.tan(next.fov*Math.PI/360)*211-Math.tan(fov*Math.PI/360)*height)<1e-9);
+      assert.ok(Math.abs(next.shiftY*height-shift*211-rise)<1e-9);
+    }
   }
 });

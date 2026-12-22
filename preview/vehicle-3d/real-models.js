@@ -3,7 +3,7 @@ import * as T from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { finishModel } from './vehicle-finish.mjs';
 import { installTrim, trimOptions } from './vehicle-trim.mjs';
-import { VehicleCamera, pinchDirection } from './vehicle-camera.mjs';
+import { VehicleCamera, pinchDirection, stageBuffer, detailFrame, detailProjection } from './vehicle-camera.mjs';
 import { createPlates, plateMount } from './vehicle-plate.mjs';
 (() => {
   'use strict';
@@ -268,7 +268,30 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   },{passive:false});
   // Keep one drawing buffer for the entire turn. Only the visible viewport
   // and the space reserved by the host change, never the GL allocation per frame.
-  let width=0,baseHeight=0,compact=0,bufferHeight=0,extra=0;
+  let width=0,baseHeight=0,compact=0,bufferHeight=0,extra=0,header=0;
+  const fade=[[0,0],[.16,.04],[.32,.18],[.5,.5],[.68,.82],[.84,.96],[1,1]];
+  const stop=(alpha,y)=>'rgba(0,0,0,'+alpha.toFixed(4)+') '+y.toFixed(2)+'px';
+  let maskKey='';
+  function detailMask({height,rise,pad},amount){
+    const level=rise?Math.round(350*amount)/1000:0;
+    const key=rise||pad?[height,rise,pad,level].join('/'):'';
+    if(maskKey===key)return;
+    maskKey=key;
+    const canvas=renderer.domElement;
+    // Fade more behind the title, model and odometer. Keep the vehicle's
+    // actual silhouette in the clear space to the right of the text.
+    const guard=rise?'radial-gradient(ellipse 217px '+(.867*rise)+'px at 26px '+(.392*rise)+
+      'px,rgba(0,0,0,.14),rgba(0,0,0,.17) 42%,rgba(0,0,0,.34) 62%,rgba(0,0,0,.79) 85%,black)':'none';
+    canvas.style.webkitMaskImage=canvas.style.maskImage=guard;
+    let mask='none';
+    if(key){
+      const crown=rise?fade.map(([t,v])=>stop(level*v,rise*(.06+.39*t))):[];
+      const top=fade.map(([t,v])=>stop(level+(1-level)*v,rise*.87+t*(rise*.13+pad)));
+      const bottom=fade.map(([t,v])=>stop(v,height-pad*t)).reverse();
+      mask='linear-gradient(to bottom,'+crown.concat(top,bottom).join(',')+')';
+    }
+    viewport.style.webkitMaskImage=viewport.style.maskImage=mask;
+  }
   function expand(value){
     if(value===extra)return;
     extra=value;
@@ -277,13 +300,15 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     else if(embedded && parent!==window)parent.postMessage({vehicleExtra:extra},location.origin);
   }
   function resize(){
-    const w=viewport.clientWidth,base=viewport.clientHeight-extra;
+    const w=viewport.clientWidth,base=viewport.clientHeight-extra-header;
     // Let the full-width studio grow with the car. Always derive this from
     // the original host height, never from an already expanded roof view.
     const h=embedded && state.lightStage ? Math.max(base,Math.min(224,Math.round(w*.54))) : base;
-    if(!w||base<=0 || (w===width && h===compact && base===baseHeight))return;
+    if(!w||base<=0)return;
+    const buffer=stageBuffer(w,h,orbit.roofLength(w,h),embedded && state.lightStage,header);
+    if(w===width && h===compact && base===baseHeight && bufferHeight===buffer)return;
     width=w;baseHeight=base;compact=h;
-    bufferHeight=Math.max(h,Math.ceil(orbit.roofLength(w,h)/.84));
+    bufferHeight=buffer;
     renderer.setSize(w,bufferHeight);
     frameDirty=true;
   }
@@ -295,11 +320,17 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     orbit.advance(time);
     if(plateDisplay.group.visible)plateDisplay.setView(orbit);
     frameDirty=false;
-    const height=orbit.stageHeight(width,compact);
-    expand(height-baseHeight);
-    renderer.setViewport(0,bufferHeight-height,width,height);
+    const original=orbit.stageHeight(width,compact);
+    const amount=embedded && state.lightStage ? orbit.detail : 0;
+    const frame=detailFrame(width,original,bufferHeight,header,amount);
+    const {height,rise,pageHeight}=frame;
+    expand(pageHeight-baseHeight);
+    detailMask(frame,amount);
+    renderer.setViewport(0,bufferHeight-header-pageHeight,width,height);
     camera.aspect=width/height;
-    const {up,fov,shiftX,shiftY}=orbit.framing(camera.aspect,width/compact);
+    const base=orbit.framing(width/original,width/compact);
+    const {up,shiftX}=base;
+    const {fov,shiftY}=detailProjection(base.fov,base.shiftY,original,height,rise);
     // The light preview floor needs less occlusion. Fade the tyre patches
     // under the body as the view rises above the roof.
     floor.strength.value=(embedded && !state.lightStage ? 1 : .57)*(.42+.58*up[1]);
@@ -323,7 +354,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   function setActive(value){
     if(active===!!value)return;
     active=!!value;orbit.setActive(active);pointers.clear();pinch=swipe=null;wheelSum=0;
-    if(!active){expand(0);selectView('front');}
+    if(!active){expand(0);detailMask({height:0,rise:0,pad:0},0);selectView('front');}
     frameDirty=true;renderer.setAnimationLoop(active?render:null);
   }
 
@@ -455,6 +486,8 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     window.BrzVehicle={
       apply(value){
         state.lightStage=!!value.lightStage;
+        header=state.lightStage?Math.round(Math.max(0,Math.min(120,Number(value.headerSpace)||0))):0;
+        viewport.style.setProperty('--header',header+'px');
         viewport.classList.toggle('light',state.lightStage);
         if(value.stageHeight>0){
           viewport.style.setProperty('--compact',value.stageHeight+'px');

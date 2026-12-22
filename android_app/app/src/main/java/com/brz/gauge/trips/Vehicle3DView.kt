@@ -29,6 +29,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
     private val surface = FrameLayout(context)
     private var render3D = true
     private var compactHeight = 0
+    private var headerSpace = 0
     private var stageActive = false
     private val status = TextView(context).apply {
         text = "正在加载 3D 车辆…"
@@ -53,6 +54,22 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
         surface.addView(fallback, LayoutParams(-1, -1))
         addView(status, LayoutParams(-1, dp(24), Gravity.TOP))
         status.setOnClickListener { if (!loaded) { releaseWeb(); startWeb() } }
+    }
+
+    // The transparent top strip sits behind native labels. The strip is
+    // outside the gesture area, and a loading image stays in the normal slot.
+    fun setHeaderSpace(heightDp: Int) {
+        if (headerSpace == heightDp) return
+        headerSpace = heightDp
+        (fallback.layoutParams as LayoutParams).topMargin = dp(headerSpace)
+        (status.layoutParams as LayoutParams).topMargin = dp(headerSpace)
+        web?.layoutParams?.height = dp(520 + headerSpace)
+        requestLayout()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && event.y < dp(headerSpace)) return false
+        return super.dispatchTouchEvent(event)
     }
 
     fun setVehicleArtwork(bitmap: Bitmap?, vehicleModel: SupportedVehicleModel) {
@@ -113,6 +130,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
         if (!ready || !render3D) return
         val payload = JSONObject().apply {
             put("stageHeight", (compactHeight / resources.displayMetrics.density).roundToInt())
+            put("headerSpace", headerSpace)
             put("lightStage", prefs.getBoolean(LIGHT_STAGE, false))
             put("model", model.bodyName.lowercase(Locale.ROOT))
             put("color", prefs.getString(key("color"), "#155dcc"))
@@ -197,7 +215,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
             }
             // The 3D surface stays allocated. Only its clipping parent and the
             // rows below it move during a roof rotation.
-            surface.addView(target, LayoutParams(-1, dp(520), Gravity.TOP))
+            surface.addView(target, LayoutParams(-1, dp(520 + headerSpace), Gravity.TOP))
             target.loadUrl("$ORIGIN/vehicle-3d/app.html")
             postDelayed(timeout, 45_000)
         } catch (_: RuntimeException) { showFallback() }
@@ -212,7 +230,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
     private var presentationActive = true
     private fun resizeStage(extra: Int) {
         val params = layoutParams ?: return
-        val height = (compactHeight + dp(extra.coerceIn(0, 340))).coerceAtMost(dp(520))
+        val height = dp(headerSpace) + (compactHeight + dp(extra.coerceIn(0, 340))).coerceAtMost(dp(520))
         if (compactHeight <= 0 || params.height == height) return
         params.height = height
         requestLayout()
@@ -239,7 +257,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         // The same view moves between the home card and the settings preview.
-        compactHeight = layoutParams.height
+        compactHeight = layoutParams.height - dp(headerSpace)
         if (render3D && web == null) startWeb() else {
             sendState()
             setActive(render3D)

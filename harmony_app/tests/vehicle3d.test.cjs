@@ -56,11 +56,12 @@ test('switching stage color preserves the car and reserves no gesture row',async
  const updates=[];
  view.run=script=>updates.push(JSON.parse(script.slice(script.indexOf('(')+1,-1)));
  await view.sendState();
- view.lightStage=true;await view.sendState();
- view.lightStage=false;await view.sendState();
+ view.lightStage=true;view.headerSpace=120;await view.sendState();
+ view.lightStage=false;view.headerSpace=0;await view.sendState();
  assert.equal(updates[0].lightStage,false);
  assert.equal(updates[0].stageHeight,224);
- assert.deepEqual(updates[1],{...updates[0],lightStage:true});
+ assert.equal(updates[0].headerSpace,0);
+ assert.deepEqual(updates[1],{...updates[0],lightStage:true,headerSpace:120});
  assert.deepEqual(updates[2],updates[0]);
  const html=fs.readFileSync(raw+'/vehicle-3d/app.html','utf8');
  assert.doesNotMatch(html,/id="(guide|pose|hint|focus)"/);

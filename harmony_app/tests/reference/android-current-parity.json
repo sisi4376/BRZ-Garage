@@ -1,9 +1,9 @@
 {
-  "android": "4.7.1-detail.6",
-  "harmony": "0.6.20",
+  "android": "4.7.1-studio.7",
+  "harmony": "0.6.21",
   "firmware": "4.1.8-beta.1",
   "files": {
-    "android_app/app/build.gradle.kts": "8d18b9ecf774b5aaba4edacd148e4ee5c4a978760939ede8a3473dab6a37eac5",
+    "android_app/app/build.gradle.kts": "df1406097aea5e564818b405445b84a47d744bb12fec9e2c5d1c9f6be1f1302b",
     "android_app/app/src/main/assets/firmware/latest.json": "adf3aa685a67d6023f888e17d41ca75934fdc69ebd3ba7d91812a7a1247cd8d2",
     "android_app/app/src/main/assets/gauge-pages/index.html": "a879f055a75ccce0a5fbfcab8280168bbe0608f6ff9ebd7589ee250c51311306",
     "android_app/app/src/main/assets/gauge-pages/lvgl-0.png": "8c8c66bf52b15497128c3deb9010b30443e1cdb67c34f7388460a1a0d0b73515",
@@ -60,7 +60,7 @@
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlateGenerator.kt": "33362feb6f435ae372c92fb15e1f5b056436f93c3824520c413cfcc37893cb44",
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlateGeneratorActivity.kt": "2414f1b14e2f705162080a2c321b46ae74c577129e480a225e36fd4e70682d4f",
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlatePreviewView.kt": "327366518d54c6e482d4df5b134011f49624ed1f6780b12699da49cd0a3f75a1",
-    "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt": "3683374ca5eb01c8e689634c065f7daa940dea5c5043183e9fc1dd2e1632de11",
+    "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt": "c68afdea23d0c0f5a6592e1621835d8a5fe1a9b84552246eb9f46855062d029d",
     "android_app/app/src/main/java/com/brz/gauge/trips/MaintenanceSchedule.kt": "3160ab6c656393f6d810738552bef5c643c790f72b7eafc15363ca5415db6ca0",
     "android_app/app/src/main/java/com/brz/gauge/trips/MileageEstimator.kt": "b175c44caaae8c5bc2388ac661c60ed34bffd714b291b41657183e5b29dbf47f",
     "android_app/app/src/main/java/com/brz/gauge/trips/NotificationPreferences.kt": "ebcd50da440436aceb6b6755589537e919cb1fac150cfbaa875f455ac475d4b3",
@@ -83,7 +83,7 @@
     "android_app/app/src/main/java/com/brz/gauge/trips/TripRecord.kt": "3081196e22f05d4fa4fc6ce30fe25d3c3bf52fd3ef6059c882c9ead139c5ec7d",
     "android_app/app/src/main/java/com/brz/gauge/trips/TripSyncService.kt": "3abedae6ba95917e0715f86c8b81da56f3496216797f185fe157f1797cbe574b",
     "android_app/app/src/main/java/com/brz/gauge/trips/UserNotice.kt": "c449ccf38f6fa88140496b0257dce23fc4f812fa51013f343387be869de14a1b",
-    "android_app/app/src/main/java/com/brz/gauge/trips/Vehicle3DView.kt": "c59c35552b1acaf60b2e549c45577e5eaf22abc93b7612192592f51bb3ea13bb",
+    "android_app/app/src/main/java/com/brz/gauge/trips/Vehicle3DView.kt": "31db388cd64c987fdeba1c2e7b564653e75ceb1eb9e0a143b38d22ab0fe12133",
     "android_app/app/src/main/java/com/brz/gauge/trips/VehicleDisplayName.kt": "edb2224e0c45506fc76b1d71ad097d0869f4d4e092cd2bb5c9c46ea5c9bfdbed",
     "android_app/app/src/main/java/com/brz/gauge/trips/VehicleHeroView.kt": "92df8b9799df20f3b23c99d944b27cc9f295825ba31580cc681ee7598e33aa50",
     "android_app/app/src/main/java/com/brz/gauge/trips/VehicleRegistration.kt": "661db970c18a93583d0965e70324f781d77d66b067e0bf949fea3af0d793983a",
@@ -195,6 +195,13 @@
     "scope": "Android 4.7.1-detail.6 and HarmonyOS 0.6.20",
     "changes": [
       "Both apps bundle matching brake and exterior geometry modules for ZD8 and ZC6. The Android change adds these two files to the asset list and bumps the development version."
+    ]
+  },
+  "studioReview": {
+    "scope": "Android 4.7.1-studio.7 and HarmonyOS 0.6.21. Builds and Android emulator preview.",
+    "changes": [
+      "Both home layouts extend light 3D details behind the native header at up to 35% opacity with extra fading under text. Settings keep the fade below the controls.",
+      "Both platforms share a fixed drawing buffer and projection that preserve detail scale and dark presentation."
     ]
   }
 }

@@ -6,11 +6,12 @@
 main{max-width:430px;margin:auto;padding:20px}h1{font-size:25px;margin:6px 0}small{color:#758499;font-size:11px}
 .notice{font-size:11px;color:#62748c;margin:0 0 18px}.model{display:flex;justify-content:space-between;align-items:center;margin:16px 0}select{border:1px solid #ccd5e0;border-radius:8px;padding:7px;background:white}
 .hero{background:linear-gradient(135deg,#253246,#0f1520);border-radius:24px;padding:14px 18px 17px;box-shadow:0 2px 6px #22324a14;color:white}
+.heading{position:relative;z-index:1;height:120px;padding-top:9px;pointer-events:none}.odometer{font-size:13px;font-weight:600;margin-top:9px}
 header{display:flex;align-items:center;justify-content:space-between;gap:10px}
 header span{font-size:11px;background:#e6eaf0;padding:6px 11px;border-radius:16px;color:#516072}
-iframe{display:block;width:100%;height:188px;border:0;background:transparent;margin-top:2px}
-.hero.light{background:transparent;box-shadow:none;color:inherit;padding:0 0 17px}
-.hero.light iframe{width:calc(100% + 40px);margin-inline:-20px}
+iframe{display:block;width:100%;height:calc(188px + var(--extra,0px));border:0;background:transparent;margin-top:2px}
+.hero.light{display:flow-root;margin-top:-120px;background:transparent;box-shadow:none;color:inherit;padding:0 0 17px}
+.hero.light iframe{height:calc(308px + var(--extra,0px));width:calc(100% + 40px);margin-inline:-20px}
 .hero.light+.cards{display:block;margin:0}
 .hero.light+.cards>div{background:none;border-radius:0;border-top:1px solid #dae0e8;padding:16px 0;font-size:14px}
 .hero.light .dim{color:#6d7784}
@@ -23,9 +24,10 @@ dialog{width:320px;border:0;border-radius:20px;padding:22px;color:#202d40}dialog
 .colors button::before{content:"";display:inline-block;width:12px;height:12px;background:var(--color);border-radius:50%;margin-right:8px;box-shadow:0 0 0 1px #314f711a}
 </style></head><body><main>
 <p class="notice">App 集成布局预览 · 同一套 3D 渲染器 · 非手机实拍</p>
-<header><h1>我的 BRZ</h1><span>○　仪表离线</span></header><small id="subtitle">SUBARU / ZD8 · 6MT</small>
+
 <div class="model"><span>车辆型号</span><select id="model" aria-label="车型"><option value="zd8">BRZ ZD8 · 第二代</option><option value="zc6">BRZ ZC6 · 第一代</option></select></div>
 <button id="settings">车辆设置　·　3D 车辆　›</button>
+<div class="heading"><header><h1>我的 BRZ</h1><span>○　仪表离线</span></header><small id="subtitle">SUBARU / ZD8 · 6MT</small><div class="odometer">42,012 km</div></div>
 <section class="hero" id="vehicle-page">
 <iframe src="app.html" id="car" title="App 内嵌 3D 车辆"></iframe>
 <img id="flat-car" alt="原版 2D 车辆图片" style="display:none;width:100%;height:228px;object-fit:contain" src="../../android_app/app/src/main/res/drawable-nodpi/brz_zd8_hero.png">
@@ -36,4 +38,4 @@ dialog{width:320px;border:0;border-radius:20px;padding:22px;color:#202d40}dialog
 <dialog id="palette"><strong>3D 车辆</strong><label><input type="checkbox" id="show-3d" checked> 显示 3D 车辆</label>
 <label><input type="checkbox" id="light-stage"> 明亮背景</label>
 <strong>车身颜色</strong><div class="colors"></div><label><input type="checkbox" id="satin"> 哑光车漆</label><label><input type="checkbox" id="show-plate" checked> 显示演示车牌</label><button class="close">完成</button></dialog>
-</main><script src="app-preview.js?v=471-swipe5"></script></body></html>
+</main><script src="app-preview.js?v=471-studio7"></script></body></html>

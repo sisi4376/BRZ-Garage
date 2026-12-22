@@ -7,7 +7,7 @@ import { plateGlyphLeft } from '../core/PlateLayout';
 
 interface GlyphLayer { path: string; cutout: boolean; }
 interface GlyphTable { glyphs: Record<string, GlyphLayer[]>; }
-interface VehiclePayload { model: string; color: string; finish: string; trim: Record<string,string>; plate: string; visible: boolean; plateUrl: string; stageHeight: number; lightStage: boolean; }
+interface VehiclePayload { model: string; color: string; finish: string; trim: Record<string,string>; plate: string; visible: boolean; plateUrl: string; stageHeight: number; lightStage: boolean; headerSpace: number; }
 const compactHeight: number = 224;
 class VehicleHost {
   onReady: () => void = () => {};
@@ -27,6 +27,7 @@ export struct Vehicle3D {
   @Prop @Watch('sendState') trimJson: string = '{}';
   @Prop @Watch('sendState') finish: string = 'gloss';
   @Prop @Watch('sendState') lightStage: boolean = false;
+  @Prop @Watch('sendState') headerSpace: number = 0;
   @State private loaded: boolean = false;
   @State private failed: boolean = false;
   @State private mounted: boolean = true;
@@ -82,7 +83,7 @@ export struct Vehicle3D {
       this.renderedPlate = plate;
       this.renderedUrl = url;
     }
-    const value: VehiclePayload = { model: this.model.toLowerCase(), color: this.color, finish: this.finish, trim: JSON.parse(this.trimJson) as Record<string,string>, plate, visible: !!this.renderedUrl, plateUrl: this.renderedUrl, stageHeight: compactHeight, lightStage: this.lightStage };
+    const value: VehiclePayload = { model: this.model.toLowerCase(), color: this.color, finish: this.finish, trim: JSON.parse(this.trimJson) as Record<string,string>, plate, visible: !!this.renderedUrl, plateUrl: this.renderedUrl, stageHeight: compactHeight, lightStage: this.lightStage, headerSpace: this.headerSpace };
     this.run('window.BrzVehicle?.apply(' + JSON.stringify(value) + ')');
   }
   private intercept(url: string): WebResourceResponse {
@@ -109,7 +110,7 @@ export struct Vehicle3D {
   build() {
     Column() {
       Stack() {
-        if (!this.loaded || this.failed) { VehicleArtwork({ model: this.model, plate: this.plate }) }
+        if (!this.loaded || this.failed) { VehicleArtwork({ model: this.model, plate: this.plate }).margin({top:this.headerSpace}) }
         if (this.mounted) {
           Web({ src: 'https://brz.local/vehicle-3d/app.html', controller: this.controller })
             .javaScriptAccess(true).domStorageAccess(false).fileAccess(false).onlineImageAccess(false)
@@ -121,7 +122,7 @@ export struct Vehicle3D {
             .onVisibleAreaChange([0,1], (visible: boolean) => this.run('window.BrzVehicle?.setActive('+visible+')'))
         }
         if (!this.loaded || this.failed) { Text(this.failed?'3D 暂不可用 · 点击重试':'正在加载 3D 车辆…').fontSize(11).fontColor(this.lightStage?'#455365':'#CEDBEA').onClick(() => this.retry()) }
-      }.width('100%').height(compactHeight + (this.loaded && !this.failed ? this.extra : 0))
+      }.width('100%').height(this.headerSpace + compactHeight + (this.loaded && !this.failed ? this.extra : 0))
     }.width('100%')
   }
 }

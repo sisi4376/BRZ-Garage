@@ -736,6 +736,14 @@ class MainActivity : Activity() {
         get() = state.show3DVehicle && getSharedPreferences("vehicle_appearance", MODE_PRIVATE)
             .getBoolean(Vehicle3DView.LIGHT_STAGE, false)
 
+    // Keep native text above the extended image. Only the non-overlapping
+    // part of the WebView contributes to the page's measured height.
+    private fun vehicleHeaderSpace(body: LinearLayout, light: Boolean): Int {
+        if (!light) return 0
+        for (i in 0 until body.childCount) body.getChildAt(i).translationZ = 1f
+        return if (state.odometerDisplayEnabled) 120 else 94
+    }
+
     private fun vehicleBackground(light: Boolean) = if (light) rounded(pageColor, 24)
         else GradientDrawable(GradientDrawable.Orientation.TL_BR,
             intArrayOf(Color.rgb(37, 50, 70), Color.rgb(15, 21, 32))).apply { cornerRadius = dp(24).toFloat() }
@@ -804,9 +812,11 @@ class MainActivity : Activity() {
             setPadding(dp(18), if (light) 0 else dp(14), dp(18), dp(17))
             if (!light) elevation = dp(2).toFloat()
         }
-        add(body, hero, if (light) 8 else 17)
+        val headerSpace = vehicleHeaderSpace(body, light)
+        add(body, hero, if (light) 8 - headerSpace else 17)
         val heroView = (homeVehicleHero ?: Vehicle3DView(this)).apply {
             (parent as? android.view.ViewGroup)?.removeView(this)
+            setHeaderSpace(headerSpace)
             set3DEnabled(state.show3DVehicle)
             loadVehicleHero(this, model)
             showInstalledPlate(
@@ -815,7 +825,7 @@ class MainActivity : Activity() {
             )
         }
         homeVehicleHero = heroView
-        hero.addView(heroView, LinearLayout.LayoutParams(-1, dp(if (state.show3DVehicle) 188 else 228)).apply {
+        hero.addView(heroView, LinearLayout.LayoutParams(-1, dp(if (state.show3DVehicle) 188 else 228) + dp(headerSpace)).apply {
             topMargin = dp(2); bottomMargin = dp(if (state.show3DVehicle) 8 else 1)
         })
         layoutVehicleStage(body, hero, heroView, light, if (light) 0 else 18)
@@ -913,9 +923,11 @@ class MainActivity : Activity() {
             background = vehicleBackground(light)
             setPadding(dp(22), if (light) 0 else dp(20), dp(22), dp(20))
         }
-        add(body, hero, if (light) 8 else 22)
+        val headerSpace = vehicleHeaderSpace(body, light)
+        add(body, hero, if (light) 8 - headerSpace else 22)
         val heroView = (homeVehicleHero ?: Vehicle3DView(this)).apply {
             (parent as? android.view.ViewGroup)?.removeView(this)
+            setHeaderSpace(headerSpace)
             set3DEnabled(state.show3DVehicle)
             loadVehicleHero(this, model)
             showInstalledPlate(
@@ -924,7 +936,7 @@ class MainActivity : Activity() {
             )
         }
         homeVehicleHero = heroView
-        hero.addView(heroView, LinearLayout.LayoutParams(-1, dp(if (state.show3DVehicle) 188 else 228)).apply {
+        hero.addView(heroView, LinearLayout.LayoutParams(-1, dp(if (state.show3DVehicle) 188 else 228) + dp(headerSpace)).apply {
             topMargin = dp(4)
             bottomMargin = dp(if (state.show3DVehicle) 8 else 4)
         })
@@ -4322,6 +4334,7 @@ class MainActivity : Activity() {
         if (state.show3DVehicle) {
             val preview = homeVehicleHero ?: Vehicle3DView(this).also { homeVehicleHero = it }
             (preview.parent as? ViewGroup)?.removeView(preview)
+            preview.setHeaderSpace(0)
             preview.set3DEnabled(true)
             loadVehicleHero(preview, model)
             preview.showInstalledPlate(state.customLicensePlate?.let { LicensePlateGenerator.parse(it).plate },

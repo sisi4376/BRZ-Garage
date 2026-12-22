@@ -12,8 +12,8 @@ body{font:12px system-ui,sans-serif;color:#d8e5f5;user-select:none;-webkit-user-
 canvas{display:block;touch-action:none}
 #loading{position:absolute;inset:0;display:grid;place-items:center;color:#cfdded;font:12px sans-serif}
 #loading[hidden]{display:none}
-#viewport.light,#viewport.light.closeup{background:none;border-radius:0}
-#viewport.light #loading{color:#455365}
+#viewport.light,#viewport.light.closeup{background:none;border-radius:0;height:calc(var(--compact,188px) + var(--extra,0px) + var(--header,0px))}
+#viewport.light #loading{color:#455365;top:var(--header,0px)}
 @media(prefers-reduced-motion:no-preference){#viewport{transition:border-radius .4s}#viewport.closeup{border-radius:20px}}
 </style>
 </head>
@@ -27,6 +27,6 @@ canvas{display:block;touch-action:none}
 <input id="plate-text"><select id="plate-style"><option value="blue">蓝牌</option></select><input id="plate-visible" type="checkbox">
 <button id="reset"></button>
 </div>
-<script type="module" src="real-models.js?v=471-detail6"></script>
+<script type="module" src="real-models.js?v=471-studio7"></script>
 </body>
 </html>

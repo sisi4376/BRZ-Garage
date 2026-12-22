@@ -9,13 +9,13 @@ lightStage.onchange=()=>{
 window.addEventListener('message',event=>{
   if(event.source!==car.contentWindow || event.origin!==location.origin)return;
   const extra=event.data?.vehicleExtra;
-  if(Number.isInteger(extra) && extra>=0 && extra<=400)car.style.height=(188+extra)+'px';
+  if(Number.isInteger(extra) && extra>=0 && extra<=400)car.style.setProperty('--extra',extra+'px');
 });
 let color='#155dcc';
 function apply(){
   for(const b of palette.querySelectorAll('.colors button'))b.setAttribute('aria-pressed',String(b.dataset.color===color));
   document.getElementById('vehicle-page').classList.toggle('light',show3D.checked && lightStage.checked);
-  car.contentWindow.BrzVehicle?.apply({model:picker.value,color,lightStage:lightStage.checked,finish:document.getElementById('satin').checked?'satin':'gloss',plate:'粤B·12345',visible:document.getElementById('show-plate').checked});
+  car.contentWindow.BrzVehicle?.apply({model:picker.value,color,lightStage:lightStage.checked,headerSpace:lightStage.checked?120:0,finish:document.getElementById('satin').checked?'satin':'gloss',plate:'粤B·12345',visible:document.getElementById('show-plate').checked});
   document.getElementById('subtitle').textContent=`SUBARU / ${picker.value.toUpperCase()} · 6MT`;
   document.getElementById('flat-car').src=`../../android_app/app/src/main/res/drawable-nodpi/brz_${picker.value}_hero.png`;
 }

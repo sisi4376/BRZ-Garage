@@ -36,7 +36,7 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertIn('homeStatsCard(body, "本次行程 · 仪表统计"', source)
         self.assertIn('homeStatsCard(body, "累计驾驶 · 自仪表开始记录"', source)
         self.assertIn('progressTintList = android.content.res.ColorStateList.valueOf(bookkeepingFuel)', source)
-        self.assertEqual(source.count('LinearLayout.LayoutParams(-1, dp(if (state.show3DVehicle) 188 else 228))'), 2)
+        self.assertEqual(source.count('LinearLayout.LayoutParams(-1, dp(if (state.show3DVehicle) 188 else 228) + dp(headerSpace))'), 2)
         self.assertIn("setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1", source)
         self.assertIn("setAutoSizeTextTypeUniformWithConfiguration(8, 9, 1", source)
         self.assertIn("Gravity.CENTER_HORIZONTAL", source)
@@ -59,6 +59,17 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertIn("layoutVehicleStage(body, hero, heroView, light, if (light) 0 else 18)", source)
         self.assertIn("layoutVehicleStage(body, hero, heroView, light, if (light) 0 else 22)", source)
         self.assertIn("layoutVehicleStage(body, stage, stage.getChildAt(0) as Vehicle3DView, light, 8)", source)
+
+    def test_light_detail_overlaps_only_home_labels_and_leaves_touches_outside_the_stage(self):
+        src = ROOT / "android_app/app/src/main/java/com/brz/gauge/trips"
+        home = (src / "MainActivity.kt").read_text(encoding="utf-8")
+        view = (src / "Vehicle3DView.kt").read_text(encoding="utf-8")
+        self.assertEqual(home.count("if (light) 8 - headerSpace"), 2)
+        self.assertEqual(home.count("setHeaderSpace(headerSpace)"), 2)
+        self.assertIn("if (state.odometerDisplayEnabled) 120 else 94", home)
+        self.assertIn("preview.setHeaderSpace(0)", home)
+        self.assertIn("compactHeight = layoutParams.height - dp(headerSpace)", view)
+        self.assertIn("event.y < dp(headerSpace)) return false", view)
 
     def test_vehicle_header_and_flat_sections_are_scoped_to_the_home_screen(self):
         source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(

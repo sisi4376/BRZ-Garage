@@ -35,6 +35,31 @@ const oblique = name => name==='plateAngle'||name==='rearPlateAngle';
 const plate = name => name==='plate'||name==='rearPlate'||oblique(name);
 const detailView = name => plate(name)||wheel(name)||name==='grille'||name==='trunk'||name==='glass';
 
+// Keep a single drawing buffer through the entire zoom, including the tallest
+// roof orientation. Header space overlaps native labels and costs no page height.
+const detailMargin = width => Math.min(60,Math.round(width*.14));
+export function stageBuffer(width,compact,roofLength,light,header) {
+  const tall=Math.max(compact,Math.ceil(roofLength/.84));
+  return light ? header+Math.min(520,tall+2*detailMargin(width)) : tall;
+}
+export function detailFrame(width,original,buffer,header,amount) {
+  const room=Math.min(detailMargin(width),Math.floor((buffer-header-original)/2));
+  const pad=Math.round(Math.max(0,room)*amount*(2-amount));
+  const rise=amount>0?header:0;
+  const pageHeight=original+2*pad;
+  return {pad,rise,pageHeight,height:pageHeight+rise};
+}
+
+// Extend the frustum without changing the projected size or screen position
+// of the original crop. Only the top edge has extra space behind the header.
+export function detailProjection(fov,shiftY,original,height,rise) {
+  if(height===original)return {fov,shiftY};
+  return {
+    fov:Math.atan(Math.tan(fov*Math.PI/360)*height/original)*360/Math.PI,
+    shiftY:(shiftY*original+rise)/height
+  };
+}
+
 // One stop per gesture. Require both a relative change and enough physical
 // travel to reject jitter when the fingers start close together.
 export function pinchDirection(start,span) {
