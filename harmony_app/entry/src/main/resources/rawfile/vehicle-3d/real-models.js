@@ -178,7 +178,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   function updatePlate(){
     frameDirty=true;
     selectView(orbit.mode);
-    if(!state.visible && orbit.plateActive)zoom(orbit.startDrag(),-1);
+    if(!state.visible && orbit.plateActive)zoom(-1);
     plateDisplay.update(state,nativePlateUrl,previewGlyphs);
     save();
   }
@@ -195,7 +195,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
 
   const orbit=new VehicleCamera(embedded);
   const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
-  const names={front:'右前',nose:'正前',side:'右侧',left:'左侧',rear:'右后',tail:'正后',
+  const names={front:'右前',nose:'正前',side:'右侧',left:'左侧',rear:'右后',tail:'正后',frontLeft:'左前',rearLeft:'左后',
     rightFront:'右前轮',rightRear:'右后轮',leftFront:'左前轮',leftRear:'左后轮',
     glass:'座舱顶视',grille:'前格栅',trunk:'车尾',
     plate:'前牌',rearPlate:'后牌',plateAngle:'前牌 · 斜视',rearPlateAngle:'后牌 · 斜视'};
@@ -210,64 +210,47 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     orbit.transitionTo(name,performance.now(),reducedMotion.matches,heading);
     frameDirty=true;selectView(orbit.mode);
   }
-  function zoom(start,direction,x){
-    const next=orbit.zoomStop(start,direction,state.visible,x);
-    if(next.name!==start.name || orbit.mode==='orbit')view(next.name,next.heading);
+  function zoom(direction,x){
+    const next=orbit.zoomStop(direction,state.visible,x);
+    if(next)view(next.name,next.heading);
   }
   $('reset').onclick=()=>{const model=state.model;trims[model]=trimOptions(model);state={...defaults,model};sync();};
   const pointers=new Map();
-  let pinch=null,dragged=false,dragStart=null,wheelSum=0,wheelTime=-Infinity;
+  let pinch=null,swipe=null,wheelSum=0,wheelTime=-Infinity;
   const span=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
   const relativeX=x=>(x-viewport.getBoundingClientRect().left)/viewport.clientWidth;
   viewport.addEventListener('pointerdown',e=>{
-    if(!pointers.size){
-      dragged=false;pinch=null;
-      dragStart={x:e.clientX,y:e.clientY,time:e.timeStamp,pose:orbit.startDrag()};
-    }
+    if(!active || !loading.hidden || e.button!==0)return;
     viewport.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(pointers.size===2 && !pinch){
+    if(pointers.size===1){
+      swipe={x:e.clientX,y:e.clientY,time:e.timeStamp};
+    }else if(pointers.size===2 && swipe){
+      // Once a second finger lands the remaining finger cannot issue a swipe.
+      swipe=null;
       const [a,b]=pointers.values();
       pinch={span:span(a,b),x:relativeX((a.x+b.x)/2),done:false};
-    }
+    }else pinch=null;
   });
   viewport.addEventListener('pointermove',e=>{
-    const old=pointers.get(e.pointerId);if(!old)return;
-    frameDirty=true;
-    if(pointers.size===1 && !pinch){
-      const dx=e.clientX-old.x,dy=e.clientY-old.y;
-      if(!dragged&&Math.hypot(dx,dy)<3)return;
-
-      dragged=true;
-      if(!orbit.detailActive){
-        const turnRoof=dragStart.pose.name==='top' &&
-          Math.abs(e.clientX-dragStart.x)>Math.abs(e.clientY-dragStart.y);
-        // Keep quick swipes at the pole. Let the snap ease into the rest of
-        // the rotation instead of pushing the next row down with the first move.
-        orbit.orbit(turnRoof?dx*.42:dx,turnRoof?0:dy,reducedMotion.matches?undefined:performance.now());
-      }
-    }
-    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(pointers.size===2 && pinch && !pinch.done){
+    const point=pointers.get(e.pointerId);if(!point)return;
+    // Track coordinates for a possible pinch without moving or redrawing the car.
+    point.x=e.clientX;point.y=e.clientY;
+    if(pinch && !pinch.done){
       const direction=pinchDirection(pinch.span,span(...pointers.values()));
       if(direction){
         pinch.done=true;
-        zoom(dragStart.pose,direction,pinch.x);
+        zoom(direction,pinch.x);
       }
     }
   });
   function endPointer(e){
     if(!pointers.delete(e.pointerId))return;
-    if(pointers.size || !dragStart)return;
-    if(pinch){
-      if(!pinch.done && dragged)view(dragStart.pose.name,dragStart.pose.heading);
-    }else if(dragged){
-      const {pose,x,y,time}=dragStart;
-      const next=e.type==='pointerup'?
-        orbit.releaseDrag(pose,e.clientX-x,e.clientY-y,e.timeStamp-time,state.visible):pose;
-      view(next.name,next.heading);
+    if(swipe && e.type==='pointerup'){
+      const next=orbit.swipeStop(e.clientX-swipe.x,e.clientY-swipe.y,e.timeStamp-swipe.time,state.visible);
+      if(next)view(next.name,next.heading);
     }
-    dragStart=null;pinch=null;
+    swipe=pinch=null;
   }
   viewport.addEventListener('pointerup',endPointer);viewport.addEventListener('pointercancel',endPointer);viewport.addEventListener('lostpointercapture',endPointer);
   viewport.addEventListener('wheel',e=>{
@@ -277,7 +260,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     if(e.timeStamp-wheelTime>160 || wheelSum*delta<0)wheelSum=0;
     wheelTime=e.timeStamp;wheelSum+=delta;
     if(Math.abs(wheelSum)>=24){
-      zoom(orbit.startDrag(),-Math.sign(wheelSum),relativeX(e.clientX));
+      zoom(-Math.sign(wheelSum),relativeX(e.clientX));
       wheelSum=0;
     }
   },{passive:false});
@@ -337,7 +320,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   window.addEventListener('pageshow',()=>setActive(true));
   function setActive(value){
     if(active===!!value)return;
-    active=!!value;orbit.setActive(active);pointers.clear();pinch=dragStart=null;wheelSum=0;
+    active=!!value;orbit.setActive(active);pointers.clear();pinch=swipe=null;wheelSum=0;
     if(!active){expand(0);selectView('front');}
     frameDirty=true;renderer.setAnimationLoop(active?render:null);
   }
@@ -379,6 +362,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   }
   async function loadModel(key){
     const serial=++loadSerial,config=models[key];
+    pointers.clear();pinch=swipe=null;
     loadingModel=key;
     firstFramePending=false;
     loading.hidden=false;loading.textContent=`正在加载 BRZ ${key.toUpperCase()}…`;

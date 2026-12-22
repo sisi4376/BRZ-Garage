@@ -62,6 +62,7 @@ class MainActivity : Activity() {
     private lateinit var fuelText: TextView
     private lateinit var fuelBar: ProgressBar
     private lateinit var dataAge: TextView
+    private var rangeExplanation = ""
     private lateinit var currentStats: TextView
     private lateinit var totalStats: TextView
     private var sinceRefuelStats: TextView? = null
@@ -408,14 +409,24 @@ class MainActivity : Activity() {
         add(this, label(title, 13f, muted, true))
         add(parent, this, 14)
     }
-    private fun page(title: String, subtitle: String, singleLineTitle: Boolean = false): LinearLayout {
+    private fun page(title: String, subtitle: String, titleEnd: View? = null): LinearLayout {
         val body = column().apply { setPadding(dp(22), dp(22), dp(22), dp(24)) }
-        add(body, label(title, 30f, ink, true).apply {
-            if (singleLineTitle) {
-                setSingleLine(true)
+        val heading = label(title, 30f, ink, true)
+        if (titleEnd == null) {
+            add(body, heading)
+        } else {
+            heading.apply {
+                maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
+                setAutoSizeTextTypeUniformWithConfiguration(20, 30, 1, TypedValue.COMPLEX_UNIT_SP)
             }
-        })
+            add(body, LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                isBaselineAligned = false
+                addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(titleEnd, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+            })
+        }
         add(body, label(subtitle, 12f, muted), 5)
         val pageKey = currentPageKey()
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(body) }
@@ -551,81 +562,108 @@ class MainActivity : Activity() {
         if (usesRefinedHome()) homeRefined() else homeClassic()
     }
 
+    private fun vehicleHeader(subtitle: String): LinearLayout {
+        val status = label("", 11f, muted, true).apply {
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+            maxLines = 1
+        }
+        homeConnectionChip = status
+        return page(state.vehicleDisplayName, subtitle, status)
+    }
+
+    private fun homeDivider(parent: LinearLayout) {
+        parent.addView(View(this).apply { setBackgroundColor(Color.rgb(218, 224, 232)) },
+            LinearLayout.LayoutParams(-1, (resources.displayMetrics.density * .5f).roundToInt().coerceAtLeast(1)))
+    }
+
     private fun homeStatsCard(
         parent: LinearLayout,
         title: String,
         color: Int,
         trailingText: String? = null,
+        flat: Boolean = false,
         action: (() -> Unit)? = null,
     ): HomeStatsViews {
+        if (flat) homeDivider(parent)
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(Color.WHITE)
-            elevation = dp(1).toFloat()
+            if (!flat) {
+                background = rounded(Color.WHITE)
+                elevation = dp(1).toFloat()
+            }
             if (action != null) {
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { action() }
             }
         }
-        card.addView(View(this).apply { background = rounded(color, 3) },
+        if (!flat) card.addView(View(this).apply { background = rounded(color, 3) },
             LinearLayout.LayoutParams(dp(3), dp(66)).apply { marginStart = dp(1) })
-        val content = column().apply { setPadding(dp(13), dp(12), dp(13), dp(13)) }
+        val content = column().apply {
+            if (flat) setPadding(0, dp(14), 0, dp(17))
+            else setPadding(dp(13), dp(12), dp(13), dp(13))
+        }
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        head.addView(label(title, 12f, color, true).apply {
+        head.addView(label(title, if (flat) 14f else 12f, if (flat) ink else color, true).apply {
             setSingleLine(true)
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, TypedValue.COMPLEX_UNIT_SP)
+            setAutoSizeTextTypeUniformWithConfiguration(10, if (flat) 14 else 12, 1, TypedValue.COMPLEX_UNIT_SP)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         if (trailingText != null) head.addView(label(trailingText, 12f, muted, true))
-        if (action != null) head.addView(label("›", 22f, color, true).apply {
-            gravity = Gravity.CENTER
+        if (action != null) head.addView(label("›", 22f, if (flat) muted else color, true).apply {
+            gravity = if (flat) Gravity.END or Gravity.CENTER_VERTICAL else Gravity.CENTER
             contentDescription = "查看详情"
         }, LinearLayout.LayoutParams(dp(28), dp(28)))
         add(content, head)
 
-        fun metric(name: String): Triple<LinearLayout, TextView, TextView> {
-            val value = label("—", 13f, color, true).apply {
+        fun metric(name: String, alignment: Int): Triple<LinearLayout, TextView, TextView> {
+            val align = if (flat) alignment else Gravity.CENTER_HORIZONTAL
+            val value = label("—", 13f, if (flat) ink else color, true).apply {
                 setSingleLine(true)
-                gravity = Gravity.CENTER_HORIZONTAL
+                gravity = align
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, TypedValue.COMPLEX_UNIT_SP)
+                if (flat) {
+                    setHorizontallyScrolling(false)
+                    setAutoSizeTextTypeUniformWithConfiguration(10, 16, 1, TypedValue.COMPLEX_UNIT_SP)
+                } else setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, TypedValue.COMPLEX_UNIT_SP)
             }
             val hint = label("", 9f, muted).apply {
                 setSingleLine(true)
-                gravity = Gravity.CENTER_HORIZONTAL
+                gravity = align
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setAutoSizeTextTypeUniformWithConfiguration(8, 9, 1, TypedValue.COMPLEX_UNIT_SP)
             }
             return Triple(column().apply {
-                background = rounded(Color.rgb(247, 248, 251), 12)
-                setPadding(dp(6), dp(9), dp(6), dp(9))
+                if (!flat) {
+                    background = rounded(Color.rgb(247, 248, 251), 12)
+                    setPadding(dp(6), dp(9), dp(6), dp(9))
+                }
                 add(this, label(name, 10f, muted, true).apply {
                     setSingleLine(true)
-                    gravity = Gravity.CENTER_HORIZONTAL
+                    gravity = align
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                    setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, TypedValue.COMPLEX_UNIT_SP)
+                    setAutoSizeTextTypeUniformWithConfiguration(9, if (flat) 11 else 10, 1, TypedValue.COMPLEX_UNIT_SP)
                 })
                 add(this, value, 4)
                 add(this, hint, 2)
             }, value, hint)
         }
-        val distance = metric("里程")
-        val duration = metric("驾驶时长")
-        val average = metric("平均油耗")
+        val distance = metric("里程", Gravity.START)
+        val duration = metric("驾驶时长", Gravity.CENTER_HORIZONTAL)
+        val average = metric("平均油耗", Gravity.END)
         val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metrics.addView(distance.first, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(3) })
         metrics.addView(duration.first, LinearLayout.LayoutParams(0, -2, 1f).apply {
             marginStart = dp(3); marginEnd = dp(3)
         })
         metrics.addView(average.first, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(3) })
-        add(content, metrics, 8)
+        add(content, metrics, if (flat) 12 else 8)
         card.addView(content, LinearLayout.LayoutParams(0, -2, 1f))
-        add(parent, card, 10)
+        add(parent, card, if (flat) 0 else 10)
         return HomeStatsViews(distance.second, duration.second, average.second, average.third, content)
     }
 
@@ -723,12 +761,39 @@ class MainActivity : Activity() {
         holder.requestLayout()
     }
 
+    private fun addRangeCaption(hero: LinearLayout, light: Boolean, classic: Boolean) {
+        val size = if (classic || light) 11f else 10f
+        dataAge = label("连接仪表后显示车辆数据", size, when {
+            light -> muted
+            classic -> Color.rgb(173, 190, 209)
+            else -> Color.rgb(174, 189, 208)
+        })
+        if (!light) {
+            add(hero, dataAge, if (classic) 12 else 9)
+            if (classic) add(hero, label("续航仅为估计结果，请合理规划加油。", 11f, dataAge.currentTextColor), 10)
+            return
+        }
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(40)
+            addView(dataAge, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(label("续航说明  ›", 11f, Color.rgb(66, 94, 118), true),
+                LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+            isFocusable = true
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setTitle("续航说明")
+                    .setMessage(rangeExplanation).setPositiveButton("知道了", null).show()
+            }
+        }
+        add(hero, row)
+    }
+
     private fun homeRefined() {
         val model = state.selectedVehicleModel
         renderedHomeVehicleProfile = model.profileIndex
         sinceRefuelStats = null
         customStats = null
-        val body = page(state.vehicleDisplayName, model.homeSubtitle, singleLineTitle = true)
+        val body = vehicleHeader(model.homeSubtitle)
 
         odometerText = label("", 13f, ink, true)
         add(body, odometerText, 9)
@@ -736,28 +801,10 @@ class MainActivity : Activity() {
         val light = lightVehicleStage
         val hero = column().apply {
             background = vehicleBackground(light)
-            setPadding(dp(18), dp(14), dp(18), dp(17))
+            setPadding(dp(18), if (light) 0 else dp(14), dp(18), dp(17))
             if (!light) elevation = dp(2).toFloat()
         }
-        add(body, hero, 17)
-        val heroTop = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        heroTop.addView(label("${model.bodyName} · ${model.transmission}", 10f, if (light) Color.rgb(44, 83, 112) else Color.rgb(201, 237, 248), true).apply {
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = rounded(if (light) Color.rgb(226, 234, 242) else Color.argb(48, 54, 143, 181), 13)
-        }, LinearLayout.LayoutParams(-2, -2))
-        heroTop.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        val connectionChip = label("", 10f, Color.rgb(200, 246, 227), true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = rounded(if (light) Color.WHITE else Color.argb(22, 255, 255, 255), 13)
-        }
-        homeConnectionChip = connectionChip
-        heroTop.addView(connectionChip, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
-        add(hero, heroTop)
-
+        add(body, hero, if (light) 8 else 17)
         val heroView = (homeVehicleHero ?: Vehicle3DView(this)).apply {
             (parent as? android.view.ViewGroup)?.removeView(this)
             set3DEnabled(state.show3DVehicle)
@@ -771,7 +818,7 @@ class MainActivity : Activity() {
         hero.addView(heroView, LinearLayout.LayoutParams(-1, dp(if (state.show3DVehicle) 188 else 228)).apply {
             topMargin = dp(2); bottomMargin = dp(if (state.show3DVehicle) 8 else 1)
         })
-        layoutVehicleStage(body, hero, heroView, light, 18)
+        layoutVehicleStage(body, hero, heroView, light, if (light) 0 else 18)
 
         val rangeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -793,30 +840,33 @@ class MainActivity : Activity() {
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(if (light) Color.rgb(222, 227, 234) else Color.rgb(60, 76, 96))
         }
         hero.addView(fuelBar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(10) })
-        dataAge = label("连接仪表后显示车辆数据", 10f, if (light) muted else Color.rgb(174, 189, 208))
-        add(hero, dataAge, 9)
+        addRangeCaption(hero, light, classic = false)
 
-        refinedCurrentStats = homeStatsCard(body, "本次行程 · 仪表统计", bookkeepingFuel) {
+        refinedCurrentStats = homeStatsCard(body, "本次行程 · 仪表统计", bookkeepingFuel, flat = light) {
             state.vehicle()?.let { showCurrentTripDetails(it) }
         }
-        refinedTotalStats = homeStatsCard(body, "累计驾驶 · 自仪表开始记录", bookkeepingStats)
+        refinedTotalStats = homeStatsCard(body, "累计驾驶 · 自仪表开始记录", bookkeepingStats, flat = light)
         refinedSinceRefuelStats = if (state.showSinceRefuelTrip) {
-            homeStatsCard(body, "上次加油以来 · 仪表自动判断", bookkeepingMaintenance) {
+            homeStatsCard(body, "上次加油以来 · 仪表自动判断", bookkeepingMaintenance, flat = light) {
                 showRefuelDetails()
             }
         } else null
         refinedCustomStats = if (state.showCustomTrip) {
-            homeStatsCard(body, customTripTitle(state.customTripName), bookkeepingDaily) {
+            homeStatsCard(body, customTripTitle(state.customTripName), bookkeepingDaily, flat = light) {
                 showCustomTripDetails()
             }
         } else null
 
+        if (light) homeDivider(body)
         val connection = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(14), dp(12), dp(14))
-            background = rounded(Color.WHITE)
-            elevation = dp(1).toFloat()
+            if (light) setPadding(0, dp(18), 0, dp(14))
+            else {
+                setPadding(dp(16), dp(14), dp(12), dp(14))
+                background = rounded(Color.WHITE)
+                elevation = dp(1).toFloat()
+            }
         }
         val statusDot = View(this).apply { background = rounded(Color.rgb(40, 185, 120), 10) }
         homeStatusDot = statusDot
@@ -842,7 +892,7 @@ class MainActivity : Activity() {
                 }
             }
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
-        add(body, connection, 10)
+        add(body, connection, if (light) 0 else 10)
         refreshHome()
     }
 
@@ -851,20 +901,19 @@ class MainActivity : Activity() {
         refinedTotalStats = null
         refinedSinceRefuelStats = null
         refinedCustomStats = null
-        homeConnectionChip = null
         homeStatusDot = null
         val model = state.selectedVehicleModel
         renderedHomeVehicleProfile = model.profileIndex
-        val body = page(state.vehicleDisplayName, model.homeSubtitle, singleLineTitle = true)
+        val body = vehicleHeader(model.homeSubtitle)
         odometerText = label("", 14f, ink, true)
         add(body, odometerText, 8)
         val light = lightVehicleStage
         val secondary = if (light) muted else Color.rgb(173, 190, 209)
         val hero = column().apply {
             background = vehicleBackground(light)
-            setPadding(dp(22), dp(20), dp(22), dp(20))
+            setPadding(dp(22), if (light) 0 else dp(20), dp(22), dp(20))
         }
-        add(body, hero, 22)
+        add(body, hero, if (light) 8 else 22)
         val heroView = (homeVehicleHero ?: Vehicle3DView(this)).apply {
             (parent as? android.view.ViewGroup)?.removeView(this)
             set3DEnabled(state.show3DVehicle)
@@ -879,7 +928,7 @@ class MainActivity : Activity() {
             topMargin = dp(4)
             bottomMargin = dp(if (state.show3DVehicle) 8 else 4)
         })
-        layoutVehicleStage(body, hero, heroView, light, 22)
+        layoutVehicleStage(body, hero, heroView, light, if (light) 0 else 22)
         add(hero, label("预估剩余续航", 13f, secondary))
         rangeText = label("— km", 48f, if (light) ink else Color.WHITE, true)
         add(hero, rangeText, 2)
@@ -890,29 +939,36 @@ class MainActivity : Activity() {
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(if (light) Color.rgb(222, 227, 234) else Color.rgb(60, 76, 96))
         }
         hero.addView(fuelBar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(13) })
-        dataAge = label("连接仪表后显示车辆数据", 11f, secondary)
-        add(hero, dataAge, 12)
-        add(hero, label("续航仅为估计结果，请合理规划加油。", 11f, secondary), 10)
-        val currentCard = card(body, "本次行程 · 仪表统计")
+        addRangeCaption(hero, light, classic = true)
+        fun section(title: String): LinearLayout {
+            if (!light) return card(body, title)
+            homeDivider(body)
+            return column().apply {
+                setPadding(0, dp(18), 0, dp(18))
+                add(this, label(title, 14f, ink, true))
+                add(body, this)
+            }
+        }
+        val currentCard = section("本次行程 · 仪表统计")
         currentStats = label("", 18f, ink, true); add(currentCard, currentStats, 12)
         currentCard.isClickable = true
         currentCard.setOnClickListener { state.vehicle()?.let { showCurrentTripDetails(it) } }
-        totalStats = label("", 15f, ink, true); add(card(body, "累计驾驶 · 自仪表开始记录"), totalStats, 12)
+        totalStats = label("", 15f, ink, true); add(section("累计驾驶 · 自仪表开始记录"), totalStats, 12)
         sinceRefuelStats = null
         if (state.showSinceRefuelTrip) {
-            val refuelCard = card(body, "上次加油以来 · 仪表自动判断")
+            val refuelCard = section("上次加油以来 · 仪表自动判断")
             sinceRefuelStats = label("", 15f, ink, true).also { add(refuelCard, it, 12) }
             refuelCard.isClickable = true
             refuelCard.setOnClickListener { showRefuelDetails() }
         }
         customStats = null
         if (state.showCustomTrip) {
-            val customCard = card(body, customTripTitle(state.customTripName))
+            val customCard = section(customTripTitle(state.customTripName))
             customStats = label("", 15f, ink, true).also { add(customCard, it, 12) }
             customCard.isClickable = true
             customCard.setOnClickListener { showCustomTripDetails() }
         }
-        val connection = card(body, "仪表状态")
+        val connection = section("仪表状态")
         statusText = label("", 14f, ink, true); add(connection, statusText, 8)
         clockText = label("", 12f, muted); add(connection, clockText, 8)
         add(connection, button(if (state.address.isEmpty()) "绑定我的仪表" else "立即连接 / 同步") {
@@ -1029,14 +1085,13 @@ class MainActivity : Activity() {
             else if (state.address.isEmpty()) "首次使用，请绑定自己的仪表"
             else if (recentService) state.prefs.getString("status", "等待仪表上电")
             else "当前离线 · 打开连接页检查后台运行权限"
-        homeConnectionChip?.text = if (state.connected) "●  仪表已连接" else "○  仪表离线"
         val light = lightVehicleStage
-        homeConnectionChip?.setTextColor(when {
-            light && state.connected -> Color.rgb(19, 114, 80)
-            light -> Color.rgb(69, 83, 101)
-            state.connected -> Color.rgb(200, 246, 227)
-            else -> Color.rgb(209, 221, 234)
-        })
+        homeConnectionChip?.apply {
+            val connected = state.connected
+            text = if (connected) "●  仪表已连接" else "○  仪表离线"
+            setTextColor(if (connected) Color.rgb(19, 114, 80) else Color.rgb(81, 96, 114))
+            background = rounded(if (connected) Color.rgb(222, 241, 232) else Color.rgb(230, 234, 240), 16)
+        }
         homeStatusDot?.background = rounded(when {
             state.connected -> Color.rgb(40, 185, 120)
             recentService -> bookkeepingFuel
@@ -1065,10 +1120,11 @@ class MainActivity : Activity() {
         val fuelUpdateText = if (fuelAt > 0L && now - fuelAt in 0..20_000L) "已更新 · ${date(fuelAt)}"
             else if (fuelAt > 0L) "未更新 · 上次更新 ${date(fuelAt)}"
             else "未更新 · 尚未收到油量"
-        dataAge.text = (if (v == null) "尚未收到车辆数据 · 需要配套新版仪表固件"
-            else fuelUpdateText) +
-            "\n按 ${fmt("%.0f", state.tankLitres)} L油箱 · $rangeBasis" +
-            if (usesRefinedHome()) "\n续航仅为估计结果，请合理规划加油。" else ""
+        val freshness = if (v == null) "尚未收到车辆数据 · 需要配套新版仪表固件" else fuelUpdateText
+        val basis = "按 ${fmt("%.0f", state.tankLitres)} L油箱 · $rangeBasis"
+        val notice = "续航仅为估计结果，请合理规划加油。"
+        rangeExplanation = "$basis\n\n$notice"
+        dataAge.text = if (light) freshness else "$freshness\n$basis" + if (usesRefinedHome()) "\n$notice" else ""
         if (usesRefinedHome()) {
             updateHomeStats(refinedCurrentStats, v?.currentDistanceM, v?.currentDurationS, v?.currentFuelMl)
             updateHomeStats(refinedTotalStats, v?.totalDistanceM, v?.totalDurationS, v?.totalFuelMl)

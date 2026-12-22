@@ -4,6 +4,7 @@ const overview = 8;
 const angles = {
   front: [-.83, .19], nose: [0, .075], side: [-halfPi, .095],
   left: [halfPi, .095], rear: [-Math.PI + .83, .18], tail: [-Math.PI, .075],
+  frontLeft: [.83, .19], rearLeft: [Math.PI-.83, .18],
   plate: [0, .025], rearPlate: [-Math.PI, .025],
   plateAngle: [-.81,.18], rearPlateAngle: [Math.PI-.81,.18]
 };
@@ -14,8 +15,8 @@ function roofAxis(yaw) {
   const quarter=Math.round(yaw/halfPi);
   return roofAxes[(quarter%4+4)%4];
 }
-// In increasing rightward drag order. Yaw wraps at the rear bumper.
-const ring=['front','side','rear','tail','left','nose'];
+// Each rightward swipe advances one place. Yaw wraps at the rear bumper.
+const ring=['front','side','rear','tail','rearLeft','left','frontLeft','nose'];
 function nearestBody(yaw) {
   return ring.reduce((a,b)=>Math.abs(delta(yaw,angles[b][0]))<Math.abs(delta(yaw,angles[a][0]))?b:a);
 }
@@ -109,41 +110,48 @@ export class VehicleCamera {
   get wheelActive() { return wheel(this.mode); }
   get plateAngled() { return oblique(this.mode); }
   get roofAxis() { return roofAxis(this.goalYaw); }
-  // Start at the last rendered pose, including when a second tap retargets a flight.
+  // Start at the last rendered pose, even when the next swipe arrives mid-turn.
   transitionTo(name,now,reduced=false,heading=this.yaw) {
     if(!this.active || !knownView(name)) return;
     if(name==='top' && ring.includes(this.mode))this.beforeRoof=this.mode;
-    if(detailView(name) && !this.detailActive && this.mode!=='orbit'){
+    if(detailView(name) && !this.detailActive){
       this.beforeDetail=this.mode;
     }
     const to=this.pose(name,heading);
-    const turn=delta(this.yaw,to.yaw);
+    const turning=(ring.includes(this.mode) && ring.includes(name)) || (roof(name) && name===this.mode);
+    const previous=this.flight;
+    let turn=delta(this.yaw,to.yaw);
+    if(turning && previous?.turning){
+      // Accumulate adjacent stops in unwrapped angles. Repeated swipes near
+      // the back of the car must not flip direction across the ±π seam.
+      turn=previous.from.yaw+previous.turn-this.yaw+delta(previous.to.yaw,to.yaw);
+    }
     const arc=Math.hypot(turn,to.pitch-this.pitch);
     const travel=Math.abs(to.distance-this.distance)/overview;
     const pan=Math.hypot(...to.target.map((v,i)=>v-this.target[i]));
     if(reduced || (arc+travel+pan<.001 && this.detail===to.detail)) return this.settle(name,to);
+    const duration=turning ? clamp(265+190*arc,265,740) : clamp(330+210*arc+285*travel+55*pan,330,1050);
+    const tangent=turning && turn ? clamp((previous?.yawSpeed??0)*duration/turn,0,3) : 0;
     this.mode=name;
     this.flight={
-      start:now, duration:clamp(330+210*arc+285*travel+55*pan,330,1050),
+      start:now, duration, turning, tangent,
       from:{yaw:this.yaw,pitch:this.pitch,distance:this.distance,target:this.target,detail:this.detail},
       to, turn, arc
     };
   }
   advance(now) {
     if(!this.flight) return;
-    const {start,duration,from,to,turn,arc}=this.flight;
+    const {start,duration,from,to,turn,arc,turning,tangent}=this.flight;
     const progress=clamp((now-start)/duration,0,1);
-    // When a drag takes over a close-up, yaw and pitch belong to the finger.
-    if(this.mode==='orbit'){
-      const t=smooth(progress);
-      this.distance=mix(from.distance,overview,t);
-      this.target=from.target.map((v,i)=>mix(v,this.center[i],t));
-      this.detail=from.detail*(1-t);
-      if(progress===1)this.flight=null;
-      return;
-    }
     if(progress===1) return this.settle(this.mode,to);
-    const t=smooth(progress);
+    let t=smooth(progress);
+    if(turning){
+      // Peak speed early and ease to zero speed and acceleration at the stop.
+      // Carry forward angular speed on repeats, with a monotone curve (0..3).
+      const p=progress,q=1-p;
+      t=p*p*(6-8*p+3*p*p)+tangent*p*q*q*q;
+      this.flight.yawSpeed=turn/duration*q*q*(12*p+tangent*(1-4*p));
+    }
     // Logarithmic travel keeps the last metre of a push-in from rushing by.
     // The pivot follows the same curve as the lens, even on a mid-flight reversal.
     const ratio=to.distance/from.distance;
@@ -156,26 +164,6 @@ export class VehicleCamera {
     this.target=from.target.map((v,i)=>mix(v,to.target[i],dolly));
     this.detail=mix(from.detail,to.detail,dolly);
   }
-  orbit(dx,dy,now) {
-    if(this.detail && now!==undefined){
-      if(this.mode!=='orbit'||!this.flight){
-        this.flight={start:now,duration:400,
-          from:{distance:this.distance,target:this.target,detail:this.detail}};
-      }
-    }else{
-      this.flight=null;
-      if(this.detail) this.distance=overview;
-      this.detail=0;
-      this.target=[...this.center];
-    }
-    this.mode='orbit';
-    this.yaw-=dx*.008;
-    this.pitch=clamp(this.pitch+dy*.006,.02,halfPi);
-  }
-  startDrag() {
-    const name=this.mode==='orbit'?nearestBody(this.yaw):this.mode;
-    return {name,heading:this.goalYaw};
-  }
   // The screen-right half of the right flank contains the front wheel.
   // Mirror the hit test on the opposite flank.
   focusFor(name,hasPlate,x=.5) {
@@ -185,30 +173,32 @@ export class VehicleCamera {
       case 'side':return x<.5?'rightRear':'rightFront';
       case 'left':return x>.5?'leftRear':'leftFront';
       case 'rear':return 'rightRear';
+      case 'frontLeft':return 'leftFront';
+      case 'rearLeft':return 'leftRear';
       case 'top':return 'glass';
       default:return 'rightFront';
     }
   }
-  zoomStop(start,direction,hasPlate,x=.5) {
-    const {name,heading}=start;
+  zoomStop(direction,hasPlate,x=.5) {
+    const name=this.mode,heading=this.goalYaw;
     if(direction>0 && !detailView(name)){
-      this.beforeDetail=name;
       return {name:this.focusFor(name,hasPlate,x),heading};
     }
     if(direction<0 && detailView(name)){
       return {name:name==='glass'?'top':this.beforeDetail??nearestBody(heading),heading};
     }
-    return {name,heading};
+    return null;
   }
-  // A short flick advances by one stop. A longer drag uses its actual endpoint.
-  releaseDrag(start,dx,dy,ms,hasPlate=false) {
+  // Called only on lift. Displacement identifies intent, never an angle.
+  // A quick flick can be shorter than a deliberate swipe (CSS pixels).
+  swipeStop(dx,dy,ms,hasPlate=false) {
     const x=Math.abs(dx),y=Math.abs(dy);
-    const flick=ms>=0 && ms<=350 && Math.max(x,y)>=Math.max(34,ms*.26);
-    const vertical=y>1.7*x && (flick || y>=56);
-    const horizontal=x>1.7*y && (flick || x>=48);
-    const {name,heading}=start;
+    if(!this.active || !Number.isFinite(x+y+ms) || ms<0 ||
+       Math.max(x,y)<clamp(ms*.20,22,42) || Math.max(x,y)<1.4*Math.min(x,y))return null;
+    const horizontal=x>y,down=!horizontal && dy>0;
+    const name=this.mode,heading=this.goalYaw;
     if(detailView(name)){
-      if((plate(name) && !hasPlate) || (vertical && dy>0))return this.zoomStop(start,-1,hasPlate);
+      if((plate(name) && !hasPlate) || down)return this.zoomStop(-1,hasPlate);
       if(horizontal && plate(name)){
         const face=name.startsWith('rear')?'rearPlate':'plate';
         return {name:name===face?face+'Angle':face};
@@ -218,28 +208,17 @@ export class VehicleCamera {
         return {name:(side<0?'right':'left')+(end>0?'Rear':'Front')};
       }
       if(horizontal && name==='glass')return {name,heading:heading-Math.sign(dx)*halfPi};
-      return {name,heading};
+      return null;
     }
     if(name==='top'){
-      if((vertical && dy<0) || (!horizontal && this.pitch<Math.PI/3)){
-        const axis=roofAxis(heading),previous=this.beforeRoof;
-        return {name:previous && roofAxis(angles[previous][0])===axis?previous:axis};
-      }
-      return {name:'top',heading:horizontal?heading-Math.sign(dx)*halfPi:this.yaw};
+      if(horizontal)return {name,heading:heading-Math.sign(dx)*halfPi};
+      if(down)return null;
+      const axis=roofAxis(heading),previous=this.beforeRoof;
+      return {name:previous && roofAxis(angles[previous][0])===axis?previous:axis};
     }
-    if(vertical && dy<0 && hasPlate){
-      this.beforeDetail=name;
-      return {name:Math.cos(heading)<-.001?'rearPlate':'plate'};
-    }
-    if((vertical && dy>0) || this.pitch>=Math.PI/3){
-      this.beforeRoof=name;
-      return {name:'top',heading:vertical && (flick || x<16)?heading:this.yaw};
-    }
-    let stop=nearestBody(this.yaw);
-    if(horizontal && (stop===name || x<90)){
-      stop=ring[(ring.indexOf(name)+Math.sign(dx)+ring.length)%ring.length];
-    }
-    return {name:stop};
+    if(down)return {name:'top',heading};
+    if(!horizontal)return hasPlate?{name:Math.cos(heading)<-.001?'rearPlate':'plate'}:null;
+    return {name:ring[(ring.indexOf(name)+Math.sign(dx)+ring.length)%ring.length]};
   }
   setActive(value) { this.active=!!value; if(!this.active)this.reset(); }
   position(aspect) {

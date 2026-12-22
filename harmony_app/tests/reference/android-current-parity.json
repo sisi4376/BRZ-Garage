@@ -1,9 +1,9 @@
 {
-  "android": "4.7.1-wheel.4",
-  "harmony": "0.6.18",
+  "android": "4.7.1-swipe.5",
+  "harmony": "0.6.19",
   "firmware": "4.1.8-beta.1",
   "files": {
-    "android_app/app/build.gradle.kts": "765dbc6f328e6936120f8cafc932fba97923c4b78335ecfa2404f5c1ded2a82d",
+    "android_app/app/build.gradle.kts": "de63fbf3ac283271831c839a5b3c616b9ed7dfee9248fbf2fc4f7f8b7e63dd95",
     "android_app/app/src/main/assets/firmware/latest.json": "adf3aa685a67d6023f888e17d41ca75934fdc69ebd3ba7d91812a7a1247cd8d2",
     "android_app/app/src/main/assets/gauge-pages/index.html": "a879f055a75ccce0a5fbfcab8280168bbe0608f6ff9ebd7589ee250c51311306",
     "android_app/app/src/main/assets/gauge-pages/lvgl-0.png": "8c8c66bf52b15497128c3deb9010b30443e1cdb67c34f7388460a1a0d0b73515",
@@ -60,7 +60,7 @@
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlateGenerator.kt": "33362feb6f435ae372c92fb15e1f5b056436f93c3824520c413cfcc37893cb44",
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlateGeneratorActivity.kt": "2414f1b14e2f705162080a2c321b46ae74c577129e480a225e36fd4e70682d4f",
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlatePreviewView.kt": "327366518d54c6e482d4df5b134011f49624ed1f6780b12699da49cd0a3f75a1",
-    "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt": "af342a40a352986c73ace28556509582356f38b4fd3940aa4a4ba6a6592e21a8",
+    "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt": "3683374ca5eb01c8e689634c065f7daa940dea5c5043183e9fc1dd2e1632de11",
     "android_app/app/src/main/java/com/brz/gauge/trips/MaintenanceSchedule.kt": "3160ab6c656393f6d810738552bef5c643c790f72b7eafc15363ca5415db6ca0",
     "android_app/app/src/main/java/com/brz/gauge/trips/MileageEstimator.kt": "b175c44caaae8c5bc2388ac661c60ed34bffd714b291b41657183e5b29dbf47f",
     "android_app/app/src/main/java/com/brz/gauge/trips/NotificationPreferences.kt": "ebcd50da440436aceb6b6755589537e919cb1fac150cfbaa875f455ac475d4b3",
@@ -182,6 +182,13 @@
     "changes": [
       "Both hosts pass the same per-model caliper color in trim. The six choices, default finish and last selection are local preferences. Switching trim presets keeps the caliper choice.",
       "Both bundles contain the same wheel geometry, tread, sidewall and brake details, grille badge and camera angles. The light background preference is independent of paint and accessories."
+    ]
+  },
+  "swipeReview": {
+    "scope": "Android 4.7.1-swipe.5 and HarmonyOS 0.6.19. Source and build checks plus Android emulator preview.",
+    "changes": [
+      "Both apps use the same eight camera stops, release-only swipes, wheel and plate focus, and four roof directions.",
+      "The vehicle heading includes the gauge connection indicator. Both home layouts keep model details in the subtitle and use separated rows and a range explanation on the light 3D background."
     ]
   }
 }

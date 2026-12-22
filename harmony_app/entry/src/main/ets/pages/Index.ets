@@ -653,22 +653,23 @@ struct Index {
     Row(){Text(resolveLabel(name)).fontFamily('GarageSans').fontSize(13).fontWeight(FontWeight.Medium).fontColor(INK).layoutWeight(1);Text(resolveLabel(value)||'等待仪表数据').fontFamily('GarageSans').fontSize(12).fontColor(resolveLabel(value)?color:MUTED).textAlign(TextAlign.End).constraintSize({maxWidth:'62%'}).margin({left:14})}.width('100%').constraintSize({minHeight:52}).padding({top:8,bottom:8})
     Divider().color('#ECEFF4')
   }
-  private stageColor(dark:string,light:string):string {
-    return this.lightStage && this.prefEnabled('show_3d_vehicle',false) ? light : dark;
+  private lightHome():boolean {
+    return this.lightStage && this.prefEnabled('show_3d_vehicle',false);
   }
-  // Extend only the Web surface through the page and card insets. Keep
-  // the measured column width for the labels above and below it.
-  private vehicleInset(classic:boolean,preview:boolean):number {
-    if(!this.lightStage || !this.prefEnabled('show_3d_vehicle',false))return 0;
-    return 22+(preview?8:classic?22:18);
+  private stageColor(dark:string,light:string):string {
+    return this.lightHome() ? light : dark;
+  }
+  // Only the settings preview retains an inset inside the page in light mode.
+  private vehicleInset(preview:boolean):number {
+    return this.lightHome() ? 22+(preview?8:0) : 0;
   }
   @Builder private vehicleArtwork(classic:boolean=false,preview:boolean=false){
     Column(){
     if(this.prefEnabled('show_3d_vehicle',false)){
       Vehicle3D({model:this.model(),plate:homePlate(this.snapshot),color:this.paintValue('color'),finish:this.paintValue('finish'),trimJson:JSON.stringify(this.trimData()),lightStage:this.lightStage})
     }else{VehicleArtwork({model:this.model(),plate:homePlate(this.snapshot)})}
-    }.width('calc(100% + '+(2*this.vehicleInset(classic,preview))+'vp)')
-      .margin({left:-this.vehicleInset(classic,preview),right:-this.vehicleInset(classic,preview),
+    }.width('calc(100% + '+(2*this.vehicleInset(preview))+'vp)')
+      .margin({left:-this.vehicleInset(preview),right:-this.vehicleInset(preview),
         top:classic?4:2,bottom:this.prefEnabled('show_3d_vehicle',false)?8:(classic?4:1)})
   }
   @Builder private hero(icon:string,title: DisplayText,subtitle: DisplayText,status: DisplayText,color:string,overview:boolean=false) {
@@ -681,33 +682,65 @@ struct Index {
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
     }.width('100%').padding({left:18,right:overview?14:18,top:17,bottom:17}).linearGradient({angle:90,colors:[[overview?color:readable(color),0],[overview?'#6D529F':darken(readable(color)),1]]}).borderRadius(overview?24:22).margin({top:overview?18:12}).shadow({radius:2,color:'#16000000',offsetY:1})
   }
+  @Builder private vehicleHeader() {
+    Row({space:10}) {
+      Text(this.name()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(30).minFontSize(20).maxFontSize(30)
+        .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST).fontWeight(FontWeight.Medium).fontColor(INK)
+        .maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis}).layoutWeight(1)
+      Text(this.liveConnected?'●  仪表已连接':'○  仪表离线').fontFamily('GarageSans').fontSize(11)
+        .fontColor(this.liveConnected?'#137250':'#516072').padding({left:11,right:11,top:6,bottom:6})
+        .backgroundColor(this.liveConnected?'#DEF1E8':'#E6EAF0').borderRadius(16)
+    }.width('100%')
+    Text('SUBARU  /  '+this.model()+' · '+this.transmission()).fontFamily('GarageSans').fontSize(12)
+      .fontColor(MUTED).lineHeight(17).width('100%').margin({top:5})
+  }
+  @Builder private rangeCaption(classic:boolean) {
+    if(this.lightHome()){
+      Row({space:8}){
+        Text(this.fuelFreshness()).fontFamily('GarageSans').fontSize(11).fontColor(MUTED).layoutWeight(1)
+        Text('续航说明  ›').fontFamily('GarageSans').fontSize(11).fontColor('#425E76').fontWeight(FontWeight.Medium)
+      }.width('100%').constraintSize({minHeight:40}).onClick(()=>{
+        const basis=this.rangeBasis();
+        this.getUIContext().showAlertDialog({title:'续航说明',message:basis+'\n\n续航仅为估计结果，请合理规划加油。',confirm:{value:'知道了',action:()=>{}}});
+      })
+    }else{
+      Text(this.homeCaption()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(classic?11:10)
+        .fontColor(classic?'#ADBED1':'#AEBDD0').width('100%').margin({top:classic?12:9})
+      if(classic){Text('续航仅为估计结果，请合理规划加油。').fontFamily('GarageSans').fontSize(11).fontColor('#ADBED1').width('100%').margin({top:10})}
+    }
+  }
   @Builder private home() {
-    this.title(() => this.name(),() => 'SUBARU  /  '+this.model()+' · '+this.transmission())
+    this.vehicleHeader()
     if(this.prefEnabled('odometer_display_'+this.gauge(),true)){Text(this.homeMileageLabel()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(13).fontWeight(FontWeight.Medium).fontColor(INK).width('100%').margin({top:9})}
     Column() {
-      Row(){Text(this.model()+' · '+this.transmission()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(10).fontColor(this.stageColor('#C9EDF8','#2C5370')).padding({left:10,right:10,top:6,bottom:6}).backgroundColor(this.stageColor('#30368FB5','#E2EAF2')).borderRadius(13);Blank();Text(this.liveConnected?'●  仪表已连接':'○  仪表离线').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(10).fontColor(this.stageColor('#D1DDEA',this.liveConnected?'#137250':'#455365')).padding({left:10,right:10,top:6,bottom:6}).backgroundColor(this.stageColor('#16FFFFFF','#FFFFFF')).borderRadius(13)}.width('100%')
       this.vehicleArtwork()
       Row(){Column({space:1}){Text('预估剩余续航').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(11).fontColor(this.stageColor('#AEBDD0',MUTED));Text((rangeKm(this.snapshot,this.gauge(),repository.vehicle())??'—')+' km').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(42).fontWeight(FontWeight.Medium).fontColor(isLowFuel(this.fuelPercent())?this.stageColor('#FFD166','#9F5300'):this.stageColor('#FFFFFF',INK))}.alignItems(HorizontalAlign.Start).layoutWeight(1);Text(this.homeFuelLabel(true)).margin({left:10}).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(12).fontColor(this.stageColor('#D1DDEA','#455365'))}.width('100%').alignItems(VerticalAlign.Bottom)
       Progress({value:this.fuelPercent()||0,total:100,type:ProgressType.Linear}).visibility(this.fuelPercent()===null?Visibility.Hidden:Visibility.Visible).color(COLORS[0]).backgroundColor(this.stageColor('#3C4C60','#DEE3EA')).width('100%').height(6).margin({top:10})
-      Text(this.homeCaption()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(10).fontColor(this.stageColor('#AEBDD0',MUTED)).width('100%').margin({top:9})
-    }.width('100%').padding({left:18,right:18,top:14,bottom:17}).linearGradient({angle:135,colors:[[this.stageColor('#253246',PAGE),0],[this.stageColor('#0F1520',PAGE),1]]}).borderRadius(24).margin({top:17})
-    StatisticsCard({title:'本次行程 · 仪表统计',color:COLORS[0],values:this.currentMetrics('current'),target:'current',onOpen:(target:string)=>{if(target==='current')this.showCurrent();else if(target)this.navigate(target);}})
-    StatisticsCard({title:repository.vehicle()?'累计驾驶 · 自仪表开始记录':'已导入行程 · 手机历史合计',color:COLORS[3],values:this.currentMetrics('total'),onOpen:(target:string)=>{if(target==='current')this.showCurrent();else if(target)this.navigate(target);}})
-    if(this.prefEnabled('show_since_refuel_'+this.gauge(),false)){StatisticsCard({title:'上次加油以来 · 仪表自动判断',color:COLORS[1],values:this.currentMetrics('refuel'),target:'refuel',onOpen:(target:string)=>{if(target==='current')this.showCurrent();else if(target)this.navigate(target);}})}
-    if(this.prefEnabled('show_custom_trip_'+this.gauge(),false)){StatisticsCard({title:this.customTitle(),color:COLORS[2],values:this.currentMetrics('custom'),target:'custom',onOpen:(target:string)=>{if(target==='current')this.showCurrent();else if(target)this.navigate(target);}})}
-    Row({space:12}){Row().width(10).height(10).borderRadius(5).backgroundColor(this.liveConnected?'#28B978':'#AEB7C3');Column({space:4}){Text(this.homeSyncStatus()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(13).fontColor(INK);Text(this.homeClock()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(10).fontColor(MUTED)}.layoutWeight(1).alignItems(HorizontalAlign.Start);Text(this.bound?'立即同步':'绑定仪表').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(11).fontColor(INK).padding(12).backgroundColor('#E9EDF2').borderRadius(12).enabled(!this.busy).onClick(()=>{if(this.bound)this.sync();else this.navigate('binding',3);})}.width('100%').padding({left:16,right:12,top:14,bottom:14}).backgroundColor('#FFFFFF').borderRadius(22).shadow({radius:2,color:'#12000000',offsetY:1}).margin({top:10})
+      this.rangeCaption(false)
+    }.width('100%').padding({left:this.lightHome()?0:18,right:this.lightHome()?0:18,top:this.lightHome()?0:14,bottom:17}).linearGradient({angle:135,colors:[[this.stageColor('#253246',PAGE),0],[this.stageColor('#0F1520',PAGE),1]]}).borderRadius(24).margin({top:this.lightHome()?8:17})
+    StatisticsCard({flat:this.lightHome(),title:'本次行程 · 仪表统计',color:COLORS[0],values:this.currentMetrics('current'),target:'current',onOpen:(target:string)=>{if(target==='current')this.showCurrent();else if(target)this.navigate(target);}})
+    StatisticsCard({flat:this.lightHome(),title:repository.vehicle()?'累计驾驶 · 自仪表开始记录':'已导入行程 · 手机历史合计',color:COLORS[3],values:this.currentMetrics('total'),onOpen:(target:string)=>{if(target==='current')this.showCurrent();else if(target)this.navigate(target);}})
+    if(this.prefEnabled('show_since_refuel_'+this.gauge(),false)){StatisticsCard({flat:this.lightHome(),title:'上次加油以来 · 仪表自动判断',color:COLORS[1],values:this.currentMetrics('refuel'),target:'refuel',onOpen:(target:string)=>{if(target==='current')this.showCurrent();else if(target)this.navigate(target);}})}
+    if(this.prefEnabled('show_custom_trip_'+this.gauge(),false)){StatisticsCard({flat:this.lightHome(),title:this.customTitle(),color:COLORS[2],values:this.currentMetrics('custom'),target:'custom',onOpen:(target:string)=>{if(target==='current')this.showCurrent();else if(target)this.navigate(target);}})}
+    if(this.lightHome()){Divider().strokeWidth(0.5).color('#DAE0E8')}
+    Row({space:12}){Row().width(10).height(10).borderRadius(5).backgroundColor(this.liveConnected?'#28B978':'#AEB7C3');Column({space:4}){Text(this.homeSyncStatus()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(13).fontColor(INK);Text(this.homeClock()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(10).fontColor(MUTED)}.layoutWeight(1).alignItems(HorizontalAlign.Start);Text(this.bound?'立即同步':'绑定仪表').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(11).fontColor(INK).padding(12).backgroundColor('#E9EDF2').borderRadius(12).enabled(!this.busy).onClick(()=>{if(this.bound)this.sync();else this.navigate('binding',3);})}.width('100%').padding({left:this.lightHome()?0:16,right:this.lightHome()?0:12,top:this.lightHome()?18:14,bottom:14})
+      .backgroundColor(this.stageColor('#FFFFFF','#00000000')).borderRadius(22).shadow({radius:2,color:this.stageColor('#12000000','#00000000'),offsetY:1}).margin({top:this.lightHome()?0:10})
   }
   private metricSummary(values: number[]): string {
     return values.length ? (values[0]/1000).toFixed(1)+' km · '+preciseDuration(values[1])+'\n消耗 '+(values[2]/1000).toFixed(2)+' L · '+this.average(values) : '等待仪表数据';
   }
   @Builder private classicStat(title: DisplayText,kind:string,target:string=''){
-    Column(){this.sectionTitle(title);Text(this.metricSummary(this.currentMetrics(kind))).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(15).fontWeight(FontWeight.Medium).fontColor(INK).lineHeight(24).width('100%').margin({top:12})}.width('100%').padding(20).backgroundColor('#FFFFFF').borderRadius(22).shadow({radius:2,color:'#12000000',offsetY:1}).margin({top:14}).onClick(()=>{if(target==='current')this.showCurrent();else if(target)this.navigate(target);})
+    if(this.lightHome()){Divider().strokeWidth(0.5).color('#DAE0E8')}
+    Column(){this.sectionTitle(title);Text(this.metricSummary(this.currentMetrics(kind))).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(15).fontWeight(FontWeight.Medium).fontColor(INK).lineHeight(24).width('100%').margin({top:12})}.width('100%').padding({top:this.lightHome()?18:20,bottom:this.lightHome()?18:20,left:this.lightHome()?0:20,right:this.lightHome()?0:20})
+      .backgroundColor(this.stageColor('#FFFFFF','#00000000')).borderRadius(22).shadow({radius:2,color:this.stageColor('#12000000','#00000000'),offsetY:1}).margin({top:this.lightHome()?0:14}).onClick(()=>{if(target==='current')this.showCurrent();else if(target)this.navigate(target);})
   }
   @Builder private classicHome(){
-    this.title(() => this.name(),() => 'SUBARU  /  '+this.model()+' · '+this.transmission());if(this.prefEnabled('odometer_display_'+this.gauge(),true)){Text(this.homeMileageLabel()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(14).fontColor(INK).width('100%').margin({top:8})}
-    Column(){this.vehicleArtwork(true);Text('预估剩余续航').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(13).fontColor(this.stageColor('#ADBED1',MUTED)).width('100%');Text((rangeKm(this.snapshot,this.gauge(),repository.vehicle())??'—')+' km').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(48).fontWeight(FontWeight.Medium).fontColor(isLowFuel(this.fuelPercent())?this.stageColor('#FFD166','#9F5300'):this.stageColor('#FFFFFF',INK)).width('100%').margin({top:2});Text(this.homeFuelLabel(false)).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(14).fontColor(this.stageColor('#D1DDEA','#455365')).width('100%').margin({top:8});Progress({value:this.fuelPercent()||0,total:100,type:ProgressType.Linear}).visibility(this.fuelPercent()===null?Visibility.Hidden:Visibility.Visible).color('#EE597E').backgroundColor(this.stageColor('#3C4C60','#DEE3EA')).width('100%').height(6).margin({top:13});Text(this.homeCaption()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(11).fontColor(this.stageColor('#ADBED1',MUTED)).width('100%').margin({top:12});Text('续航仅为估计结果，请合理规划加油。').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(11).fontColor(this.stageColor('#ADBED1',MUTED)).width('100%').margin({top:10})}.width('100%').padding({left:22,right:22,top:20,bottom:20}).linearGradient({angle:135,colors:[[this.stageColor('#253246',PAGE),0],[this.stageColor('#0F1520',PAGE),1]]}).borderRadius(24).margin({top:22})
+    this.vehicleHeader();if(this.prefEnabled('odometer_display_'+this.gauge(),true)){Text(this.homeMileageLabel()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(14).fontColor(INK).width('100%').margin({top:8})}
+    Column(){this.vehicleArtwork(true);Text('预估剩余续航').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(13).fontColor(this.stageColor('#ADBED1',MUTED)).width('100%');Text((rangeKm(this.snapshot,this.gauge(),repository.vehicle())??'—')+' km').fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(48).fontWeight(FontWeight.Medium).fontColor(isLowFuel(this.fuelPercent())?this.stageColor('#FFD166','#9F5300'):this.stageColor('#FFFFFF',INK)).width('100%').margin({top:2});Text(this.homeFuelLabel(false)).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(14).fontColor(this.stageColor('#D1DDEA','#455365')).width('100%').margin({top:8});Progress({value:this.fuelPercent()||0,total:100,type:ProgressType.Linear}).visibility(this.fuelPercent()===null?Visibility.Hidden:Visibility.Visible).color('#EE597E').backgroundColor(this.stageColor('#3C4C60','#DEE3EA')).width('100%').height(6).margin({top:13});this.rangeCaption(true)}.width('100%').padding({left:this.lightHome()?0:22,right:this.lightHome()?0:22,top:this.lightHome()?0:20,bottom:20}).linearGradient({angle:135,colors:[[this.stageColor('#253246',PAGE),0],[this.stageColor('#0F1520',PAGE),1]]}).borderRadius(24).margin({top:this.lightHome()?8:22})
     this.classicStat('本次行程 · 仪表统计','current','current');this.classicStat(() => repository.vehicle()?'累计驾驶 · 自仪表开始记录':'已导入行程 · 手机历史合计','total');if(this.prefEnabled('show_since_refuel_'+this.gauge(),false)){this.classicStat('上次加油以来 · 仪表自动判断','refuel','refuel')}if(this.prefEnabled('show_custom_trip_'+this.gauge(),false)){this.classicStat(() => this.customTitle(),'custom','custom')}
-    Column({space:12}){this.sectionTitle('仪表状态');Text(this.homeSyncStatus()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(14).fontColor(INK).width('100%');Text(this.homeClock()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(12).fontColor(MUTED).width('100%');this.action(() => this.bound?'立即连接 / 同步':'绑定我的仪表',INK,()=>{if(this.bound)this.sync();else this.navigate('binding',3);})}.width('100%').padding(20).backgroundColor('#FFFFFF').borderRadius(22).shadow({radius:2,color:'#12000000',offsetY:1}).margin({top:14})
+    if(this.lightHome()){Divider().strokeWidth(0.5).color('#DAE0E8')}
+    Column({space:12}){this.sectionTitle('仪表状态');Text(this.homeSyncStatus()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(14).fontColor(INK).width('100%');Text(this.homeClock()).fontFamily('GarageSans, HarmonyOS Sans SC, sans-serif').fontSize(12).fontColor(MUTED).width('100%');this.action(() => this.bound?'立即连接 / 同步':'绑定我的仪表',INK,()=>{if(this.bound)this.sync();else this.navigate('binding',3);})}.width('100%').padding({top:this.lightHome()?18:20,bottom:this.lightHome()?18:20,left:this.lightHome()?0:20,right:this.lightHome()?0:20})
+      .backgroundColor(this.stageColor('#FFFFFF','#00000000')).borderRadius(22).shadow({radius:2,color:this.stageColor('#12000000','#00000000'),offsetY:1}).margin({top:this.lightHome()?0:14})
   }
   private inconsistentTime(r:Row):boolean{return (Number(r.flags)&1)!==0 && (Number(r.end_epoch_s)<Number(r.start_epoch_s)||Number(r.duration_s)>Number(r.end_epoch_s)-Number(r.start_epoch_s)+120);}
   private tripStatus(r:Row):string{return Number(r.trip_id)===0?(this.liveConnected?'进行中':'未归档 · 缓存'):Number(r.trip_id)<0?'手动拆分':this.inconsistentTime(r)?'待核实':r.data_revised===1?'测试数据':r.time_revised===1?'已修订':(Number(r.flags)&1)?'已同步':'时间未知';}
@@ -1524,7 +1557,17 @@ struct Index {
     }
   }
   private dailySlices():Metric[]{return DAILY.map((name:string,i:number):Metric=>({label:name,value:sum(inMonth(this.expenses(2),today().substring(0,4)).filter((r:Row)=>dailyKind(String(r.title))===i),'amount'),detail:''}));}
-  private homeCaption():string {const at=Number(this.snapshot.devices[this.gauge()]?.last_fuel_at||0),age=Date.now()-at;const freshness=at>0?(age>=0&&age<=20000?'已更新 · ':'未更新 · 上次更新 ')+timeText(at/1000):'未更新 · 尚未收到油量';const consumption=rangeConsumption(this.snapshot,this.gauge(),repository.vehicle());const rawFactor=Number(pref(this.snapshot,'range_correction_factor','1.06')),factor=rawFactor>=.5&&rawFactor<=2?rawFactor:1.06;const source=this.sourceLabel()+(consumption!==null&&consumption>0?' '+consumption.toFixed(2)+' L/100km'+(String(pref(this.snapshot,'range_consumption_source','gauge_history'))==='fuel_records'?'':'，续航计算 ×'+factor.toFixed(2)):'暂无有效样本');return (gaugeFuel(this.snapshot,repository.vehicle())===null&&manualFuel(this.snapshot)!==null?'按手动校准油量和累计耗油估算':repository.vehicle()?freshness:'尚未收到车辆数据 · 需要配套新版仪表固件')+'\n按 '+Number(pref(this.snapshot,'tank','50')).toFixed(0)+' L油箱 · '+source+(this.refinedHome?'\n续航仅为估计结果，请合理规划加油。':'');}
+  private fuelFreshness():string {
+    const at=Number(this.snapshot.devices[this.gauge()]?.last_fuel_at||0),age=Date.now()-at;const freshness=at>0?(age>=0&&age<=20000?'已更新 · ':'未更新 · 上次更新 ')+timeText(at/1000):'未更新 · 尚未收到油量';
+    return gaugeFuel(this.snapshot,repository.vehicle())===null&&manualFuel(this.snapshot)!==null?'按手动校准油量和累计耗油估算':repository.vehicle()?freshness:'尚未收到车辆数据 · 需要配套新版仪表固件';
+  }
+  private rangeBasis():string {
+    const consumption=rangeConsumption(this.snapshot,this.gauge(),repository.vehicle());const rawFactor=Number(pref(this.snapshot,'range_correction_factor','1.06')),factor=rawFactor>=.5&&rawFactor<=2?rawFactor:1.06;const source=this.sourceLabel()+(consumption!==null&&consumption>0?' '+consumption.toFixed(2)+' L/100km'+(String(pref(this.snapshot,'range_consumption_source','gauge_history'))==='fuel_records'?'':'，续航计算 ×'+factor.toFixed(2)):'暂无有效样本');
+    return '按 '+Number(pref(this.snapshot,'tank','50')).toFixed(0)+' L油箱 · '+source;
+  }
+  private homeCaption():string {
+    return this.fuelFreshness()+'\n'+this.rangeBasis()+(this.refinedHome?'\n续航仅为估计结果，请合理规划加油。':'');
+  }
   private sourceLabel():string {return ['最近五次驾驶','仪表历史油耗','加油记录平均油耗'][Math.max(0,['recent_five','gauge_history','fuel_records'].indexOf(String(pref(this.snapshot,'range_consumption_source','gauge_history'))))];}
   private registrationDate(due: boolean): string {
     const value=registration(this.snapshot,this.gauge());

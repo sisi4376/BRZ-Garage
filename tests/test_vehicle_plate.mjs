@@ -13,7 +13,7 @@ test('plate swipe alternates full and angled views on the same bumper, including
     camera.preset(rear?'tail':'nose');
     const end=rear?'rearPlate':'plate';
     for(const name of [end,end+'Angle',end]){
-      const choice=camera.releaseDrag(camera.startDrag(),camera.plateActive?72:0,camera.plateActive?0:-70,150,true);
+      const choice=camera.swipeStop(camera.plateActive?72:0,camera.plateActive?0:-70,150,true);
       assert.equal(choice.name,name);
       camera.transitionTo(choice.name,0,reduced);
       assert.equal(camera.plateAngled,name.endsWith('Angle'));
@@ -25,10 +25,10 @@ test('plate swipe alternates full and angled views on the same bumper, including
       }
       close(camera.target[2],rear?camera.rearPlateZ:camera.frontPlateZ);
     }
-    camera.transitionTo(camera.releaseDrag(camera.startDrag(),72,0,130,true).name,1300,false);
+    camera.transitionTo(camera.swipeStop(72,0,130,true).name,1300,false);
     camera.advance(1500);
     const eye=camera.position(1.7);
-    camera.transitionTo(camera.releaseDrag(camera.startDrag(),72,0,130,true).name,1500,false);
+    camera.transitionTo(camera.swipeStop(72,0,130,true).name,1500,false);
     camera.advance(1500);
     assert.deepEqual(camera.position(1.7),eye);
     assert.equal(camera.mode,end);

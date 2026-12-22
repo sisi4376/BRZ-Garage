@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { VehicleCamera, pinchDirection } from '../preview/vehicle-3d/vehicle-camera.mjs';
 
 for (const embedded of [true,false]) {
-  test(`orbit stays centered, including after a plate closeup (embedded=${embedded})`,()=>{
+  test(`overview stays centered, including after a plate closeup (embedded=${embedded})`,()=>{
     const camera=new VehicleCamera(embedded);
     camera.setCenter([.03,.67,-.02]);
     for(const preset of ['front','rear','plate','rearPlate']){
-      camera.preset(preset); camera.orbit(75,10);
+      camera.preset(preset); camera.transitionTo('side',0);camera.advance(1200);
       assert.deepEqual(camera.target,camera.center);
       const position=camera.position(2);
       assert.ok(Math.abs(Math.hypot(...position.map((v,i)=>v-camera.center[i]))-camera.distance)<1e-9);
@@ -16,7 +16,7 @@ for (const embedded of [true,false]) {
   test(`page hide resets view and resuming preserves the default (embedded=${embedded})`,()=>{
     const camera=new VehicleCamera(embedded);camera.setCenter([0,.7,0]);
     const initial=camera.position(1.8);
-    camera.preset('rearPlate');camera.orbit(50,20);
+    camera.preset('rearPlate');camera.transitionTo('front',0);camera.advance(180);
     camera.setActive(false);assert.equal(camera.active,false);
     camera.setActive(true);assert.deepEqual(camera.position(1.8),initial);
     assert.equal(camera.mode,'front');assert.deepEqual(camera.center,[0,.7,0]);
@@ -32,7 +32,7 @@ test('narrow views keep the full car in frame and pinches ignore jitter',()=>{
   assert.equal(pinchDirection(80,65),-1);
 });
 
-const views=['front','nose','side','left','tail','rear','top'];
+const views=['front','nose','side','left','tail','rear','frontLeft','rearLeft','top'];
 const pose=camera=>[...camera.position(1.65),...camera.target,...camera.framing(1.65).up];
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} ≠ ${b}`);
 
@@ -52,12 +52,26 @@ test('right front remains the default, with true front, rear, flanks and a horiz
   close(camera.framing(2).up[0],1);
 });
 
+test('the two left quarters mirror the original right views and focus their own wheels',()=>{
+  const c=new VehicleCamera(true);
+  for(const [right,left,focus] of [['front','frontLeft','leftFront'],['rear','rearLeft','leftRear']]){
+    c.preset(right);
+    const [x,y,z]=c.position(1.9);
+    c.preset(left);
+    const [lx,ly,lz]=c.position(1.9);
+    close(lx,-x);close(ly,y);close(lz,z);
+    assert.ok(lx>0);
+    assert.equal(c.zoomStop(1,true).name,focus);
+    assert.equal(c.swipeStop(0,-105,180,true).name,z>0?'plate':'rearPlate');
+  }
+});
+
 test('roof entry keeps the closest of four headings across the whole orbit',()=>{
   for(const reduced of [false,true]){
     const c=new VehicleCamera(true);
     for(let deg=-720;deg<=720;deg+=3){
       const yaw=deg*Math.PI/180;
-      c.reset();c.orbit((c.yaw-yaw)/.008,0);
+      c.reset();c.yaw=yaw;
       c.transitionTo('top',0,reduced);
       assert.ok(Math.abs(c.flight?.turn??0)<=Math.PI/4+1e-8);
       c.advance(1200);
@@ -69,10 +83,8 @@ test('roof entry keeps the closest of four headings across the whole orbit',()=>
   }
 });
 
-function drag(c,dx,dy,ms,hasPlate=false){
-  const start=c.startDrag();
-  if(!c.detailActive)c.orbit(dx,dy);
-  const next=c.releaseDrag(start,dx,dy,ms,hasPlate);
+function swipe(c,dx,dy,ms,hasPlate=false){
+  const next=c.swipeStop(dx,dy,ms,hasPlate);
   if(next)c.transitionTo(next.name,ms,false,next.heading);
   c.advance(ms+1200);
   return c.mode;
@@ -80,15 +92,15 @@ function drag(c,dx,dy,ms,hasPlate=false){
 
 test('downward flick from each standard angle locks a stable heading and upward flick returns',()=>{
   const c=new VehicleCamera(true);
-  for(const [from,axis] of [['front','side'],['rear','side'],['side','side'],['left','left'],['tail','tail'],['nose','nose']]){
+  for(const [from,axis] of [['front','side'],['rear','side'],['frontLeft','left'],['rearLeft','left'],['side','side'],['left','left'],['tail','tail'],['nose','nose']]){
     c.preset(from);
     // Nine pixels sideways would otherwise cross the diagonal for the front or rear.
-    assert.equal(drag(c,from==='rear'?9:-9,68,140),'top');
+    assert.equal(swipe(c,from==='rear'?9:-9,68,140),'top');
     assert.equal(c.roofAxis,axis);
     const {up}=c.framing(1.65);
     close(up[0],axis==='side'?1:axis==='left'?-1:0);
     close(up[2],axis==='tail'?1:axis==='nose'?-1:0);
-    assert.equal(drag(c,0,-68,140),from);
+    assert.equal(swipe(c,0,-68,140),from);
   }
 });
 
@@ -96,8 +108,7 @@ test('four consecutive roof swipes turn in quarters without tipping at the pole'
   const c=new VehicleCamera(true);
   c.preset('top');
   for(const axis of ['nose','left','tail','side']){
-    const start=c.startDrag();
-    const next=c.releaseDrag(start,-64,0,120);
+    const next=c.swipeStop(-64,0,120);
     c.transitionTo(next.name,0,false,next.heading);
     close(c.flight.turn,Math.PI/2);
     for(const t of [0,170,410,1200]){
@@ -106,55 +117,55 @@ test('four consecutive roof swipes turn in quarters without tipping at the pole'
     assert.equal(c.roofAxis,axis);
   }
   for(const axis of ['tail','left','nose','side']){
-    assert.equal(drag(c,60,3,120),'top');
+    assert.equal(swipe(c,60,3,120),'top');
     assert.equal(c.roofAxis,axis);
   }
-  assert.equal(drag(c,-62,0,150),'top');
+  assert.equal(swipe(c,-62,0,150),'top');
   assert.equal(c.roofAxis,'nose');
-  assert.equal(drag(c,0,-60,150),'nose');
+  assert.equal(swipe(c,0,-60,150),'nose');
 });
 
-test('gentle diagonal roof drag snaps to the nearest quadrant at overview distance',()=>{
+test('ambiguous diagonals, taps and accidental motion do not retarget an active turn',()=>{
   const c=new VehicleCamera(true);
-  for(const yaw of [-.6,1.05,-2.12,3.37]){
-    c.reset();
-    assert.equal(drag(c,(c.yaw-yaw)/.008,(1.49-c.pitch)/.006,1400),'top');
-    assert.ok(Math.cos(c.yaw-yaw)>=Math.SQRT1_2);
+  c.transitionTo('side',0);c.advance(110);
+  const flight=c.flight,initial=pose(c);
+  for(const [x,y,ms] of [[0,0,70],[10,1,30],[-32,-2,600],[50,58,120],[200,-198,860],
+    [NaN,70,90],[50,0,-1],[65,1,Infinity],[0,-130,300]]){
+    assert.equal(c.swipeStop(x,y,ms),null);
+    assert.strictEqual(c.flight,flight);assert.deepEqual(pose(c),initial);
   }
-  c.reset();assert.equal(drag(c,0,64,650),'top');
-  c.reset();assert.equal(drag(c,50,58,120),'side');
-  c.reset();assert.equal(drag(c,0,80,120),'top');
-  close(c.distance,8);
-  c.preset('plate');assert.equal(drag(c,0,80,120,true),'nose');
+  assert.equal(c.swipeStop(25,2,90).name,'rear');
+  assert.equal(c.swipeStop(2,47,720).name,'top');
+  assert.deepEqual(pose(c),initial);
+  c.advance(1200);assert.equal(c.mode,'side');
+  c.setActive(false);assert.equal(c.swipeStop(70,0,150),null);
 });
 
-test('short swipes go one stop, tiny adjustments settle back, long drags use wraparound',()=>{
+test('a short flick and a full-width swipe advance exactly one adjacent view in either direction',()=>{
   const c=new VehicleCamera(true);
-  for(const name of ['side','rear','tail','left','nose','front']){
-    assert.equal(drag(c,58,1,490),name);
-    assert.equal(drag(c,-12,3,570),name);
-  }
-  for(const name of ['nose','left','tail','rear','side','front'])assert.equal(drag(c,-40,2,96),name);
-  for(let x=-700;x<=700;x+=7){
-    c.reset();
-    const angle=c.yaw-.008*x;
-    const name=drag(c,x,4,920);
-    assert.ok(views.includes(name));
-    if(Math.abs(x)>=90)for(const n of views.slice(0,6)){
-      assert.ok(Math.cos(c.yaw-angle)+1e-9>=Math.cos(c.pose(n).yaw-angle));
+  for(const [length,ms] of [[26,96],[58,490],[145,150],[260,1100],[700,920]]){
+    for(const name of ['side','rear','tail','rearLeft','left','frontLeft','nose','front']){
+      assert.equal(swipe(c,length,1,ms),name);
+      assert.equal(swipe(c,-12,3,570),name);
     }
+    for(const name of ['nose','frontLeft','left','rearLeft','tail','rear','side','front'])assert.equal(swipe(c,-length,2,ms),name);
   }
+  assert.equal(swipe(c,-45,180,920),'top');
+  assert.equal(c.roofAxis,'side');
+  assert.equal(swipe(c,-280,12,1400),'top');
+  assert.equal(c.roofAxis,'nose');
+  assert.equal(swipe(c,0,-80,140),'nose');
 });
 
 test('the bumper facing the user opens on swipe up and returns with a downward swipe',()=>{
   const c=new VehicleCamera(true);
-  for(const [from,to] of [['front','plate'],['nose','plate'],['rear','rearPlate'],['tail','rearPlate']]){
+  for(const [from,to] of [['front','plate'],['frontLeft','plate'],['rearLeft','rearPlate'],['nose','plate'],['rear','rearPlate'],['tail','rearPlate']]){
     c.preset(from);
-    assert.equal(drag(c,1,-85,240),from);
-    assert.equal(drag(c,1,-85,240,true),to);
-    assert.equal(drag(c,-60,2,280,true),to+'Angle');
-    assert.equal(drag(c,74,2,220,true),to);
-    assert.equal(drag(c,3,69,420,true),from);
+    assert.equal(swipe(c,1,-85,240),from);
+    assert.equal(swipe(c,1,-85,240,true),to);
+    assert.equal(swipe(c,-60,2,280,true),to+'Angle');
+    assert.equal(swipe(c,74,2,220,true),to);
+    assert.equal(swipe(c,3,69,420,true),from);
   }
 });
 
@@ -196,28 +207,50 @@ test('turns take the short path across the seam and can be retargeted without a 
   camera.advance(300);
   assert.deepEqual(pose(camera),interrupted);
   camera.advance(490);
-  const yaw=camera.yaw;
-  camera.orbit(10,-2,490);
   camera.advance(5000);
-  close(camera.yaw,yaw-.08);
-  assert.equal(camera.mode,'orbit');
+  assert.equal(camera.mode,'top');
+  close(camera.pitch,Math.PI/2);
 });
 
-test('plate drag keeps tracking the finger while pulling back to the car',()=>{
+test('repeated swipes carry speed across the rear seam and a reversal starts at the last frame',()=>{
+  const c=new VehicleCamera(true);
+  c.preset('tail');
+  function step(dx,now){
+    const next=c.swipeStop(dx,0,90),before=pose(c);
+    c.transitionTo(next.name,now,false,next.heading);
+    c.advance(now);assert.deepEqual(pose(c),before);
+  }
+  step(80,0);
+  c.advance(165);
+  const v=c.flight.yawSpeed;
+  assert.ok(v<0);
+  step(80,165);assert.equal(c.mode,'left');
+  close(c.flight.yawSpeed,v);
+  c.advance(198);
+  step(80,198);assert.equal(c.mode,'frontLeft');
+  c.advance(210);step(80,210);assert.equal(c.mode,'nose');
+  c.advance(221);step(80,221);assert.equal(c.mode,'front');
+  assert.ok(c.flight.turn<-Math.PI);
+  let yaw=c.yaw;
+  for(let t=222;t<940;t+=15){
+    c.advance(t);assert.ok(c.yaw<=yaw);yaw=c.yaw;
+  }
+  c.advance(1200);close(c.yaw,c.pose('front').yaw);
+  step(80,1300);c.advance(1510);step(-80,1510);
+  assert.ok(c.flight.turn>0);
+  c.advance(2100);close(c.yaw,c.pose('front').yaw);
+});
+
+test('plate swipes keep the calibrated height and return to the previous overview',()=>{
   const camera=new VehicleCamera(true);
   camera.frontPlateY=.44;camera.rearPlateY=.75;
-  for(const name of ['plate','rearPlate']){
-    camera.preset(name);
+  for(const [from,name] of [['nose','plate'],['tail','rearPlate']]){
+    camera.preset(from);
+    assert.equal(swipe(camera,0,-72,130,true),name);
     assert.equal(camera.target[1],name==='plate' ? .44 : .75);
-    const yaw=camera.yaw;
-    camera.orbit(5,0,0);
-    camera.advance(150);
-    assert.ok(camera.distance>2&&camera.distance<8);
-    camera.orbit(10,0,150);
-    camera.advance(450);
-    close(camera.yaw,yaw-.12);
+    assert.equal(swipe(camera,280,0,920,true),name+'Angle');
+    assert.equal(swipe(camera,0,90,150,true),from);
     assert.deepEqual(camera.target,camera.center);
-    assert.equal(camera.flight,null);
   }
 });
 
@@ -225,10 +258,10 @@ test('overview stays snapped on release, respecting reduced motion and page life
   const camera=new VehicleCamera(true);
   for(const name of views){
     camera.preset(name);
-    assert.equal(drag(camera,7,2,150),name);
+    assert.equal(swipe(camera,7,2,150),name);
     close(camera.distance,8);
   }
-  camera.reset();assert.equal(drag(camera,40,20,450),'front');
+  camera.reset();assert.equal(swipe(camera,40,20,450),'front');
   camera.transitionTo('top',0,true);
   assert.equal(camera.flight,null);close(camera.pitch,Math.PI/2);
   camera.transitionTo('nose',100);
@@ -239,15 +272,15 @@ test('overview stays snapped on release, respecting reduced motion and page life
 });
 
 function pinch(c,direction,hasPlate=true,x=.5,now=0,reduced=true){
-  const stop=c.zoomStop(c.startDrag(),direction,hasPlate,x);
-  c.transitionTo(stop.name,now,reduced,stop.heading);
+  const stop=c.zoomStop(direction,hasPlate,x);
+  if(stop)c.transitionTo(stop.name,now,reduced,stop.heading);
   return c.mode;
 }
 
 test('pinches alternate only between an overview and its detail, including both ends of either flank',()=>{
   const c=new VehicleCamera(true);
   for(const [start,end,x,hasPlate] of [
-    ['front','rightFront'],['rear','rightRear'],['side','rightFront',.8],['side','rightRear',.2],
+    ['front','rightFront'],['rear','rightRear'],['frontLeft','leftFront'],['rearLeft','leftRear'],['side','rightFront',.8],['side','rightRear',.2],
     ['left','leftFront',.2],['left','leftRear',.8],['nose','plate'],['tail','rearPlate'],
     ['nose','grille',.5,false],['tail','trunk',.5,false],['top','glass']
   ]){
@@ -262,7 +295,7 @@ test('pinches alternate only between an overview and its detail, including both 
     if(c.wheelActive){
       const [side,,axle]=c.target;
       assert.ok(side*(end.startsWith('left')?1:-1)>0);
-      drag(c,60,0,180);
+      swipe(c,60,0,180);
       assert.equal(c.target[0],side);
       assert.ok(c.target[2]*axle<0);
     }

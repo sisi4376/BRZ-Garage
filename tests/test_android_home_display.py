@@ -56,9 +56,24 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertIn("getBoolean(Vehicle3DView.LIGHT_STAGE, false)", source)
         self.assertIn("val pageInset = if (light) body.paddingLeft else 0", source)
         self.assertIn("leftMargin = if (light) -contentInset else 0", source)
-        self.assertIn("layoutVehicleStage(body, hero, heroView, light, 18)", source)
-        self.assertIn("layoutVehicleStage(body, hero, heroView, light, 22)", source)
+        self.assertIn("layoutVehicleStage(body, hero, heroView, light, if (light) 0 else 18)", source)
+        self.assertIn("layoutVehicleStage(body, hero, heroView, light, if (light) 0 else 22)", source)
         self.assertIn("layoutVehicleStage(body, stage, stage.getChildAt(0) as Vehicle3DView, light, 8)", source)
+
+    def test_vehicle_header_and_flat_sections_are_scoped_to_the_home_screen(self):
+        source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(
+            encoding="utf-8"
+        )
+        home = source.split("private fun homeRefined()", 1)[1].split("private fun loadVehicleHero", 1)[0]
+        self.assertEqual(home.count("vehicleHeader(model.homeSubtitle)"), 2)
+        self.assertNotIn("heroTop", home)
+        self.assertNotIn("model.transmission", home)
+        self.assertEqual(home.count("flat = light"), 4)
+        self.assertIn("flat: Boolean = false", source)
+        self.assertIn("if (!light) return card(body, title)", home)
+        self.assertIn("if (light) homeDivider(body)", home)
+        self.assertIn('setTitle("续航说明")', source)
+        self.assertIn("dataAge.text = if (light) freshness", source)
 
     def test_page_rebuild_restores_scroll_position(self):
         source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(

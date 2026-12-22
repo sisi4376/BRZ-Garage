@@ -17,7 +17,6 @@ function apply(){
   document.getElementById('vehicle-page').classList.toggle('light',show3D.checked && lightStage.checked);
   car.contentWindow.BrzVehicle?.apply({model:picker.value,color,lightStage:lightStage.checked,finish:document.getElementById('satin').checked?'satin':'gloss',plate:'粤B·12345',visible:document.getElementById('show-plate').checked});
   document.getElementById('subtitle').textContent=`SUBARU / ${picker.value.toUpperCase()} · 6MT`;
-  document.getElementById('chip').textContent=`${picker.value.toUpperCase()} · 6MT`;
   document.getElementById('flat-car').src=`../../android_app/app/src/main/res/drawable-nodpi/brz_${picker.value}_hero.png`;
 }
 let retries=0;
