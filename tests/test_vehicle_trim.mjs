@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {finishModel} from '../preview/vehicle-3d/vehicle-finish.mjs';
 import {installTrim,trimOptions} from '../preview/vehicle-3d/vehicle-trim.mjs';
 const stock={caliper:'stock',mirror:'body',fin:'body',badge:'none',wheel:'stock'};
 import fs from 'node:fs';
@@ -39,15 +40,89 @@ for(const key of ['zd8','zc6'])test(key+' accessories are independent and revers
     return sum;
   };
   const initial=count();
+  const source=root.children[0];
+  const panels=[];
+  source.traverse(m=>{
+    if(m.material?.name===(key==='zd8'?'2022_Subaru_BRZ_WR_Blue_Pearl':'body')){
+      m.material=paint;panels.push(m);
+    }
+  });
+  assert.ok(panels.length);
   const update=installTrim(root,key,paint);
+  const oldPanels=panels.map(m=>m.geometry.index.count);
+  finishModel(root,source,key,paint);
+  root.updateMatrixWorld(true);
   const detailed=count();
   const part=name=>root.getObjectByName(name);
   const visible=name=>!!part(name)?.visible;
   update({});
   assert.equal(count(),detailed);
-  assert.ok(detailed>initial);
+  assert.ok(detailed<(key==='zd8' ? .7 : 1.7)*initial,'bound the visible geometry budget');
+  for(const [i,m] of panels.entries()){
+    const count=m.geometry.index.count;
+    if(key==='zd8')assert.ok(count<oldPanels[i]*.6,'opposite faces merged');
+    else assert.equal(count,oldPanels[i]*4,'early body curved once');
+  }
+  for(const name of ['projectors','radiator-fins','bezels-and-tailpipes']){
+    const obj=part(name);
+    assert.ok(obj?.isMesh);
+    const box=new T.Box3().setFromObject(obj);
+    assert.ok(box.min.x<0&&box.max.x>0&&box.max.z<2.12);
+  }
+  assert.equal(visible('tail-light-rings'),key==='zc6');
   const gear=part('running-gear');
   assert.equal(gear.children.length,4);
+  // Check the actual GLB surface, including the ZC6 fog lamp housing.
+  const covers=[];
+  source.traverseVisible(m=>{
+    if(/HeadLightsGlass|^lamp0$/.test(m.material?.name))covers.push(m);
+  });
+  const lens=part('projectors'),v=new T.Vector3(),ray=new T.Raycaster();
+  ray.ray.direction.set(0,0,-1);
+  for(let i=0;i<lens.geometry.attributes.position.count;i+=11){
+    v.fromBufferAttribute(lens.geometry.attributes.position,i).applyMatrix4(lens.matrixWorld);
+    ray.ray.origin.set(v.x,v.y,3);
+    const cover=ray.intersectObjects(covers,false)[0];
+    assert.ok(cover&&cover.point.z>v.z,'projector sits behind the headlamp cover');
+  }
+  function checkSpokes(){
+    root.updateMatrixWorld(true);
+    const rims=[];
+    root.traverseVisible(m=>{
+      const mat=Array.isArray(m.material)?m.material[0]:m.material;
+      if(/Rims1|^wheel1$/.test(mat?.name)||m.name==='15 spokes')rims.push(m);
+    });
+    for(const corner of gear.children){
+      const shell=corner.getObjectByName('cast-caliper'),side=Math.sign(corner.position.x);
+      ray.ray.direction.set(side,0,0);
+      let hits=0;
+      for(let i=0;i<shell.geometry.attributes.position.count;i+=97){
+        v.fromBufferAttribute(shell.geometry.attributes.position,i).applyMatrix4(shell.matrixWorld);
+        ray.ray.origin.set(.67*side,v.y,v.z);
+        const spoke=ray.intersectObjects(rims,false)[0];
+        if(!spoke)continue;
+        assert.ok((spoke.point.x-v.x)*side>0,'caliper clears the back of the spoke');
+        hits++;
+      }
+      assert.ok(hits>0);
+    }
+  }
+  checkSpokes();
+  const castings=new Map();
+  for(const corner of gear.children){
+    const axle=corner.position.z>0?'front-brake':'rear-brake';
+    const assembly=corner.getObjectByName(axle);
+    assert.ok(assembly.getObjectByName('disc-hat-and-fasteners'));
+    const shell=assembly.getObjectByName('cast-caliper').geometry;
+    const disc=assembly.getObjectByName('friction-track').geometry;
+    shell.computeBoundingBox();disc.computeBoundingBox();
+    assert.ok(shell.boundingBox.min.z<disc.boundingBox.min.z);
+    assert.ok(shell.boundingBox.max.z>disc.boundingBox.max.z);
+    if(castings.has(axle))assert.equal(castings.get(axle),shell);
+    castings.set(axle,shell);
+  }
+  assert.equal(castings.size,2);
+  assert.ok(castings.get('front-brake').boundingBox.max.y>castings.get('rear-brake').boundingBox.max.y);
   const geometry=part('tyre').geometry;
   geometry.computeBoundingBox();
   for(const corner of gear.children){
@@ -62,7 +137,7 @@ for(const key of ['zd8','zc6'])test(key+' accessories are independent and revers
   }
   assert.equal(radii.filter((r,i)=>radii[i-1]-r>.0035).length,4);
   const brakeMaterials=new Set();
-  root.traverse(m=>{if(m.material?.name?.endsWith('_Calipers'))brakeMaterials.add(m.material);});
+  root.traverseVisible(m=>{if(m.material?.name?.endsWith('_Calipers'))brakeMaterials.add(m.material);});
   assert.equal(brakeMaterials.size,1);
   const [caliper]=brakeMaterials;
   const originalColor=caliper.color.getHexString();
@@ -108,6 +183,7 @@ for(const key of ['zd8','zc6'])test(key+' accessories are independent and revers
   assert.ok(!visible('sti-front')&&visible('sti-rear')&&!visible('letters'));
   const wheels=part('sti-wheels');
   assert.equal(wheels.children.length,4);
+  checkSpokes();
   assert.equal(part('15 spokes').material.color.getHexString(),'585d65');
   assert.ok(stockRims.every(m=>!m.visible));
   assert.ok(!visible('caps'));

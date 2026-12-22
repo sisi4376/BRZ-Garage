@@ -1,6 +1,7 @@
 /* Downloaded BRZ models: sources and CC-BY credits are in models/. +Z front, +Y up. */
 import * as T from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
+import { finishModel } from './vehicle-finish.mjs';
 import { installTrim, trimOptions } from './vehicle-trim.mjs';
 import { VehicleCamera, pinchDirection } from './vehicle-camera.mjs';
 import { createPlates, plateMount } from './vehicle-plate.mjs';
@@ -72,10 +73,11 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
         vec3 d=normalize(direction);
         vec3 cool=vec3(.74,.86,1.), warm=vec3(1.,.96,.90);
         float side=smoothstep(.06,.65,abs(d.x));
-        vec3 light=cool*(.018+.19*band(d.y,-.38,.19));
+        vec3 light=cool*(.024+.24*band(d.y,-.35,.17));
         light+=cool*(.23+.52*side)*smoothstep(.18,.82,d.y);
         light+=warm*3.6*band(d.x,-.26,.32)*smoothstep(.61,.96,d.y);
         light+=cool*side*band(d.y,.38+.14*d.z,.064)*3.25;
+        light+=cool*side*band(d.y,.14-.08*d.z,.026)*1.15;
         light+=warm*side*band(d.y,.75-.09*d.z,.115)*1.55;
         light+=mix(cool,warm,smoothstep(-.5,.5,d.z))*1.9*band(d.y,.49,.20)*(1.-side);
         gl_FragColor=vec4(light,1.);
@@ -161,9 +163,9 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     const pearl=state.color.toLowerCase()==='#e7e9e8', silver=state.color.toLowerCase()==='#a4b1bf';
     paint.color.set(state.color);
     paint.metalness=pearl ? .20 : silver ? .69 : .54;
-    paint.roughness=satin ? .56 : silver ? .34 : .32;
+    paint.roughness=satin ? .56 : silver ? .33 : .29;
     paint.clearcoat=satin ? .24 : .88;
-    paint.clearcoatRoughness=satin ? .48 : .12;
+    paint.clearcoatRoughness=satin ? .48 : .105;
     paint.envMapIntensity=pearl ? .84 : .94;
     applyTrim?.(trims[state.model]);
     for(const field of document.querySelectorAll('[data-trim]')){
@@ -388,10 +390,15 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
           }else if(/^(2022_Subaru_BRZ_Windows|material_19|material_23)$/.test(m.name)){
             m.color.set('#182635');m.metalness=.18;m.roughness=.11;m.opacity=.73;
           }else if(/^(2022_Subaru_BRZ_(HeadLightsGlass|BrakeLightsGlass)|lamp0)$/.test(m.name)){
-            m.color.set('#4d5967');m.metalness=.08;m.roughness=.10;m.opacity=.26;
+            m.color.set('#242f3e');m.metalness=.08;m.roughness=.105;m.opacity=.19;
           }else if(/^2022_Subaru_BRZ_(RedMain|Red1|Reflectors|RedGlass)$/.test(m.name)){
-            m.color.set('#b10b1c');m.metalness=.36;m.roughness=.24;
-            m.emissive.set('#65000a');m.emissiveIntensity=.65;
+            m.color.set('#ac0012');m.metalness=.24;m.roughness=.21;
+            m.emissive.set('#890006');m.emissiveIntensity=.57;
+          }else if(m.name==='2022_Subaru_BRZ_OrangeSide'){
+            m.color.set('#ff8f12');m.metalness=.31;m.roughness=.23;
+            m.emissive.set('#c14804');m.emissiveIntensity=.21;
+          }else if(m.name==='2022_Subaru_BRZ_DRLs'){
+            m.color.set('#9ba9b8');m.metalness=.51;m.roughness=.26;m.emissiveIntensity=.14;
           }else if(/^(2022_Subaru_BRZ_(ChromeTrims|Exhausts)|chrome1?)$/.test(m.name)){
             m.roughness=.21;m.metalness=.92;
           }else if(/^(2022_Subaru_BRZ_(BlackTrims|BlackGrille1|BlackGrille2|Interior)|black1?)$/.test(m.name)){
@@ -421,9 +428,10 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
       frameDirty=true;
       installPlates(config);
       applyTrim=installTrim(wrapper,key,paint);
+      finishModel(wrapper,root,key,paint);
       updatePaint();save();
       $('vehicle-title').textContent=`SUBARU / ${key.toUpperCase()} · 6MT`;
-      $('model-status').textContent=`${key.toUpperCase()} · ${(config.triangles/10000).toFixed(1)} 万三角面`;
+      $('model-status').textContent=`${key.toUpperCase()} · ${(config.triangles/10000).toFixed(1)} 万三角面（原始模型）`;
       $('model-source').textContent=`Subaru BRZ (${key.toUpperCase()})`;
       $('model-source').href=`https://sketchfab.com/3d-models/subaru-brz-${key}-${config.id}`;
       loadingModel=null;firstFramePending=true;view('front');

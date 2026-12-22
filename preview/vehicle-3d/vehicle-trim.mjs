@@ -127,7 +127,7 @@ function flatten(geometries){
 }
 
 // 18 inch STI straight-spoke wheel, around local +Z. Match the GLB's measured
-// bead and axle positions. The original tyres, rotors and calipers remain.
+// bead and axle positions.
 function stiWheel(alloy){
   const g=new T.Group();
   const face=[
@@ -147,7 +147,14 @@ function stiWheel(alloy){
     const t=T.MathUtils.clamp((pos.getY(i)-.063)/.172,0,1);
     pos.setZ(i,pos.getZ(i)-.042+.022*t+.012*Math.sin(t*Math.PI));
   }
-  single.computeVertexNormals();
+  const normal=single.attributes.normal,dir=new T.Vector3();
+  for(let i=0;i<normal.count;i++){
+    const t=T.MathUtils.clamp((pos.getY(i)-.063)/.172,0,1);
+    const slope=(.022+.012*Math.PI*Math.cos(t*Math.PI))/.172;
+    dir.fromBufferAttribute(normal,i);
+    dir.y-=slope*dir.z;
+    dir.normalize();normal.setXYZ(i,dir.x,dir.y,dir.z);
+  }
   for(let i=0;i<15;i++)face.push(single.clone().rotateZ(i*2*Math.PI/15));
   single.dispose();
   add(g,flatten(face),alloy,'15 spokes');
@@ -158,10 +165,13 @@ function stiWheel(alloy){
   for(let n=0;n<5;n++){
     const a=n*2*Math.PI/5,x=Math.sin(a)*.050,y=Math.cos(a)*.050;
     dark.push(turned([[0,-.024],[.014,-.024],[.014,-.020],[.012,-.018],[0,-.018]],20).translate(x,y,0));
-    nuts.push(new T.CylinderGeometry(.0084,.010,.009,6).rotateX(Math.PI/2).translate(x,y,-.016));
+    nuts.push(
+      turned([[.009,-.020],[.012,-.018],[.011,-.016],[.008,-.016]],24).translate(x,y,0),
+      turned([[.010,-.017],[.010,-.010],[.009,-.009],[.005,-.009],[.004,-.010],[.004,-.016]],6).translate(x,y,0)
+    );
   }
   add(g,flatten(dark),metal('#15181d',.27,.39),'bead and cap');
-  add(g,flatten(nuts),metal('#858a92',.88,.23),'lug nuts');
+  add(g,flatten(nuts),metal('#b5bbc1',.71,.27),'lug nuts');
   add(g,emblem(.038,.0006),metal('#f01246',.25,.32),'centre mark').position.z=-.0158;
   return g;
 }

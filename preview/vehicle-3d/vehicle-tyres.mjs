@@ -1,5 +1,6 @@
 // One shared, indexed tyre per car. Local +Z faces out of the wheel arch.
 // Positions in metres, measured at the bead on each of the bundled meshes.
+import { brakeSet } from './vehicle-brakes.mjs';
 import * as T from './vendor/three.module.js';
 
 const cars={
@@ -137,60 +138,13 @@ function rubber(key){
   return material;
 }
 
-// The earlier car's export has a hollow wheel with no brake assembly.
-// Keep the disc and bridge behind the spokes, with the pads straddling the disc.
-function zc6Brake(caliper){
-  const brake=new T.Group();
-  // A radial wear pattern and a soft reflected stripe follow the rotor face.
-  const steel=new Uint8Array(128*128*4);
-  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
-    const i=4*(y*128+x);
-    const value=118+59*Math.cos(4*Math.PI*x/128+.65)+19*Math.sin(42*y)+9*Math.sin(8*y);
-    steel[i]=value;steel[i+1]=value;steel[i+2]=value;steel[i+3]=255;
-  }
-  const map=new T.DataTexture(steel,128,128);
-  map.wrapS=T.RepeatWrapping;map.generateMipmaps=true;
-  map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter;map.needsUpdate=true;
-  const rotor=new T.MeshStandardMaterial({color:'#b8bdc6',map,metalness:.54,roughness:.36});
-  const dark=new T.MeshStandardMaterial({color:'#353a42',metalness:.54,roughness:.38});
-  function ring(profile,material){
-    const geo=new T.LatheGeometry(profile.map(([r,z])=>new T.Vector2(r,z)),80).rotateX(Math.PI/2);
-    if(material===rotor){
-      const uv=geo.attributes.uv;
-      for(let i=0;i<uv.count;i++)uv.setY(i,i%profile.length===profile.length-1?0:1);
-    }
-    brake.add(new T.Mesh(geo,material));
-  }
-  ring([[.078,-.115],[.146,-.115],[.147,-.110],[.147,-.088],[.146,-.087],[.078,-.087]],rotor);
-  ring([[.025,-.092],[.079,-.092],[.081,-.086],[.069,-.082],[.065,-.060],[.025,-.060]],dark);
-  for(const r of [.089,.138,.144])ring([[r+.0008,-.0868],[r,-.0868]],dark);
-  function cast(points,z,depth,mat){
-    const outline=new T.Shape(points.map(([x,y])=>new T.Vector2(x,y)));
-    const bevel=mat===caliper ? .004 : .001;
-    const geometry=new T.ExtrudeGeometry(outline,{depth,bevelThickness:bevel,bevelSize:bevel,bevelSegments:3});
-    brake.add(new T.Mesh(geometry.translate(0,0,z),mat));
-  }
-  cast([[.102,-.079],[.119,-.076],[.132,-.067],[.139,-.05],[.152,-.042],[.16,-.022],[.16,.022],
-    [.152,.042],[.139,.05],[.132,.067],[.119,.076],[.102,.079],
-    [.085,.057],[.102,.026],[.102,-.026],[.085,-.057]],-.083,.016,caliper);
-  cast([[.146,-.039],[.161,-.036],[.166,0],[.161,.036],[.146,.039],[.151,0]],-.123,.05,caliper);
-  cast([[.12,-.046],[.132,-.039],[.14,0],[.132,.039],[.12,.046],[.129,0]],-.064,.001,dark);
-  // The two retaining pins share the same geometry.
-  const head=new T.CylinderGeometry(.005,.005,.004,6).rotateX(Math.PI/2);
-  for(const y of [-.052,.052]){
-    const pin=new T.Mesh(head,dark);
-    pin.position.set(.113,y,-.064);
-    brake.add(pin);
-  }
-  return brake;
-}
-
 export function installRunningGear(root,key){
   const car=cars[key];
-  let original,caliper;
+  let original;
+  const replaced=[];
   root.traverse(m=>{
     if(m.material?.name===car.tire)original=m;
-    if(m.material?.name==='2022_Subaru_BRZ_Calipers')caliper=m.material;
+    if(/^2022_Subaru_BRZ_(Calipers|BrakeRotors[12])$/.test(m.material?.name))replaced.push(m);
   });
   if(!original)return ()=>{};
   const group=new T.Group();
@@ -198,26 +152,16 @@ export function installRunningGear(root,key){
   group.scale.setScalar(1/root.scale.x);
   const tyreMesh=new T.Mesh(tyreGeometry(car),rubber(key));
   tyreMesh.name='tyre';
-  if(key==='zc6')caliper=new T.MeshStandardMaterial({name:'ZC6_Calipers'});
-  const brake=key==='zc6'?zc6Brake(caliper):null;
+  const brakes=brakeSet(key);
   for(const sign of [-1,1])for(const [x,z] of car.axles){
     const wheel=new T.Group();
     wheel.position.set(sign*x,car.radius,z);
     wheel.rotation.y=sign*Math.PI/2;
     wheel.add(tyreMesh.clone());
-    if(brake){
-      const brakes=brake.clone();
-      brakes.rotation.z=sign*z>0?0:Math.PI;
-      if(z<0)brakes.scale.set(.94,.94,1);
-      wheel.add(brakes);
-    }
+    brakes.add(wheel,sign,z);
     group.add(wheel);
   }
-  original.visible=false;
+  for(const mesh of [original,...replaced])mesh.visible=false;
   root.add(group);
-  return color=>{
-    if(!caliper)return;
-    caliper.color.set(color==='stock'?(key==='zd8'?'#bc1513':'#85898d'):color);
-    caliper.metalness=.32;caliper.roughness=.33;
-  };
+  return brakes.paint;
 }

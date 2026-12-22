@@ -16,8 +16,8 @@ android {
         applicationId = "com.brz.gauge.trips"
         minSdk = 26
         targetSdk = 37
-        versionCode = 222
-        versionName = "4.7.1-swipe.5"
+        versionCode = 223
+        versionName = "4.7.1-detail.6"
     }
 
     signingConfigs {
@@ -48,7 +48,7 @@ android {
 val vehicleAssets = layout.buildDirectory.dir("generated/vehicleAssets")
 val syncVehicleAssets by tasks.registering(Sync::class) {
     from(rootProject.file("../preview/vehicle-3d")) {
-        include("app.html", "real-models.js", "vehicle-camera.mjs", "vehicle-plate.mjs", "vehicle-trim.mjs", "vehicle-tyres.mjs", "vendor/three.module.js", "vendor/GLTFLoader.js",
+        include("app.html", "real-models.js", "vehicle-camera.mjs", "vehicle-plate.mjs", "vehicle-trim.mjs", "vehicle-tyres.mjs", "vehicle-brakes.mjs", "vehicle-finish.mjs", "vendor/three.module.js", "vendor/GLTFLoader.js",
             "vendor/BufferGeometryUtils.js", "vendor/THREE-LICENSE.txt",
             "models/*/vehicle.glb", "models/*/source.json", "models/*/original/license.txt")
         into("vehicle-3d")

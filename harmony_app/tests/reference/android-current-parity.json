@@ -1,9 +1,9 @@
 {
-  "android": "4.7.1-swipe.5",
-  "harmony": "0.6.19",
+  "android": "4.7.1-detail.6",
+  "harmony": "0.6.20",
   "firmware": "4.1.8-beta.1",
   "files": {
-    "android_app/app/build.gradle.kts": "de63fbf3ac283271831c839a5b3c616b9ed7dfee9248fbf2fc4f7f8b7e63dd95",
+    "android_app/app/build.gradle.kts": "8d18b9ecf774b5aaba4edacd148e4ee5c4a978760939ede8a3473dab6a37eac5",
     "android_app/app/src/main/assets/firmware/latest.json": "adf3aa685a67d6023f888e17d41ca75934fdc69ebd3ba7d91812a7a1247cd8d2",
     "android_app/app/src/main/assets/gauge-pages/index.html": "a879f055a75ccce0a5fbfcab8280168bbe0608f6ff9ebd7589ee250c51311306",
     "android_app/app/src/main/assets/gauge-pages/lvgl-0.png": "8c8c66bf52b15497128c3deb9010b30443e1cdb67c34f7388460a1a0d0b73515",
@@ -189,6 +189,12 @@
     "changes": [
       "Both apps use the same eight camera stops, release-only swipes, wheel and plate focus, and four roof directions.",
       "The vehicle heading includes the gauge connection indicator. Both home layouts keep model details in the subtitle and use separated rows and a range explanation on the light 3D background."
+    ]
+  },
+  "detailReview20261222": {
+    "scope": "Android 4.7.1-detail.6 and HarmonyOS 0.6.20",
+    "changes": [
+      "Both apps bundle matching brake and exterior geometry modules for ZD8 and ZC6. The Android change adds these two files to the asset list and bumps the development version."
     ]
   }
 }
