@@ -21,12 +21,15 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Offline 3D hero. Only bundled assets are reachable; native code owns preferences and plates. */
 class Vehicle3DView(context: Context) : FrameLayout(context) {
     private val fallback = VehicleHeroView(context)
     private val surface = FrameLayout(context)
     private var render3D = true
+    private var compactHeight = 0
+    private var stageActive = false
     private val status = TextView(context).apply {
         text = "正在加载 3D 车辆…"
         textSize = 10f
@@ -73,7 +76,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
     }
 
     private fun updateDescription() {
-        contentDescription = model.heroDescription + if (render3D) "，左右滑动切换视角，下滑顶视，双指缩放" else "，2D 车辆图片"
+        contentDescription = model.heroDescription + if (render3D) "，左右滑动切换视角，下滑顶视，双指张开看细节，捏合还原" else "，2D 车辆图片"
     }
 
     fun showInstalledPlate(value: GeneratedLicensePlate?, visible: Boolean) {
@@ -104,6 +107,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
         val target = web ?: return
         if (!ready || !render3D) return
         val payload = JSONObject().apply {
+            put("stageHeight", (compactHeight / resources.displayMetrics.density).roundToInt())
             put("model", model.bodyName.lowercase(Locale.ROOT))
             put("color", prefs.getString(key("color"), "#155dcc"))
             put("finish", prefs.getString(key("finish"), "gloss"))
@@ -156,6 +160,9 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
                     fallback.visibility = if (render3D) GONE else VISIBLE; status.visibility = GONE
                 } }
                 @JavascriptInterface fun failed() { post { if (web === target) showFallback() } }
+                @JavascriptInterface fun expand(extra: Int) { post {
+                    if (web === target && loaded && stageActive && isAttachedToWindow) resizeStage(extra)
+                } }
             }, "BrzHost")
             target.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
@@ -180,7 +187,9 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
                     return true
                 }
             }
-            surface.addView(target, LayoutParams(-1, -1))
+            // The 3D surface stays allocated. Only its clipping parent and the
+            // rows below it move during a roof rotation.
+            surface.addView(target, LayoutParams(-1, dp(520), Gravity.TOP))
             target.loadUrl("$ORIGIN/vehicle-3d/app.html")
             postDelayed(timeout, 45_000)
         } catch (_: RuntimeException) { showFallback() }
@@ -193,8 +202,17 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
         status.text = "3D 暂不可用 · 点击重试"; status.visibility = if (render3D) VISIBLE else GONE
     }
     private var presentationActive = true
+    private fun resizeStage(extra: Int) {
+        val params = layoutParams ?: return
+        val height = compactHeight + dp(extra.coerceIn(0, 280))
+        if (compactHeight <= 0 || params.height == height) return
+        params.height = height
+        requestLayout()
+    }
     private fun setActive(requested: Boolean) {
         val active = requested && isAttachedToWindow && presentationActive && render3D
+        stageActive = active
+        if (!active) resizeStage(0)
         web?.let {
             if (active) it.onResume()
             if (ready) it.evaluateJavascript("window.BrzVehicle?.setActive($active)", null)
@@ -203,6 +221,7 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
     }
     private fun releaseWeb() {
         removeCallbacks(timeout)
+        resizeStage(0)
         val previous = web; web = null; ready = false; loaded = false; lastPayload = ""
         previous?.let { surface.removeView(it); it.removeJavascriptInterface("BrzHost"); it.stopLoading(); it.destroy() }
     }
@@ -211,7 +230,12 @@ class Vehicle3DView(context: Context) : FrameLayout(context) {
     fun dispose() { releaseWeb() }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (render3D && web == null) startWeb() else setActive(render3D)
+        // The same view moves between the home card and the settings preview.
+        compactHeight = layoutParams.height
+        if (render3D && web == null) startWeb() else {
+            sendState()
+            setActive(render3D)
+        }
     }
     override fun onDetachedFromWindow() {
         // MainActivity retains this view across tabs: keep the decoded model and GPU resources.

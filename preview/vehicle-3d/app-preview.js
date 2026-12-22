@@ -1,5 +1,10 @@
 const car=document.getElementById('car'),picker=document.getElementById('model');
 const palette=document.getElementById('palette');
+window.addEventListener('message',event=>{
+  if(event.source!==car.contentWindow || event.origin!==location.origin)return;
+  const extra=event.data?.vehicleExtra;
+  if(Number.isInteger(extra) && extra>=0 && extra<=400)car.style.height=(228+extra)+'px';
+});
 let color='#155dcc';
 function apply(){
   for(const b of palette.querySelectorAll('.colors button'))b.setAttribute('aria-pressed',String(b.dataset.color===color));

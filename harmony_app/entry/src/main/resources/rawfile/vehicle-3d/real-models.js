@@ -1,7 +1,7 @@
 /* Downloaded BRZ models: sources and CC-BY credits are in models/. +Z front, +Y up. */
 import * as T from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
-import { VehicleCamera } from './vehicle-camera.mjs';
+import { VehicleCamera, pinchDirection } from './vehicle-camera.mjs';
 import { createPlates, plateMount } from './vehicle-plate.mjs';
 (() => {
   'use strict';
@@ -149,7 +149,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   function updatePlate(){
     frameDirty=true;
     selectView(orbit.mode);
-    if(!state.visible && (orbit.detail || orbit.plateActive))view('front');
+    if(!state.visible && orbit.plateActive)zoom(orbit.startDrag(),-1);
     plateDisplay.update(state,nativePlateUrl,previewGlyphs);
     save();
   }
@@ -164,91 +164,153 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   const orbit=new VehicleCamera(embedded);
   const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
   const names={front:'右前',nose:'正前',side:'右侧',left:'左侧',rear:'右后',tail:'正后',
+    rightFront:'右前轮',rightRear:'右后轮',leftFront:'左前轮',leftRear:'左后轮',
+    glass:'座舱顶视',grille:'前格栅',trunk:'车尾',
     plate:'前牌',rearPlate:'后牌',plateAngle:'前牌 · 斜视',rearPlateAngle:'后牌 · 斜视'};
   const arrows={nose:'↓',left:'←',tail:'↑',side:'→'};
   function selectView(name) {
     const roof=name==='top';
     $('pose').textContent=roof?'顶视 '+arrows[orbit.roofAxis]:(names[name]||'');
-    $('hint').textContent=roof?'左右滑动转向　上滑返回':orbit.plateActive?
-      '左右滑动换角度　下滑返回':'左右滑动转向　下滑顶视'+(state.visible?'　上滑车牌':'');
+    const focus=orbit.focusFor(name,state.visible);
+    const subject=name==='side'||name==='left'?'轮毂':roof?'座舱':names[focus];
+    $('hint').textContent=orbit.detailActive?
+      (orbit.plateActive?'左右换角度　':orbit.wheelActive?'左右换轮　':name==='glass'?'左右转向　':'')+'下滑返回':
+      roof?'左右转向　上滑返回':'左右转向　↓ 顶视'+(state.visible?'　↑ 车牌':'');
+    $('focus').textContent=orbit.detailActive?'捏合还原':'双指看'+subject;
+    viewport.classList.toggle('closeup',orbit.detailActive);
   }
-  function view(name,heading,zoom){
-    orbit.transitionTo(name,performance.now(),reducedMotion.matches,heading,zoom);
+  function view(name,heading){
+    orbit.transitionTo(name,performance.now(),reducedMotion.matches,heading);
     frameDirty=true;selectView(orbit.mode);
   }
+  function zoom(start,direction,x){
+    const next=orbit.zoomStop(start,direction,state.visible,x);
+    if(next.name!==start.name || orbit.mode==='orbit')view(next.name,next.heading);
+  }
   $('reset').onclick=()=>{const model=state.model;state={...defaults,model};sync();};
-  const pointers=new Map();let previousPinch=0,dragged=false,pinched=false,dragStart=null;
+  const pointers=new Map();
+  let pinch=null,dragged=false,dragStart=null,wheelSum=0,wheelTime=-Infinity;
+  const span=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const relativeX=x=>(x-viewport.getBoundingClientRect().left)/viewport.clientWidth;
   viewport.addEventListener('pointerdown',e=>{
     if(!pointers.size){
-      dragged=false;pinched=false;
+      dragged=false;pinch=null;
       dragStart={x:e.clientX,y:e.clientY,time:e.timeStamp,pose:orbit.startDrag()};
     }
-    else pinched=true;
     viewport.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});previousPinch=0;
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pointers.size===2 && !pinch){
+      const [a,b]=pointers.values();
+      pinch={span:span(a,b),x:relativeX((a.x+b.x)/2),done:false};
+    }
   });
   viewport.addEventListener('pointermove',e=>{
     const old=pointers.get(e.pointerId);if(!old)return;
     frameDirty=true;
-    if(pointers.size===1 && !pinched){
+    if(pointers.size===1 && !pinch){
       const dx=e.clientX-old.x,dy=e.clientY-old.y;
       if(!dragged&&Math.hypot(dx,dy)<3)return;
 
       dragged=true;
-      if(!orbit.plateActive)orbit.orbit(dx,dy,reducedMotion.matches?undefined:performance.now());
+      if(!orbit.detailActive){
+        const turnRoof=dragStart.pose.name==='top' &&
+          Math.abs(e.clientX-dragStart.x)>Math.abs(e.clientY-dragStart.y);
+        // Keep quick swipes at the pole. Let the snap ease into the rest of
+        // the rotation instead of pushing the next row down with the first move.
+        orbit.orbit(turnRoof?dx*.42:dx,turnRoof?0:dy,reducedMotion.matches?undefined:performance.now());
+      }
     }
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(pointers.size===2){const [a,b]=[...pointers.values()],d=Math.hypot(a.x-b.x,a.y-b.y);if(previousPinch)orbit.zoom(previousPinch/d);previousPinch=d;}
+    if(pointers.size===2 && pinch && !pinch.done){
+      const direction=pinchDirection(pinch.span,span(...pointers.values()));
+      if(direction){
+        pinch.done=true;
+        zoom(dragStart.pose,direction,pinch.x);
+      }
+    }
   });
   function endPointer(e){
     if(!pointers.delete(e.pointerId))return;
-    previousPinch=0;
     if(pointers.size || !dragStart)return;
-    if(dragged){
+    if(pinch){
+      if(!pinch.done && dragged)view(dragStart.pose.name,dragStart.pose.heading);
+    }else if(dragged){
       const {pose,x,y,time}=dragStart;
-      const finish=!pinched && e.type==='pointerup';
-      const next=orbit.releaseDrag(pose,finish?e.clientX-x:0,finish?e.clientY-y:0,e.timeStamp-time,state.visible);
-      view(next.name,next.heading,pinched?orbit.distance:next.zoom);
+      const next=e.type==='pointerup'?
+        orbit.releaseDrag(pose,e.clientX-x,e.clientY-y,e.timeStamp-time,state.visible):pose;
+      view(next.name,next.heading);
     }
-    dragStart=null;
+    dragStart=null;pinch=null;
   }
   viewport.addEventListener('pointerup',endPointer);viewport.addEventListener('pointercancel',endPointer);viewport.addEventListener('lostpointercapture',endPointer);
   viewport.addEventListener('wheel',e=>{
-    e.preventDefault();frameDirty=true;
-    orbit.zoom(Math.exp(e.deltaY*.001));
-
+    e.preventDefault();
+    if(pointers.size || !active)return;
+    const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?viewport.clientHeight:1);
+    if(e.timeStamp-wheelTime>160 || wheelSum*delta<0)wheelSum=0;
+    wheelTime=e.timeStamp;wheelSum+=delta;
+    if(Math.abs(wheelSum)>=24){
+      zoom(orbit.startDrag(),-Math.sign(wheelSum),relativeX(e.clientX));
+      wheelSum=0;
+    }
   },{passive:false});
-  function resize(){const w=viewport.clientWidth,h=viewport.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;frameDirty=true;}
+  // Keep one drawing buffer for the entire turn. Only the visible viewport
+  // and the space reserved by the host change, never the GL allocation per frame.
+  let width=0,compact=0,bufferHeight=0,extra=0;
+  function expand(value){
+    if(value===extra)return;
+    extra=value;
+    viewport.style.setProperty('--extra',extra+'px');
+    if(host)host.expand?.(extra);
+    else if(embedded && parent!==window)parent.postMessage({vehicleExtra:extra},location.origin);
+  }
+  function resize(){
+    const w=viewport.clientWidth,h=viewport.clientHeight-extra;
+    if(!w||h<=0 || (w===width && h===compact))return;
+    width=w;compact=h;
+    bufferHeight=Math.max(h,Math.ceil(orbit.roofLength(w,h)/.84));
+    renderer.setSize(w,bufferHeight);
+    frameDirty=true;
+  }
   const observer=new ResizeObserver(resize);observer.observe(viewport);resize();sync();
   renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();loading.hidden=false;loading.textContent='3D 显示已中断，请刷新页面恢复。';fail();});
   function render(time){
-    if(document.hidden || !active)return;
+    if(document.hidden || !active || !width)return;
     if(!frameDirty&&!orbit.flight)return;
     orbit.advance(time);
     if(plateDisplay.group.visible)plateDisplay.setView(orbit);
     frameDirty=false;
-    const {up,fov,shiftX,shiftY}=orbit.framing(camera.aspect);
+    const height=orbit.stageHeight(width,compact);
+    expand(height-compact);
+    renderer.setViewport(0,bufferHeight-height,width,height);
+    camera.aspect=width/height;
+    const {up,fov,shiftX,shiftY}=orbit.framing(camera.aspect,width/compact);
     // The light preview floor needs less occlusion. Fade the tyre patches
     // under the body as the view rises above the roof.
     contact.material.opacity=(embedded ? 1 : .64)*(.42+.58*up[1]);
     camera.up.set(...up);
     camera.fov=fov;
     camera.setViewOffset(camera.aspect,1,shiftX*camera.aspect/2,-shiftY/2,camera.aspect,1);
-    camera.position.set(...orbit.position(camera.aspect));
+    camera.position.set(...orbit.position(width/compact));
     camera.lookAt(...orbit.target);renderer.render(scene,camera);
   }
   renderer.setAnimationLoop(render);
   window.addEventListener('pagehide',()=>setActive(false));
   document.addEventListener('visibilitychange',()=>setActive(!document.hidden));
   window.addEventListener('pageshow',()=>setActive(true));
-  function setActive(value){active=!!value;orbit.setActive(active);pointers.clear();previousPinch=0;if(!active)selectView('front');frameDirty=true;renderer.setAnimationLoop(active?render:null);}
+  function setActive(value){
+    if(active===!!value)return;
+    active=!!value;orbit.setActive(active);pointers.clear();pinch=dragStart=null;wheelSum=0;
+    if(!active){expand(0);selectView('front');}
+    frameDirty=true;renderer.setAnimationLoop(active?render:null);
+  }
 
   const models={
     // Visual calibration against Subaru's 2021-11 TechTIPS p.7 bumper landmarks.
     // These are model-space plate centers, not factory mounting-height measurements.
-    zd8:{length:4.265,paint:'2022_Subaru_BRZ_WR_Blue_Pearl',frontY:.45,rearY:.51,triangles:836008,id:'2e8aca0407ae44d2802bc34761054a69'},
+    zd8:{length:4.265,paint:'2022_Subaru_BRZ_WR_Blue_Pearl',frontY:.45,rearY:.51,hubs:{height:.320,front:1.249,rear:-1.288},triangles:836008,id:'2e8aca0407ae44d2802bc34761054a69'},
     // ZC6 visual adjustment: lower the front plate 40 mm to clear the badge.
-    zc6:{length:4.24,paint:'body',frontY:.44,rearY:.75,triangles:148158,id:'321a9ece66bb4616872892c01d279542'}
+    zc6:{length:4.24,paint:'body',frontY:.44,rearY:.75,hubs:{height:.312,front:1.272,rear:-1.301},triangles:148158,id:'321a9ece66bb4616872892c01d279542'}
   };
   const loader=new GLTFLoader();
   let loadSerial=0,loadingModel=null;
@@ -337,6 +399,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
       activeModel=wrapper;car.add(activeModel);state.model=key;
       const centeredBounds=new T.Box3().setFromObject(wrapper);
       orbit.setCenter(centeredBounds.getCenter(new T.Vector3()).toArray());
+      orbit.wheelCenters=config.hubs;
       orbit.frontPlateY=config.frontY;orbit.rearPlateY=config.rearY;
       frameDirty=true;
       installPlates(config);updatePaint();save();
@@ -344,7 +407,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
       $('model-status').textContent=`${key.toUpperCase()} · ${(config.triangles/10000).toFixed(1)} 万三角面`;
       $('model-source').textContent=`Subaru BRZ (${key.toUpperCase()})`;
       $('model-source').href=`https://sketchfab.com/3d-models/subaru-brz-${key}-${config.id}`;
-      viewport.setAttribute('aria-label',`可旋转的 BRZ ${key.toUpperCase()} 车辆模型，前后安装立体车牌`);
+      viewport.setAttribute('aria-label',`可旋转的 BRZ ${key.toUpperCase()}，双指张开看细节，捏合还原`);
       loadingModel=null;loading.hidden=true;view('front');host?.loaded();
     }catch(error){
       if(serial!==loadSerial)return;
@@ -365,6 +428,10 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   if(embedded){
     window.BrzVehicle={
       apply(value){
+        if(value.stageHeight>40){
+          viewport.style.setProperty('--compact',(value.stageHeight-40)+'px');
+          resize();
+        }
         const key=value.model==='zc6'?'zc6':'zd8';
         if(/^#[0-9a-f]{6}$/i.test(value.color))state.color=value.color;
         state.finish=value.finish==='satin'?'satin':'gloss';

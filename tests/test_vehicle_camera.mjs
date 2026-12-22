@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { VehicleCamera } from '../preview/vehicle-3d/vehicle-camera.mjs';
+import { VehicleCamera, pinchDirection } from '../preview/vehicle-3d/vehicle-camera.mjs';
 
 for (const embedded of [true,false]) {
   test(`orbit stays centered, including after a plate closeup (embedded=${embedded})`,()=>{
@@ -16,18 +16,20 @@ for (const embedded of [true,false]) {
   test(`page hide resets view and resuming preserves the default (embedded=${embedded})`,()=>{
     const camera=new VehicleCamera(embedded);camera.setCenter([0,.7,0]);
     const initial=camera.position(1.8);
-    camera.preset('rearPlate');camera.zoom(.5);camera.orbit(50,20);
+    camera.preset('rearPlate');camera.orbit(50,20);
     camera.setActive(false);assert.equal(camera.active,false);
     camera.setActive(true);assert.deepEqual(camera.position(1.8),initial);
     assert.equal(camera.mode,'front');assert.deepEqual(camera.center,[0,.7,0]);
   });
 }
-test('narrow views keep the full car in frame and zoom is bounded',()=>{
+test('narrow views keep the full car in frame and pinches ignore jitter',()=>{
   const camera=new VehicleCamera(true);
   assert.ok(Math.hypot(...camera.position(.8).map((v,i)=>v-camera.target[i]))>camera.distance);
-  camera.zoom(.0001);assert.equal(camera.distance,3.4);
-  camera.zoom(10000);assert.equal(camera.distance,12);
-  camera.preset('rearPlate');camera.zoom(.0001);assert.equal(camera.distance,1.5);
+  for(const [start,end] of [[0,20],[80,0],[15,21],[100,113],[100,87],[NaN,80],[100,Infinity]]){
+    assert.equal(pinchDirection(start,end),0);
+  }
+  assert.equal(pinchDirection(80,95),1);
+  assert.equal(pinchDirection(80,65),-1);
 });
 
 const views=['front','nose','side','left','tail','rear','top'];
@@ -69,9 +71,9 @@ test('roof entry keeps the closest of four headings across the whole orbit',()=>
 
 function drag(c,dx,dy,ms,hasPlate=false){
   const start=c.startDrag();
-  if(!c.plateActive)c.orbit(dx,dy);
+  if(!c.detailActive)c.orbit(dx,dy);
   const next=c.releaseDrag(start,dx,dy,ms,hasPlate);
-  if(next)c.transitionTo(next.name,ms,false,next.heading,next.zoom);
+  if(next)c.transitionTo(next.name,ms,false,next.heading);
   c.advance(ms+1200);
   return c.mode;
 }
@@ -112,7 +114,7 @@ test('four consecutive roof swipes turn in quarters without tipping at the pole'
   assert.equal(drag(c,0,-60,150),'nose');
 });
 
-test('gentle diagonal roof drag snaps to the nearest quadrant, zoom survives forced snapping',()=>{
+test('gentle diagonal roof drag snaps to the nearest quadrant at overview distance',()=>{
   const c=new VehicleCamera(true);
   for(const yaw of [-.6,1.05,-2.12,3.37]){
     c.reset();
@@ -121,8 +123,8 @@ test('gentle diagonal roof drag snaps to the nearest quadrant, zoom survives for
   }
   c.reset();assert.equal(drag(c,0,64,650),'top');
   c.reset();assert.equal(drag(c,50,58,120),'side');
-  c.reset();c.zoom(.75);assert.equal(drag(c,0,80,120),'top');
-  close(c.distance,6);
+  c.reset();assert.equal(drag(c,0,80,120),'top');
+  close(c.distance,8);
   c.preset('plate');assert.equal(drag(c,0,80,120,true),'nose');
 });
 
@@ -219,13 +221,12 @@ test('plate drag keeps tracking the finger while pulling back to the car',()=>{
   }
 });
 
-test('all zoom levels snap on release, respecting reduced motion and page lifecycle',()=>{
+test('overview stays snapped on release, respecting reduced motion and page lifecycle',()=>{
   const camera=new VehicleCamera(true);
   for(const name of views){
     camera.preset(name);
-    camera.zoom(.9);
     assert.equal(drag(camera,7,2,150),name);
-    close(camera.distance,7.2);
+    close(camera.distance,8);
   }
   camera.reset();assert.equal(drag(camera,40,20,450),'front');
   camera.transitionTo('top',0,true);
@@ -235,4 +236,77 @@ test('all zoom levels snap on release, respecting reduced motion and page lifecy
   camera.setActive(false);camera.setActive(true);camera.advance(2000);
   assert.equal(camera.flight,null);
   assert.deepEqual(pose(camera),pose(new VehicleCamera(true)));
+});
+
+function pinch(c,direction,hasPlate=true,x=.5,now=0,reduced=true){
+  const stop=c.zoomStop(c.startDrag(),direction,hasPlate,x);
+  c.transitionTo(stop.name,now,reduced,stop.heading);
+  return c.mode;
+}
+
+test('pinches alternate only between an overview and its detail, including both ends of either flank',()=>{
+  const c=new VehicleCamera(true);
+  for(const [start,end,x,hasPlate] of [
+    ['front','rightFront'],['rear','rightRear'],['side','rightFront',.8],['side','rightRear',.2],
+    ['left','leftFront',.2],['left','leftRear',.8],['nose','plate'],['tail','rearPlate'],
+    ['nose','grille',.5,false],['tail','trunk',.5,false],['top','glass']
+  ]){
+    c.preset(start);
+    const overview=pose(c);
+    assert.equal(pinch(c,-1),start);
+    assert.equal(pinch(c,1,hasPlate,x),end);
+    const detail=pose(c);
+    assert.equal(c.detail,1);
+    assert.equal(pinch(c,1),end);
+    assert.deepEqual(pose(c),detail);
+    if(c.wheelActive){
+      const [side,,axle]=c.target;
+      assert.ok(side*(end.startsWith('left')?1:-1)>0);
+      drag(c,60,0,180);
+      assert.equal(c.target[0],side);
+      assert.ok(c.target[2]*axle<0);
+    }
+    assert.equal(pinch(c,-1),start);
+    assert.deepEqual(pose(c),overview);
+    assert.equal(c.flight,null);
+  }
+});
+
+test('a pinch can reverse an unfinished dolly without jumping to its endpoint',()=>{
+  const c=new VehicleCamera(true);
+  for(const name of views){
+    c.preset(name);
+    const before=pose(c);
+    pinch(c,1,true,.5,0,false);
+    c.advance(230);
+    const interrupted=pose(c);
+    assert.ok(c.detail>0 && c.detail<1);
+    pinch(c,-1,true,.5,230,false);
+    c.advance(230);assert.deepEqual(pose(c),interrupted);
+    c.advance(1500);assert.deepEqual(pose(c),before);
+  }
+});
+
+test('the roof rotates at constant projected length and leaves room for the rows below it',()=>{
+  const c=new VehicleCamera(true);
+  for(const [w,h] of [[244,188],[314,188],[336,180],[354,224],[620,188]]){
+    c.reset();assert.equal(c.stageHeight(w,h),h);
+    c.preset('top');
+    const lengths=[];
+    let previous=h;
+    for(let degree=0;degree<=90;degree++){
+      c.yaw=(degree-90)*Math.PI/180;
+      const height=c.stageHeight(w,h);
+      const {fov}=c.framing(w/height,w/h);
+      const radius=c.position(w/h)[1]-c.center[1];
+      lengths.push(4.34*height/(2*radius*Math.tan(fov*Math.PI/360)));
+      assert.ok(height>=previous && height-previous<10);
+      previous=height;
+    }
+    close(Math.min(...lengths),Math.max(...lengths));
+    assert.ok(previous>h && lengths[0]<previous && lengths[0]>=Math.min(.89*w,1.93*h));
+    pinch(c,1);assert.equal(c.stageHeight(w,h),previous);
+    pinch(c,-1);assert.equal(c.roofAxis,'nose');
+    c.setActive(false);c.setActive(true);assert.equal(c.stageHeight(w,h),h);
+  }
 });

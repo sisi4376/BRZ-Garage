@@ -8,18 +8,20 @@
 <style>
 html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent}
 body{font:12px system-ui,sans-serif;color:#d8e5f5;user-select:none;-webkit-user-select:none}
-#viewport{position:relative;touch-action:none;height:calc(100% - 40px);background:radial-gradient(ellipse 65% 57% at 50% 56%,#aecded2b,transparent)}
+#viewport{position:relative;overflow:hidden;touch-action:none;height:calc(var(--compact,188px) + var(--extra,0px));background:radial-gradient(ellipse 65% 57% at 50% 56%,#aecded2b,transparent);border-radius:16px}
 canvas{display:block;touch-action:none}
 #loading{position:absolute;inset:0;display:grid;place-items:center;color:#cfdded;font:12px sans-serif}
 #loading[hidden]{display:none}
-#guide{display:flex;justify-content:center;align-items:center;gap:10px;pointer-events:none;height:40px;white-space:nowrap}
-#pose{font-size:clamp(10px,3.55vw,12px);color:#cbe7ff;font-weight:600}
-#hint{font-size:clamp(9px,3.2vw,11px);color:#adc0d6;padding-left:10px;border-left:1px solid #adc0d649}
+#guide{display:flex;justify-content:center;align-items:center;gap:clamp(5px,2.5vw,12px);pointer-events:none;height:40px;white-space:nowrap;font-size:clamp(9px,3.45vw,11px);color:#adc0d6}
+#pose{font-size:1.06em;color:#def0ff;font-weight:600}
+#focus{color:#aedaff;padding:3px .65em;border-radius:12px;background:#87caff14}
+#hint{padding-left:clamp(5px,2.5vw,12px);border-left:1px solid #adc0d649}
+@media(prefers-reduced-motion:no-preference){#viewport{transition:border-radius .4s}#viewport.closeup{border-radius:20px}}
 </style>
 </head>
 <body>
-<div id="viewport" role="img" aria-label="滑动切换视角，双指缩放 BRZ 三维车辆"><div id="loading" role="status">正在加载 3D 车辆…</div></div>
-<div id="guide"><output id="pose" aria-live="polite">右前</output><span id="hint"></span></div>
+<div id="viewport" role="img" aria-label="滑动切换 BRZ 视角，双指张开看细节，捏合还原"><div id="loading" role="status">正在加载 3D 车辆…</div></div>
+<div id="guide"><output id="pose" aria-live="polite">右前</output><span id="hint"></span><span id="focus"></span></div>
 <!-- The host owns persistent settings and plate artwork. -->
 <div hidden inert>
 <span id="selection"></span><span id="model-status"></span><span id="vehicle-title"></span><a id="model-source"></a>
@@ -28,6 +30,6 @@ canvas{display:block;touch-action:none}
 <input id="plate-text"><select id="plate-style"><option value="blue">蓝牌</option></select><input id="plate-visible" type="checkbox">
 <button id="reset"></button>
 </div>
-<script type="module" src="real-models.js?v=470"></script>
+<script type="module" src="real-models.js?v=471"></script>
 </body>
 </html>

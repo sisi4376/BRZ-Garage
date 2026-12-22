@@ -5,12 +5,13 @@
 .identity h1{grid-row:2;grid-column:1/-1}
 .identity h1 span{display:inline-block;margin:0 0 0 12px}
 .identity p{grid-row:1;grid-column:2;margin:0}
-#viewport{height:clamp(360px,38vw,480px)}
+#viewport{overflow:hidden;height:calc(clamp(360px,38vw,480px) + var(--extra,0px))}
+#focus{color:#356aa6}
 .view-controls{margin-top:14px}
 @media(max-width:800px){
   .identity{padding:22px 20px 0}
   .identity p{font-size:10px;letter-spacing:.5px}
-  #viewport{height:clamp(228px,67vw,420px)}
+  #viewport{height:calc(clamp(228px,67vw,420px) + var(--extra,0px))}
 }
 @media(max-width:380px){
   .identity{display:block}

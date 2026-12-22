@@ -7,11 +7,14 @@ import { plateGlyphLeft } from '../core/PlateLayout';
 
 interface GlyphLayer { path: string; cutout: boolean; }
 interface GlyphTable { glyphs: Record<string, GlyphLayer[]>; }
-interface VehiclePayload { model: string; color: string; finish: string; plate: string; visible: boolean; plateUrl: string; }
+interface VehiclePayload { model: string; color: string; finish: string; plate: string; visible: boolean; plateUrl: string; stageHeight: number; }
+const compactHeight: number = 264;
 class VehicleHost {
   onReady: () => void = () => {};
   onLoaded: () => void = () => {};
   onFailed: () => void = () => {};
+  onExpand: (extra: number) => void = () => {};
+  expand(extra: number): void { this.onExpand(extra); }
   ready(): void { this.onReady(); }
   loaded(): void { this.onLoaded(); }
   failed(): void { this.onFailed(); }
@@ -25,6 +28,7 @@ export struct Vehicle3D {
   @State private loaded: boolean = false;
   @State private failed: boolean = false;
   @State private mounted: boolean = true;
+  @State private extra: number = 0;
   private ready: boolean = false;
   private timeout: number = -1;
   private controller: webview.WebviewController = new webview.WebviewController();
@@ -37,6 +41,11 @@ export struct Vehicle3D {
     this.host.onReady = () => { this.ready = true; this.sendState(); };
     this.host.onLoaded = () => { if (this.alive) { this.loaded = true; this.failed = false; clearTimeout(this.timeout); } };
     this.host.onFailed = () => { if (this.alive) this.failed = true; };
+    this.host.onExpand = (extra: number) => {
+      if (this.alive && this.loaded && !this.failed && Number.isFinite(extra)) {
+        this.extra = Math.round(Math.min(300, Math.max(0, extra)));
+      }
+    };
     this.timeout = setTimeout(() => { if (!this.loaded) this.failed = true; }, 45000);
   }
   aboutToDisappear(): void { this.alive = false; clearTimeout(this.timeout); this.run('window.BrzVehicle?.setActive(false)'); }
@@ -71,7 +80,7 @@ export struct Vehicle3D {
       this.renderedPlate = plate;
       this.renderedUrl = url;
     }
-    const value: VehiclePayload = { model: this.model.toLowerCase(), color: this.color, finish: this.finish, plate, visible: !!this.renderedUrl, plateUrl: this.renderedUrl };
+    const value: VehiclePayload = { model: this.model.toLowerCase(), color: this.color, finish: this.finish, plate, visible: !!this.renderedUrl, plateUrl: this.renderedUrl, stageHeight: compactHeight };
     this.run('window.BrzVehicle?.apply(' + JSON.stringify(value) + ')');
   }
   private intercept(url: string): WebResourceResponse {
@@ -91,6 +100,7 @@ export struct Vehicle3D {
     return response;
   }
   private retry(): void {
+    this.extra = 0;
     this.failed = false; this.loaded = false; this.ready = false; this.mounted = false; clearTimeout(this.timeout);
     setTimeout(() => { if (this.alive) { this.controller = new webview.WebviewController(); this.mounted = true; this.timeout = setTimeout(() => { if (!this.loaded) this.failed = true; }, 45000); } }, 30);
   }
@@ -101,15 +111,15 @@ export struct Vehicle3D {
         if (this.mounted) {
           Web({ src: 'https://brz.local/vehicle-3d/app.html', controller: this.controller })
             .javaScriptAccess(true).domStorageAccess(false).fileAccess(false).onlineImageAccess(false)
-            .backgroundColor('#00000000').width('100%').height(264).opacity(this.loaded&&!this.failed?1:0)
-            .javaScriptProxy({ object: this.host, name: 'BrzHost', methodList: ['ready','loaded','failed'], controller: this.controller })
+            .backgroundColor('#00000000').width('100%').height('100%').opacity(this.loaded&&!this.failed?1:0)
+            .javaScriptProxy({ object: this.host, name: 'BrzHost', methodList: ['ready','loaded','failed','expand'], controller: this.controller })
             .onInterceptRequest((event) => this.intercept(event.request.getRequestUrl()))
             .onLoadIntercept((event) => event.data.getRequestUrl() !== 'https://brz.local/vehicle-3d/app.html')
             .onRenderExited(() => { this.failed = true; })
             .onVisibleAreaChange([0,1], (visible: boolean) => this.run('window.BrzVehicle?.setActive('+visible+')'))
         }
         if (!this.loaded || this.failed) { Text(this.failed?'3D 暂不可用 · 点击重试':'正在加载 3D 车辆…').fontSize(11).fontColor('#CEDBEA').onClick(() => this.retry()) }
-      }.width('100%').height(264)
+      }.width('100%').height(compactHeight + (this.loaded && !this.failed ? this.extra : 0))
     }.width('100%')
   }
 }
