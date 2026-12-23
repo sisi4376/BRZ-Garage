@@ -23,6 +23,21 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertIn('return "${kilometres}km"', source)
         self.assertIn('if (estimate.calibrated) "" else " · 未校准"', source)
 
+    def test_home_fuel_readout_uses_the_gauge_icon_and_unrounded_level(self):
+        src = ROOT / "android_app/app/src/main/java/com/brz/gauge/trips"
+        main = (src / "MainActivity.kt").read_text(encoding="utf-8")
+        readout = (src / "FuelReadout.kt").read_text(encoding="utf-8")
+        self.assertIn("fuelReadout = FuelReadout(this, light)", main)
+        self.assertIn("fuelReadout.bind(effectiveFuel, state.tankLitres, manualFuel)", main)
+        self.assertIn("row(pump, percent)", readout)
+        self.assertIn("row(approx, volume)", readout)
+        self.assertIn('text = "≈"', readout)
+        self.assertIn('"%.0f%%", level', readout)
+        self.assertIn('"%.1f L", tankLitres * level / 100.0', readout)
+        self.assertIn('note.text = "油量暂不可用"', readout)
+        self.assertIn('if (manual) note.text = "App 估算"', readout)
+        self.assertIn("volumeRow.visibility = percentRow.visibility", readout)
+
     def test_home_uses_one_layout_even_with_legacy_preferences(self):
         source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(
             encoding="utf-8"
@@ -384,6 +399,19 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertNotIn('0 -> "◉\\n"', source)
         self.assertIn("private fun drawAccounting", icons)
         self.assertIn("private fun drawSettings", icons)
+
+    def test_settings_keeps_current_vehicle_above_the_single_menu(self):
+        source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(
+            encoding="utf-8"
+        )
+        card = source.split("private fun addSettingsVehicleCard(", 1)[1].split("private fun settings()", 1)[0]
+        menu = source.split("private fun settings()", 1)[1].split("private fun vehicle3DSettingsRow", 1)[0]
+        self.assertLess(menu.index("addSettingsVehicleCard(body)"), menu.index("settingsListGroup("))
+        for field in ("state.vehicleDisplayName", "state.selectedVehicleModel.title",
+                      "currentMileageEstimate().distanceM", "state.connected", "SkyGauge 已连接", "仪表未连接"):
+            self.assertIn(field, card)
+        self.assertIn("refreshSettingsVehicle?.invoke(updated)", source)
+        self.assertNotIn("changeSettingsSection", menu)
 
     def test_single_settings_list_routes_to_six_pages_and_returns_to_the_right_parent(self):
         source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(

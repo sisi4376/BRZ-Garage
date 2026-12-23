@@ -59,7 +59,7 @@ class MainActivity : Activity() {
     private lateinit var rangeText: TextView
     private lateinit var historyEmptyText: TextView
     private lateinit var odometerText: TextView
-    private lateinit var fuelText: TextView
+    private lateinit var fuelReadout: FuelReadout
     private lateinit var fuelBar: ProgressBar
     private lateinit var dataAge: TextView
     private var rangeExplanation = ""
@@ -111,6 +111,7 @@ class MainActivity : Activity() {
         VEHICLE_3D(17), FIRMWARE(10), UPDATE(13), NOTIFICATIONS(16), BACKGROUND(18)
     }
     private var settingsPage: SettingsPage? = null
+    private var refreshSettingsVehicle: ((details: Boolean) -> Unit)? = null
     private var showingTripDetail = false
     private var showingRefuelDetail = false
     private var showingCustomTripDetail = false
@@ -326,6 +327,7 @@ class MainActivity : Activity() {
         super.onResume()
         homeVehicleHero?.resumePresentation()
         if (!appInitialized || !state.hasAcceptedCurrentUserNotice) return
+        refreshSettingsVehicle?.invoke(true)
         LedgerReminderJob.refresh(this)
         if (intent.getBooleanExtra("open_bookkeeping", false)) { intent.removeExtra("open_bookkeeping"); showTab(2) }
         when (settingsPage) {
@@ -481,6 +483,7 @@ class MainActivity : Activity() {
         rememberCurrentScroll()
         if (index != 2) { showingAccountingIncome=false; showingAccountingAssets=false }
         settingsPage = null
+        refreshSettingsVehicle = null
         showingFirstRunNotice = false
         showingTripDetail = false
         showingRefuelDetail = false
@@ -801,10 +804,8 @@ class MainActivity : Activity() {
         rangeText = label("— km", 42f, if (light) ink else Color.WHITE, true)
         add(rangeCopy, rangeText, 1)
         rangeRow.addView(rangeCopy, LinearLayout.LayoutParams(0, -2, 1f))
-        fuelText = label("剩余油量暂不可用", 12f, if (light) Color.rgb(69, 83, 101) else Color.rgb(209, 221, 234), true).apply {
-            gravity = Gravity.END
-        }
-        rangeRow.addView(fuelText, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+        fuelReadout = FuelReadout(this, light)
+        rangeRow.addView(fuelReadout, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
         add(hero, rangeRow)
         fuelBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 10000
@@ -904,13 +905,13 @@ class MainActivity : Activity() {
             if (!state.firmwareUpdateActive) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (updated) { loadTrips(); loadRefuelIntervals() }
             if (updated && showingCustomTripDetail) showCustomTripDetails()
+            else if (tab == 3 && settingsPage == null) refreshSettingsVehicle?.invoke(updated)
             else if (updated && tab == 3) when (settingsPage) {
                 SettingsPage.FIRMWARE -> firmwareUpdatePage()
                 SettingsPage.VEHICLE -> vehicleSettingsPage()
                 SettingsPage.GAUGE -> gaugeSettingsPage()
                 SettingsPage.APP -> appSettingsPage()
                 SettingsPage.BACKGROUND -> backgroundSettingsPage()
-                null -> showTab(3)
                 else -> Unit
             }
             else refreshHome()
@@ -992,10 +993,7 @@ class MainActivity : Activity() {
         rangeText.setTextColor(if (isLowFuel(effectiveFuel)) {
             if (light) Color.rgb(159, 83, 0) else lowFuelYellow
         } else if (light) ink else Color.WHITE)
-        fuelText.text = effectiveFuel?.let {
-            fmt("剩余 %.0f%%%s\n约 %.1f L", it,
-                if (manualFuel) " · App 估算" else "", state.tankLitres * it / 100.0)
-        } ?: "油量暂不可用"
+        fuelReadout.bind(effectiveFuel, state.tankLitres, manualFuel)
         fuelBar.progress = effectiveFuel?.let { (it * 100).toInt().coerceIn(0, 10000) } ?: 0
         fuelBar.visibility = if (effectiveFuel == null) View.INVISIBLE else View.VISIBLE
         val rangeBasis = rangeConsumption?.let {
@@ -2138,7 +2136,12 @@ class MainActivity : Activity() {
             val result = try { database.allTrips() } catch (_: RuntimeException) { null }
             runOnUiThread {
                 historyLoading = false
-                if (!isDestroyed && result != null) { trips = result; updateHistory(); refreshHome() }
+                if (!isDestroyed && result != null) {
+                    trips = result
+                    updateHistory()
+                    refreshHome()
+                    refreshSettingsVehicle?.invoke(true)
+                }
             }
         }
     }
@@ -3857,6 +3860,7 @@ class MainActivity : Activity() {
     private fun enterSettingsPage(destination: SettingsPage) {
         rememberCurrentScroll()
         settingsPage = destination
+        refreshSettingsVehicle = null
         showingCustomTripDetail = false
         tab = 3
         content.removeAllViews()
@@ -4078,8 +4082,55 @@ class MainActivity : Activity() {
             "BLE 广播${if (scanReady) "已注册" else "注册失败"}；连接服务${if (serviceReady) "已启动" else "被系统限制"}")
     }
 
+    private fun addSettingsVehicleCard(body: LinearLayout) {
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(bookkeepingStats, Color.rgb(109, 82, 159))).apply {
+                cornerRadius = dp(24).toFloat()
+            }
+            setPadding(dp(18), dp(17), dp(14), dp(17))
+            elevation = dp(2).toFloat()
+        }
+        hero.addView(SettingsIconView(this).apply {
+            icon = SettingsIconView.Icon.VEHICLE
+            iconColor = Color.WHITE
+            contentDescription = "当前车辆"
+            background = rounded(Color.argb(42, 255, 255, 255), 16)
+        }, LinearLayout.LayoutParams(dp(54), dp(54)).apply { marginEnd = dp(14) })
+        val name = label("", 18f, Color.WHITE, true)
+        val model = label("", 11f, Color.rgb(225, 224, 246))
+        val status = label("", 11f, Color.WHITE, true)
+        val copy = column()
+        add(copy, name)
+        add(copy, model, 6)
+        add(copy, status, 7)
+        hero.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+        add(body, hero, 18)
+
+        // Connection-only broadcasts should not re-sum trip history or rebuild the menu.
+        var lastConnected: Boolean? = null
+        fun refresh(details: Boolean) {
+            if (details) {
+                name.text = state.vehicleDisplayName
+                model.text = "${state.selectedVehicleModel.title}  ·  " +
+                    fmt("%.0f km", currentMileageEstimate().distanceM / 1000.0)
+            }
+            val connected = state.connected
+            if (lastConnected != connected) {
+                status.text = if (connected) "●  SkyGauge 已连接" else "○  仪表未连接"
+                status.setTextColor(if (connected) Color.rgb(204, 248, 229) else Color.rgb(231, 222, 239))
+                lastConnected = connected
+            }
+        }
+        refreshSettingsVehicle = ::refresh
+        refresh(true)
+    }
+
     private fun settings() {
         val body = page("设置", "BRZ Garage · v${BuildConfig.VERSION_NAME}")
+        addSettingsVehicleCard(body)
         settingsListGroup(body, listOf(
             settingsListRow(SettingsIconView.Icon.VEHICLE, "车辆设置", "车型、名称、车牌、3D 车辆、里程与续航",
                 bookkeepingFuel, action = { vehicleSettingsPage() }),
