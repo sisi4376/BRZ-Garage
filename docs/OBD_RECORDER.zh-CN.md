@@ -2,7 +2,7 @@
 
 ## Android 版
 
-已发布的 [Android beta.17](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk.sha256)）。
+已发布的 [Android beta.17](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk.sha256)）。
 
 **Android beta.17** 支持多模块探测。点击“扫描并选择 OBD”，点选适配器并选择车型，再点击“一键探测并采集”。BRZ 模式探测完成后，全量采集 10 分钟，再按车型轮询 5 分钟。连接、初始化和探测时间另计。两段分别保存 JSONL 和摘要，停止或断线时保留已采片段。高级手动全量的时长留空为 600 秒，填 0 表示手动停止。
 
@@ -20,9 +20,9 @@ Android beta.17 在[森林人模式](../android_app/obd_studio/README.md#森林�
 
 ## Windows 图形版（推荐）
 
-已发布的 [Windows 1.9](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.1/BRZ-OBD-Studio-v1.9.exe)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.1/BRZ-OBD-Studio-v1.9.exe.sha256)）。
+已发布的 [Windows 1.9](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-v1.9.exe)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-v1.9.exe.sha256)）。
 
-直接双击 [BRZ-OBD-Studio-v1.9.exe](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.1/BRZ-OBD-Studio-v1.9.exe)（支持 ZC6/ZD8 的 6MT、6AT 四车型仪表轮询），无需安装 Python 或联网下载依赖。旧版文件保留，已有录制文件兼容。选择“全量 PID + 多模块增强 · 10 分钟”即可按以下新流程录制。两端的新增模块均待实车验证。
+直接双击 [BRZ-OBD-Studio-v1.9.exe](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-v1.9.exe)（支持 ZC6/ZD8 的 6MT、6AT 四车型仪表轮询），无需安装 Python 或联网下载依赖。旧版文件保留，已有录制文件兼容。选择“全量 PID + 多模块增强 · 10 分钟”即可按以下新流程录制。两端的新增模块均待实车验证。
 
 窗口按 Windows 缩放后的可用屏幕尺寸启动；支持缩小到 640×420，左右区域可独立滚动，中间分隔条可拖动。数据卡片按区域宽度自动切换两列或四列。停止按钮固定在底部，日志默认折叠，可通过“显示运行日志”展开，发生错误时自动展开。
 

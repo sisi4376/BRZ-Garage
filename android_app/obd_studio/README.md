@@ -2,7 +2,7 @@
 
 独立的 Android BLE OBD 数据采集、查看和仪表回放工具。Android 8.0+，包名 `com.brz.obdstudio`，可与 BRZ Garage 同时安装。已发布公测版 **1.0.0-beta.17**，支持扫描选择 OBD 和一键双阶段采集。
 
-安装 [1.0.0-beta.17 APK](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk.sha256)），可使用原签名覆盖安装。上一公开版为 [1.0.0-beta.16 APK](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-Android-v1.0.0-beta.16.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-Android-v1.0.0-beta.16.apk.sha256)）。首次操作按系统提示授予蓝牙／附近设备权限；Android 11 及以下扫描还需要定位权限与系统定位开关。通知权限用于显示后台任务和停止入口。
+安装 [1.0.0-beta.17 APK](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk.sha256)），可使用原签名覆盖安装。上一公开版为 [1.0.0-beta.16 APK](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-Android-v1.0.0-beta.16.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.6.10/BRZ-OBD-Studio-Android-v1.0.0-beta.16.apk.sha256)）。首次操作按系统提示授予蓝牙／附近设备权限；Android 11 及以下扫描还需要定位权限与系统定位开关。通知权限用于显示后台任务和停止入口。
 
 beta.17 的 BRZ 一键第一段与高级手动“全量 PID + 多模块增强”均先通过 `7DF` 发现应答模块，再逐项询问 `7E0` 的 `0100–01FF`、其他模块的标准数据、只读诊断快照和 9 个地址的 127 条增强候选。高级手动全量默认 600 秒，填 0 可手动停止。手动额外只读请求仍发往 `7E0`。增强数据按模块显示原始回复，挡位等字段尚待实车验证。详见[多模块探测清单](../../docs/OBD_RECORDER.zh-CN.md#多模块探测清单)。
 
