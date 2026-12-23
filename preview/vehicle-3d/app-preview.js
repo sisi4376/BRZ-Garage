@@ -17,7 +17,11 @@ edition.onchange=apply;
 function apply(){
   document.getElementById('zc6-edition').hidden=picker.value!=='zc6';
   palette.querySelector('[data-color="#ffd025"]').hidden=picker.value!=='zc6';
-  for(const b of palette.querySelectorAll('.colors button'))b.setAttribute('aria-pressed',String(b.dataset.color===color));
+  const yellow=picker.value==='zc6'&&edition.value==='cn17yellow';
+  for(const b of palette.querySelectorAll('.colors button')){
+    b.disabled=yellow;
+    b.setAttribute('aria-pressed',String(!yellow&&b.dataset.color===color));
+  }
   document.getElementById('vehicle-page').classList.toggle('light',show3D.checked && lightStage.checked);
   car.contentWindow.BrzVehicle?.apply({model:picker.value,trim:picker.value==='zc6'?{edition:edition.value}:{},color,lightStage:lightStage.checked,headerSpace:lightStage.checked?120:0,finish:document.getElementById('satin').checked?'satin':'gloss',plate:'粤B·12345',visible:document.getElementById('show-plate').checked});
   document.getElementById('subtitle').textContent=`SUBARU / ${picker.value.toUpperCase()} · 6MT`;

@@ -5,13 +5,13 @@ import * as T from './vendor/three.module.js';
 
 const cars={
   zd8:{tire:'2022_Subaru_BRZ_Tires',radius:.3197,bead:.249,axles:[[.865,1.249],[.882,-1.288]]},
-  zc6:{tire:'tires',radius:.3124,bead:.233,axles:[[.884,1.272],[.886,-1.301]]}
+  zc6:{tire:'tires',radius:.3124,bead:.220,steps:128,axles:[[.884,1.272],[.886,-1.301]]}
 };
 export const caliperColors=['#bc1513','#f2af17','#ed6017','#165cc7','#a4adb6','#25292f'];
 
 // Unwrap the cross-section onto 512 rows. The outer sidewall occupies rows
 // 0–106, the tread spans 106–406 and the inner wall closes at the bead.
-function tyreGeometry({bead,radius}){
+function tyreGeometry({bead,radius,steps=144}){
   const wall=[
     [0,bead,-.008],[6,bead+.003,.001],[10,bead+.006,.003],
     [14,bead+.008,.002],[18,bead+.009,.0005],[24,bead+.014,.0003],
@@ -27,7 +27,7 @@ function tyreGeometry({bead,radius}){
     }
   }
   for(const [row,r,z] of wall.slice().reverse())profile.push([512-row,r,-.224-z]);
-  const points=[],uv=[],indices=[],steps=144;
+  const points=[],uv=[],indices=[];
   for(let j=0;j<profile.length;j++){
     const [v,r,z]=profile[j];
     for(let i=0;i<=steps;i++){
@@ -106,7 +106,7 @@ function rubber(key,ts=false){
     c.textAlign='center';c.textBaseline='middle';c.fillText(label,0,0);c.restore();
   }
   for(const x of [0,1024]){
-    lettering(x+508,ts?'225/40 ZR18':key==='zd8'?'215/40 R18':'215/45 R17',24);
+    lettering(x+508,ts?'225/40 ZR18':key==='zd8'?'215/40 R18':'205/55 R16',24);
     lettering(x+807,'TUBELESS',14);
     lettering(x+212,'RADIAL',15);
     for(let j=0;j<14;j++)cut(x+45+j*5,36,5,13,0,2,'#ababab');
@@ -167,11 +167,11 @@ export function installRunningGear(root,key){
   // while the larger rim needs a lower shoulder and its own sidewall markings.
   let lowProfile;
   return (color,edition='stock')=>{
-    const ts=edition!=='stock';
-    brakes.paint(color,edition);
+    const ts=['ts13','gt13','ts15'].includes(edition);
+    brakes.paint(color,ts?edition:'stock');
     if(key!=='zc6')return;
     if(ts&&!lowProfile){
-      lowProfile=new T.Mesh(tyreGeometry({...car,bead:.249}),rubber(key,true));
+      lowProfile=new T.Mesh(tyreGeometry({...car,bead:.249,steps:144}),rubber(key,true));
       lowProfile.name='ts-tyre';
       for(const corner of group.children)corner.add(lowProfile.clone());
     }

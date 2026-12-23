@@ -160,8 +160,10 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   function updatePaint(){
     frameDirty=true;
     const satin=state.finish==='satin';
-    const pearl=state.color.toLowerCase()==='#e7e9e8', silver=state.color.toLowerCase()==='#a4b1bf';
-    paint.color.set(state.color);
+    const yellow=state.model==='zc6'&&trims.zc6.edition==='cn17yellow';
+    const effective=yellow?'#ffce13':state.color;
+    const pearl=effective.toLowerCase()==='#e7e9e8', silver=effective.toLowerCase()==='#a4b1bf';
+    paint.color.set(effective);
     paint.metalness=pearl ? .20 : silver ? .69 : .54;
     paint.roughness=satin ? .56 : silver ? .33 : .29;
     paint.clearcoat=satin ? .24 : .88;
@@ -171,16 +173,19 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     for(const field of document.querySelectorAll('[data-trim]')){
       const early=state.model==='zc6';
       field.closest('label').hidden=field.dataset.trim==='edition'?!early:early&&!['mirror','caliper'].includes(field.dataset.trim);
-      if(field.dataset.trim==='mirror')field.options[0].textContent=early?'随版本':'随车身';
+      if(field.dataset.trim==='mirror'){
+        field.options[0].textContent=early?'随版本':'随车身';
+        field.closest('label').hidden=yellow;
+      }
       field.value=trims[state.model][field.dataset.trim];
     }
-    document.documentElement.style.setProperty('--paint',state.color);
-    $('custom-color').value=state.color;$('finish').value=state.finish;
+    document.documentElement.style.setProperty('--paint',effective);
+    $('custom-color').value=effective;$('custom-color').disabled=yellow;$('finish').value=state.finish;
     document.querySelectorAll('.swatch').forEach(b=>{
-      b.hidden=b.dataset.color==='#ffd025'&&state.model!=='zc6';
-      b.setAttribute('aria-pressed',String(b.dataset.color===state.color));
+      b.disabled=yellow; b.hidden=b.dataset.color==='#ffd025'&&state.model!=='zc6';
+      b.setAttribute('aria-pressed',String(!yellow&&b.dataset.color===state.color));
     });
-    $('selection').textContent=`${currentName} · ${state.finish==='satin'?'哑光车漆':'亮面车漆'}`;save();
+    $('selection').textContent=`${yellow?'黄色特装版':currentName} · ${state.finish==='satin'?'哑光车漆':'亮面车漆'}`;save();
   }
   function updatePlate(){
     frameDirty=true;

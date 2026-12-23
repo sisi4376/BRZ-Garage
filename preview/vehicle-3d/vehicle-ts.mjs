@@ -8,12 +8,12 @@ function mesh(parent,name,geometry,material,x=0,y=0,z=0){
   part.name=name;part.position.set(x,y,z);parent.add(part);
   return part;
 }
-function symmetric(rows){
+export function symmetric(rows){
   return [...rows.slice(1).reverse().map(([x,...rest])=>[-x,...rest]),...rows];
 }
 
 // Join successive cross-sections, wrapping the last edge back to the first.
-function loft(rings){
+export function loft(rings){
   const n=rings[0].length,indices=[];
   for(let r=1;r<rings.length;r++)for(let i=0;i<n;i++){
     const a=(r-1)*n+i,b=(r-1)*n+(i+1)%n;
@@ -78,14 +78,17 @@ function stripe(parent,name,points,radius,red){
   const curve=new T.CatmullRomCurve3(symmetric(points).map(p=>new T.Vector3(...p)));
   mesh(parent,name,new T.TubeGeometry(curve,72,radius,8,false),red);
 }
-function lateTrim(parent,finish,red){
-  const late=new T.Group();late.name='ts-2015';parent.add(late);
-  const fin=loft([[-.798,1.236,1.295,.013],[-.79,1.234,1.322,.028],
+export function roofFin(){
+  return loft([[-.798,1.236,1.295,.013],[-.79,1.234,1.322,.028],
     [-.768,1.235,1.33,.034],[-.726,1.24,1.305,.035],[-.69,1.245,1.28,.032],
     [-.638,1.248,1.265,.022],[-.62,1.25,1.26,.004]].map(([z,y,h,w])=>
       [[-w,y,z],[-w,(2*y+h)/3,z],[-w*.26,h-.002,z],[0,h,z],
        [w*.26,h-.002,z],[w,(2*y+h)/3,z],[w,y,z]]));
-  mesh(late,'black-fin',fin,finish);
+}
+
+function lateTrim(parent,finish,red){
+  const late=new T.Group();late.name='ts-2015';parent.add(late);
+  mesh(late,'black-fin',roofFin(),finish);
   stripe(late,'cherry-grille',[[0,.357,2.054],[.14,.357,2.046],[.29,.357,2.029],
     [.36,.356,2.014],[.412,.355,1.999],[.423,.345,1.994]],.0058,red);
   stripe(late,'cherry-bumper',[[0,.497,-2.12],[.2,.497,-2.115],[.35,.497,-2.103],
