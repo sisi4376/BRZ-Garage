@@ -4349,7 +4349,7 @@ class MainActivity : Activity() {
         val trim = runCatching { org.json.JSONObject(prefs.getString(trimKey, "{}") ?: "{}") }.getOrDefault(org.json.JSONObject())
         val zd8 = model.bodyName == "ZD8"
         val panel = column()
-        val sections = if (zd8) listOf("车漆", "外饰", "STI 配件") else listOf("车漆", "外饰")
+        val sections = if (zd8) listOf("车漆", "外饰", "STI 配件") else listOf("车漆", "外饰", "特别版")
         val tabs = LinearLayout(this)
         add(body, tabs, 14)
         add(body, panel)
@@ -4417,7 +4417,7 @@ class MainActivity : Activity() {
                 tab.background = rounded(if (tab.isSelected) Color.rgb(31, 47, 68) else Color.TRANSPARENT, 15)
             }
             if (index == 0) {
-                options(panel, "车身颜色", "color", colors, 3)
+                options(panel, "车身颜色", "color", if (zd8) colors else colors + ("日出黄" to "#ffd025"), 3)
                 options(panel, "漆面质感", "finish", listOf("亮面" to "gloss", "哑光" to "satin"), 2)
                 return
             }
@@ -4440,10 +4440,16 @@ class MainActivity : Activity() {
                         "竞速蓝" to "#165cc7", "钛银" to "#a4adb6", "炭黑" to "#25292f",
                     ), 3)
                 val shades = listOf("亮黑" to "black", "冰银" to "silver", "樱桃红" to "red")
-                if (part("mirror", "改色后视镜壳", "拆下后随车身颜色", "body", "body", "black"))
+                val mirrorHint = if (zd8) "拆下后随车身颜色" else "关闭后随版本，2015 tS 使用黑色镜壳"
+                if (part("mirror", "改色后视镜壳", mirrorHint, "body", "body", "black"))
                     options(panel, "镜壳颜色", "mirror", shades, 3)
                 if (zd8 && part("fin", "鲨鱼鳍天线", "拆下后保留平整车顶", "body", "off", "body"))
                     options(panel, "天线颜色", "fin", listOf("随车身" to "body") + shades, 4)
+            } else if (!zd8) {
+                options(panel, "ZC6 外观套件", "edition", listOf(
+                    "原车" to "stock", "2013 tS" to "ts13",
+                    "tS GT PACKAGE" to "gt13", "2015 tS" to "ts15",
+                ), 2)
             } else {
                 fun badge(key: String, title: String, detail: String) = settingsSwitchRow(
                     SettingsIconView.Icon.VEHICLE, title, detail, bookkeepingFuel, trim.optString(key) == "on"

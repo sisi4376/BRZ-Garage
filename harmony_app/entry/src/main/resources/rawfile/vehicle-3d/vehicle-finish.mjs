@@ -274,11 +274,11 @@ export function finishModel(wrapper,root,key,paint){
   root.traverseVisible(m=>{
     if(!m.isMesh||!m.geometry.index||!m.geometry.attributes.normal)return;
     const g=m.geometry,material=m.material,part=material.name.replace('2022_Subaru_BRZ_','');
-    if(m.name==='mirror')material.side=paint.side;
+    if(m.name==='mirror'||m.name==='fender')material.side=paint.side;
     if(part==='OrangeSide')return marker(m);
     const id=coincident(g.attributes.position);
     removeBackCopies(m,id,zd);
-    const panel=material===paint || m.name==='mirror' || m.name==='fin';
+    const panel=material===paint || m.name==='mirror' || m.name==='fin' || m.name==='fender';
     if(panel || /^(wheel1|Rims1|Windows|material_19|material_23|lamp0)$/.test(part)){
       blendNormals(g,id,zd ? .91 : .73);
     }

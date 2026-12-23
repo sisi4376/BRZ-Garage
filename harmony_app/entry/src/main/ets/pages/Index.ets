@@ -1398,7 +1398,7 @@ struct Index {
   private paintValue(key:string):string {
     if(key==='tab')return this.appearanceTab;
     if(key!=='color'&&key!=='finish'){
-      return this.trimData()[key]||(key==='mirror'||key==='fin'?'body':(key==='wheel'||key==='caliper')?'stock':'off');
+      return this.trimData()[key]||(key==='mirror'||key==='fin'?'body':(key==='wheel'||key==='caliper'||key==='edition')?'stock':'off');
     }
     return String(pref(this.snapshot,'appearance.'+this.model()+'_'+key,key==='color'?'#155dcc':'gloss'));
   }
@@ -1455,7 +1455,7 @@ struct Index {
             this.paintChoice('caliper','炭黑','#25292f')
           }.width('100%').padding({bottom:12})
         }
-        this.switchRow('vehicle','改色后视镜壳','拆下后随车身颜色',COLORS[0],()=>this.paintValue('mirror')!=='body',
+        this.switchRow('vehicle','改色后视镜壳',this.model()==='ZD8'?'拆下后随车身颜色':'关闭后随版本，2015 tS 使用黑色镜壳',COLORS[0],()=>this.paintValue('mirror')!=='body',
           (v:boolean)=>this.toggleTrim('mirror',v,'body','black'))
         if(this.paintValue('mirror')!=='body'){this.trimShade('mirror')}
         if(this.model()==='ZD8'){
@@ -1464,6 +1464,18 @@ struct Index {
           if(this.paintValue('fin')!=='off'){this.trimShade('fin')}
         }
       }.width('100%').padding({left:12,right:12}).backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
+    }else if(this.model()==='ZC6'){
+      Column({space:8}){
+        Text('ZC6 外观套件').fontSize(15).fontColor(INK).fontWeight(FontWeight.Medium)
+        Row({space:6}){
+          this.paintChoice('edition','原车','stock')
+          this.paintChoice('edition','2013 tS','ts13')
+        }.width('100%')
+        Row({space:6}){
+          this.paintChoice('edition','tS GT PACKAGE','gt13')
+          this.paintChoice('edition','2015 tS','ts15')
+        }.width('100%')
+      }.alignItems(HorizontalAlign.Start).width('100%').padding(14).backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
     }else{
       Column(){
         this.switchRow('vehicle','前格栅 STI 标识','安装在前格栅一侧',COLORS[0],()=>this.paintValue('front')==='on',
@@ -1508,9 +1520,9 @@ struct Index {
     Row({space:6}){
       this.paintChoice('tab','车漆','paint')
       this.paintChoice('tab','外饰','exterior')
-      if(this.model()==='ZD8'){this.paintChoice('tab','STI 配件','sti')}
+      this.paintChoice('tab',this.model()==='ZD8'?'STI 配件':'特别版','sti')
     }.width('100%').margin({top:12})
-    if(this.appearanceTab==='paint'||(this.model()!=='ZD8'&&this.appearanceTab==='sti')){
+    if(this.appearanceTab==='paint'){
       Column({space:8}){
         Text('车身颜色').fontSize(15).fontColor(INK).fontWeight(FontWeight.Medium)
         Row({space:6}){
@@ -1523,6 +1535,9 @@ struct Index {
           this.paintChoice('color','曜石黑','#141a22')
           this.paintChoice('color','冰银','#a4b1bf')
         }.width('100%')
+        if(this.model()==='ZC6'){
+          Row(){this.paintChoice('color','日出黄','#ffd025')}.width('100%')
+        }
         Text('漆面质感').fontSize(15).fontColor(INK).fontWeight(FontWeight.Medium).margin({top:8})
         Row({space:6}){
           this.paintChoice('finish','亮面','gloss')

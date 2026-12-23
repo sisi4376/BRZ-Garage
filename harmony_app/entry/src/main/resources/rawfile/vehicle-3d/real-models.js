@@ -154,7 +154,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
         style:['blue','green','white'].includes(saved.style)?saved.style:'blue',visible:typeof saved.visible==='boolean'?saved.visible:true};
     }
   }catch(_){}
-  const palette=[['拉力蓝','#155dcc'],['珍珠白','#e7e9e8'],['烈焰红','#b91930'],['石墨灰','#565d66'],['曜石黑','#141a22'],['冰银','#a4b1bf']];
+  const palette=[['拉力蓝','#155dcc'],['珍珠白','#e7e9e8'],['烈焰红','#b91930'],['石墨灰','#565d66'],['曜石黑','#141a22'],['冰银','#a4b1bf'],['日出黄','#ffd025']];
   let currentName=state.name;
   function save(){if(embedded)return;try{localStorage.setItem('brz-3d-prototype-v1',JSON.stringify({...state,trims}));}catch(_){}}
   function updatePaint(){
@@ -169,12 +169,17 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     paint.envMapIntensity=pearl ? .84 : .94;
     applyTrim?.(trims[state.model]);
     for(const field of document.querySelectorAll('[data-trim]')){
-      field.closest('label').hidden=state.model==='zc6'&&!['mirror','caliper'].includes(field.dataset.trim);
+      const early=state.model==='zc6';
+      field.closest('label').hidden=field.dataset.trim==='edition'?!early:early&&!['mirror','caliper'].includes(field.dataset.trim);
+      if(field.dataset.trim==='mirror')field.options[0].textContent=early?'随版本':'随车身';
       field.value=trims[state.model][field.dataset.trim];
     }
     document.documentElement.style.setProperty('--paint',state.color);
     $('custom-color').value=state.color;$('finish').value=state.finish;
-    document.querySelectorAll('.swatch').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.color===state.color)));
+    document.querySelectorAll('.swatch').forEach(b=>{
+      b.hidden=b.dataset.color==='#ffd025'&&state.model!=='zc6';
+      b.setAttribute('aria-pressed',String(b.dataset.color===state.color));
+    });
     $('selection').textContent=`${currentName} · ${state.finish==='satin'?'哑光车漆':'亮面车漆'}`;save();
   }
   function updatePlate(){

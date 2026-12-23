@@ -1,9 +1,9 @@
 {
-  "android": "4.7.1-studio.7",
-  "harmony": "0.6.21",
+  "android": "4.7.1-ts.8",
+  "harmony": "0.6.22",
   "firmware": "4.1.8-beta.1",
   "files": {
-    "android_app/app/build.gradle.kts": "df1406097aea5e564818b405445b84a47d744bb12fec9e2c5d1c9f6be1f1302b",
+    "android_app/app/build.gradle.kts": "058cb0c34d45c813057f35dc5366ab2cb516690a1acf6abd152dbd9b656ebe80",
     "android_app/app/src/main/assets/firmware/latest.json": "adf3aa685a67d6023f888e17d41ca75934fdc69ebd3ba7d91812a7a1247cd8d2",
     "android_app/app/src/main/assets/gauge-pages/index.html": "a879f055a75ccce0a5fbfcab8280168bbe0608f6ff9ebd7589ee250c51311306",
     "android_app/app/src/main/assets/gauge-pages/lvgl-0.png": "8c8c66bf52b15497128c3deb9010b30443e1cdb67c34f7388460a1a0d0b73515",
@@ -60,7 +60,7 @@
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlateGenerator.kt": "33362feb6f435ae372c92fb15e1f5b056436f93c3824520c413cfcc37893cb44",
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlateGeneratorActivity.kt": "2414f1b14e2f705162080a2c321b46ae74c577129e480a225e36fd4e70682d4f",
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlatePreviewView.kt": "327366518d54c6e482d4df5b134011f49624ed1f6780b12699da49cd0a3f75a1",
-    "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt": "c68afdea23d0c0f5a6592e1621835d8a5fe1a9b84552246eb9f46855062d029d",
+    "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt": "db680aa94da37a887f6c05c2dda3c621e504343a1f30acbad10a6181dea35e00",
     "android_app/app/src/main/java/com/brz/gauge/trips/MaintenanceSchedule.kt": "3160ab6c656393f6d810738552bef5c643c790f72b7eafc15363ca5415db6ca0",
     "android_app/app/src/main/java/com/brz/gauge/trips/MileageEstimator.kt": "b175c44caaae8c5bc2388ac661c60ed34bffd714b291b41657183e5b29dbf47f",
     "android_app/app/src/main/java/com/brz/gauge/trips/NotificationPreferences.kt": "ebcd50da440436aceb6b6755589537e919cb1fac150cfbaa875f455ac475d4b3",
@@ -202,6 +202,13 @@
     "changes": [
       "Both home layouts extend light 3D details behind the native header at up to 35% opacity with extra fading under text. Settings keep the fade below the controls.",
       "Both platforms share a fixed drawing buffer and projection that preserve detail scale and dark presentation."
+    ]
+  },
+  "zc6TsReview": {
+    "scope": "Android 4.7.1-ts.8 and HarmonyOS 0.6.22",
+    "changes": [
+      "Both apps store a ZC6 exterior edition separately from paint and caliper choices. Both offer 2013 tS, tS GT PACKAGE and 2015 tS, plus Sunrise Yellow.",
+      "Shared offline assets include the ZC6 tS exterior, wheel fitment, low-profile tyres and 2015 brake disc detailing. ZD8 retains its own presets."
     ]
   }
 }

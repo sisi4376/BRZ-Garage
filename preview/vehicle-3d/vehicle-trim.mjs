@@ -1,6 +1,7 @@
 // Calibrated for the two licensed GLBs listed in models/*/audit.json.
 // Index offsets are half-open triangle runs of welded, disconnected parts.
 // Keep stock rendering as the fallback if a new export changes the layout.
+import { createTsExterior } from './vehicle-ts.mjs';
 import { caliperColors, installRunningGear } from './vehicle-tyres.mjs';
 import * as T from './vendor/three.module.js';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
@@ -14,7 +15,11 @@ const sections={
     180171:{caps:[15363,26463,54168,65025,68565,68808,71058,77634,83160,87774,138909,150009]},
     69552:{caps:[0,11592,23184,34776,46368,69552]}
   },
-  zc6:{35844:{mirror:[747,990,34764,35007]}}
+  zc6:{
+    35844:{mirror:[747,990,34764,35007],fender:[147,321,5502,5676]},
+    163434:{aerial:[76332,76644]},
+    24726:{aerial:[21192,21504]}
+  }
 };
 const finishes={black:'#10141a',silver:'#b4bdc6',red:'#c61240'};
 const wheels={black:'#272b31',gunmetal:'#585d65',silver:'#acb3bc'};
@@ -24,6 +29,7 @@ export function trimOptions(key,value={}){
   value=value||{};
   const badges=value.front==='on'?(value.rear==='on'?'both':'front'):(value.rear==='on'?'rear':'none');
   return {
+    ...(key==='zc6'?{edition:['ts13','gt13','ts15'].includes(value.edition)?value.edition:'stock'}:{}),
     caliper:caliperColors.includes(value.caliper)?value.caliper:'stock',
     mirror:has(finishes,value.mirror)?value.mirror:'body',
     fin:zd&&(value.fin==='off'||has(finishes,value.fin))?value.fin:'body',
@@ -46,7 +52,7 @@ function split(mesh,ranges,parts){
     const geometry=new T.BufferGeometry();
     for(const [name,attribute] of Object.entries(base.attributes))geometry.setAttribute(name,attribute);
     geometry.setIndex(indices);
-    const shell=part==='mirror'||part==='fin';
+    const shell=part==='mirror'||part==='fin'||part==='fender';
     const detail=new T.Mesh(geometry,shell?mesh.material.clone():mesh.material);
     detail.name=part;
     mesh.add(detail);
@@ -176,38 +182,55 @@ function stiWheel(alloy){
   return g;
 }
 
-function wheelSet(){
+function wheelSet(key){
   const group=new T.Group(),alloy=metal(wheels.black,.76,.25);
   group.name='sti-wheels';
   const master=stiWheel(alloy);
   for(const sign of [-1,1])for(const front of [true,false]){
     const wheel=master.clone();
     wheel.rotation.y=sign*Math.PI/2;
-    wheel.position.set(sign*(front ? .865 : .882),.3197,front?1.249:-1.288);
+    if(key==='zc6')wheel.position.set(sign*(front?.884:.886),.3124,front?1.272:-1.301);
+    else wheel.position.set(sign*(front?.865:.882),.3197,front?1.249:-1.288);
     group.add(wheel);
   }
   return {group,alloy};
 }
 
 export function installTrim(root,key,paint){
-  const parts={mirror:[],fin:[],mount:[],caps:[],letters:[],rims:[]};
+  const parts={mirror:[],fender:[],aerial:[],fin:[],mount:[],caps:[],letters:[],rims:[]};
   const meshes=[];
   root.traverse(m=>{if(m.isMesh)meshes.push(m);});
   for(const m of meshes){
     const ranges=sections[key][m.geometry.index?.count];
     if(ranges)split(m,ranges,parts);
+    if(key==='zc6'&&/^(wheel1|Color_A08)$/.test(m.material.name))parts.rims.push(m);
     if(key==='zd8'&&/^2022_Subaru_BRZ_Rims[12]$/.test(m.material.name))parts.rims.push(m);
   }
   const extras=new T.Group();
   extras.name='exterior';
   extras.scale.setScalar(1/root.scale.x);
   root.add(extras);
-  const setCaliper=installRunningGear(root,key);
-  let front,rear,rims;
+  const updateGear=installRunningGear(root,key);
+  const early=key==='zc6'&&parts.rims.length===2&&parts.aerial.length===2&&parts.fender.length===1;
+  let front,rear,rims,ts;
   function render(value){
     const t=trimOptions(key,value);
-    setCaliper(t.caliper);
-    for(const part of ['mirror','fin'])for(const mesh of parts[part]){
+    const edition=early?t.edition:'stock';
+    const tuned=edition!=='stock',late=edition==='ts15';
+    if(tuned&&!ts){
+      ts=createTsExterior(emblem);
+      extras.add(ts);
+    }
+    if(ts){
+      ts.visible=tuned;
+      ts.getObjectByName('gt-wing').visible=edition==='gt13';
+      ts.getObjectByName('ts-2015').visible=late;
+    }
+    for(const m of parts.aerial)m.visible=!late;
+    updateGear(t.caliper,edition);
+    if(late&&t.mirror==='body')t.mirror='black';
+    t.fender=late?'black':tuned?'silver':'body';
+    for(const part of ['mirror','fin','fender'])for(const mesh of parts[part]){
       mesh.visible=t[part]!=='off';
       if(!mesh.visible)continue;
       const material=mesh.material;
@@ -219,11 +242,12 @@ export function installTrim(root,key,paint){
       }
     }
     for(const mesh of parts.mount)mesh.visible=t.fin!=='off';
-    const useWheel=t.wheel!=='stock'&&parts.rims.length===3&&parts.caps.length===3;
-    if(useWheel&&!rims){rims=wheelSet();extras.add(rims.group);}
+    const wheelColor=tuned?(edition==='ts13'?'silver':'black'):t.wheel;
+    const useWheel=tuned||(wheelColor!=='stock'&&parts.rims.length===3&&parts.caps.length===3);
+    if(useWheel&&!rims){rims=wheelSet(key);extras.add(rims.group);}
     if(rims){
       rims.group.visible=useWheel;
-      if(useWheel)rims.alloy.color.set(wheels[t.wheel]);
+      if(useWheel)rims.alloy.color.set(wheels[wheelColor]);
     }
     for(const m of [...parts.caps,...parts.rims])m.visible=!useWheel;
     const showFront=t.badge==='front'||t.badge==='both';

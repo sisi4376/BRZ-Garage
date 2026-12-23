@@ -20,6 +20,7 @@ iframe{display:block;width:100%;height:calc(188px + var(--extra,0px));border:0;b
 dialog{width:320px;border:0;border-radius:20px;padding:22px;color:#202d40}dialog::backdrop{background:#0006}.colors{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0}dialog button{padding:10px;border:1px solid #d7e0ec;border-radius:9px;background:#f5f7fa;cursor:pointer}dialog label{display:block;margin:12px 0}.close{width:100%;margin-top:10px}footer{margin-top:18px;color:#748297;font-size:11px;line-height:1.6}
 #settings,#switch-page{background:white;color:#34506c;font-size:13px;font-weight:600;border:0;border-radius:12px;cursor:pointer;padding:12px 16px}
 #settings{width:100%;text-align:left;margin-bottom:12px}
+[hidden]{display:none!important}
 .colors button[aria-pressed=true]{border-color:#2980ae;background:#deedf8}
 .colors button::before{content:"";display:inline-block;width:12px;height:12px;background:var(--color);border-radius:50%;margin-right:8px;box-shadow:0 0 0 1px #314f711a}
 </style></head><body><main>
@@ -37,5 +38,6 @@ dialog{width:320px;border:0;border-radius:20px;padding:22px;color:#202d40}dialog
 <footer><button id="switch-page">模拟离开车辆页</button> <output id="cache-status"></output></footer>
 <dialog id="palette"><strong>3D 车辆</strong><label><input type="checkbox" id="show-3d" checked> 显示 3D 车辆</label>
 <label><input type="checkbox" id="light-stage"> 明亮背景</label>
+<label id="zc6-edition" hidden>特别版　<select id="edition"><option value="stock">原车</option><option value="ts13">2013 tS</option><option value="gt13">tS GT PACKAGE</option><option value="ts15">2015 tS</option></select></label>
 <strong>车身颜色</strong><div class="colors"></div><label><input type="checkbox" id="satin"> 哑光车漆</label><label><input type="checkbox" id="show-plate" checked> 显示演示车牌</label><button class="close">完成</button></dialog>
-</main><script src="app-preview.js?v=471-studio7"></script></body></html>
+</main><script src="app-preview.js?v=471-ts8"></script></body></html>

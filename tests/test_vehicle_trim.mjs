@@ -23,7 +23,14 @@ return wrapper;}
 test('validate accessory values and limit fitment to compatible models',()=>{
   assert.deepEqual(trimOptions('zd8',null),stock);
   assert.deepEqual(trimOptions('zd8',{caliper:'#ffffff',mirror:'constructor',wheel:'__proto__',fin:'x',badge:'?' }),stock);
-  assert.deepEqual(trimOptions('zc6',{mirror:'red',fin:'off',wheel:'black',front:'on',rear:'on'}),{...stock,mirror:'red'});
+  assert.deepEqual(trimOptions('zc6',{mirror:'red',fin:'off',wheel:'black',front:'on',rear:'on'}),{...stock,mirror:'red',edition:'stock'});
+  assert.deepEqual(trimOptions('zd8',{edition:'gt13'}),stock);
+  assert.deepEqual(trimOptions('zc6',{edition:'constructor'}),{...stock,edition:'stock'});
+  for(const edition of ['ts13','gt13','ts15']){
+    const trimmed=trimOptions('zc6',{edition,caliper:'#bc1513',mirror:'red'});
+    assert.equal(trimmed.edition,edition);
+    assert.deepEqual(trimOptions('zc6',trimmed),trimmed);
+  }
   for(const [front,rear,badge] of [['on','on','both'],['off','on','rear'],['on','off','front'],['off','off','none']]){
     assert.equal(trimOptions('zd8',{front,rear}).badge,badge);
   }
@@ -157,6 +164,58 @@ for(const key of ['zd8','zc6'])test(key+' accessories are independent and revers
     update({front:'on',rear:'on',wheel:'silver'});
     assert.equal(part('exterior').children.length,0);
     assert.equal(count(),detailed);
+    const rims=[],aerial=[];
+    source.traverse(m=>{
+      const mat=Array.isArray(m.material)?m.material[0]:m.material;
+      if(/^(wheel1|Color_A08)$/.test(mat?.name))rims.push(m);
+      if(m.name==='aerial')aerial.push(m);
+    });
+    assert.equal(rims.length,2);
+    assert.equal(aerial.length,2);
+    const displayed=name=>{
+      let n=0;
+      root.traverseVisible(m=>{if(m.name===name)n++;});
+      return n;
+    };
+    for(const edition of ['gt13','ts15','ts13','ts15','gt13']){
+      update({edition,caliper:'#bc1513'});
+      const late=edition==='ts15';
+      assert.equal(displayed('carbon-blade'),edition==='gt13'?1:0);
+      assert.equal(displayed('wing-foot'),edition==='gt13'?2:0);
+      for(const name of ['black-fin','cherry-bumper','cherry-grille'])assert.equal(displayed(name),late?1:0);
+      for(const name of ['sti-trunk','ts-trunk','sti-grille','front-lip'])assert.equal(displayed(name),1);
+      assert.equal(displayed('drilled-face'),late?4:0);
+      assert.equal(displayed('sti-fender'),2);
+      assert.equal(displayed('aerial'),late?0:2);
+      assert.equal(displayed('ts-tyre'),4);
+      assert.equal(displayed('tyre'),0);
+      assert.equal(displayed('15 spokes'),4);
+      assert.ok(rims.every(m=>!m.visible));
+      assert.equal(caliper.color.getHexString(),'bc1513');
+      assert.equal(part('mirror').material.color.getHexString(),late?'10141a':'2277bb');
+      assert.equal(part('15 spokes').material.color.getHexString(),edition==='ts13'?'acb3bc':'272b31');
+      assert.equal(paint.color.getHexString(),'2277bb');
+      checkSpokes();
+      const tyre=part('ts-tyre').geometry;
+      tyre.computeBoundingBox();
+      for(const corner of gear.children){
+        assert.equal(corner.getObjectByName('ts-tyre').geometry,tyre);
+        assert.ok(Math.abs(corner.position.y+tyre.boundingBox.min.y)<.0001);
+      }
+    }
+    update({edition:'ts15',mirror:'red'});
+    assert.equal(part('mirror').material.color.getHexString(),'c61240');
+    update({});
+    assert.equal(part('exterior').children.length,2);
+    assert.equal(displayed('zc6-ts'),0);
+    assert.equal(displayed('tyre'),4);
+    assert.equal(displayed('ts-tyre'),0);
+    assert.equal(displayed('drilled-face'),0);
+    assert.equal(displayed('aerial'),2);
+    assert.equal(part('fender').material.color.getHexString(),'2277bb');
+    assert.ok(rims.every(m=>m.visible));
+    assert.equal(count(),detailed);
+    checkSpokes();
     return;
   }
   assert.ok(part('fin')&&part('mount'));
