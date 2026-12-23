@@ -1,9 +1,9 @@
 {
-  "android": "4.7.1-cn.9",
-  "harmony": "0.6.23",
+  "android": "4.7.1",
+  "harmony": "0.6.24",
   "firmware": "4.1.8-beta.1",
   "files": {
-    "android_app/app/build.gradle.kts": "1c561f8a9d883c200e14b93057548565c583cf63867896128ece56f0bf25369f",
+    "android_app/app/build.gradle.kts": "92edb246c014f744f2eafe3fafe7e212261cbea025356e72516a049afa9fa77c",
     "android_app/app/src/main/assets/firmware/latest.json": "adf3aa685a67d6023f888e17d41ca75934fdc69ebd3ba7d91812a7a1247cd8d2",
     "android_app/app/src/main/assets/gauge-pages/index.html": "a879f055a75ccce0a5fbfcab8280168bbe0608f6ff9ebd7589ee250c51311306",
     "android_app/app/src/main/assets/gauge-pages/lvgl-0.png": "8c8c66bf52b15497128c3deb9010b30443e1cdb67c34f7388460a1a0d0b73515",
@@ -216,6 +216,12 @@
     "changes": [
       "Both apps prioritize six mainland ZC6 editions with the 2013 car as default. Separate Japanese tS choices remain available. The yellow special edition temporarily replaces the saved paint and mirrors.",
       "Both renderers include China-market 16-inch wheels, roof antennas, updated lamps and floating spoilers."
+    ]
+  },
+  "release471Review": {
+    "scope": "Android 4.7.1 (227) and HarmonyOS 0.6.24 (624)",
+    "changes": [
+      "Only version identifiers change from 4.7.1-cn.9 and 0.6.23. Both packages retain the shared ZC6 and ZD8 renderer, vehicle settings and the 4.1.8-beta.1 firmware."
     ]
   }
 }

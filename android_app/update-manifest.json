@@ -1,10 +1,10 @@
 {
-  "version": "4.7.0",
-  "versionCode": 217,
-  "name": "BRZ Garage 4.7.0 Beta",
-  "apk_name": "BRZ-Garage-v4.7.0-debug.apk",
-  "apk_url": "https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.0/BRZ-Garage-v4.7.0-debug.apk",
-  "apk_size": 44170982,
-  "sha256": "3f455452befdc79f16a4a1f580d26508102556cac5ea4d7c7b4a44f182c0761e",
+  "version": "4.7.1",
+  "versionCode": 227,
+  "name": "BRZ Garage 4.7.1 Beta",
+  "apk_name": "BRZ-Garage-v4.7.1-debug.apk",
+  "apk_url": "https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.1/BRZ-Garage-v4.7.1-debug.apk",
+  "apk_size": 42906447,
+  "sha256": "1c8a5ec18f12a6eb59042d11b4da461012b55af3a8b0b374a5177c2841662d3c",
   "prerelease": true
 }
