@@ -63,10 +63,6 @@ class MainActivity : Activity() {
     private lateinit var fuelBar: ProgressBar
     private lateinit var dataAge: TextView
     private var rangeExplanation = ""
-    private lateinit var currentStats: TextView
-    private lateinit var totalStats: TextView
-    private var sinceRefuelStats: TextView? = null
-    private var customStats: TextView? = null
     private var refinedCurrentStats: HomeStatsViews? = null
     private var refinedTotalStats: HomeStatsViews? = null
     private var refinedSinceRefuelStats: HomeStatsViews? = null
@@ -76,6 +72,10 @@ class MainActivity : Activity() {
     private lateinit var clockText: TextView
     private lateinit var countText: TextView
     private var homeVehicleHero: Vehicle3DView? = null
+    private val vehicleSession by lazy {
+        lastNonConfigurationInstance as? Vehicle3DView.Session ?: Vehicle3DView.Session()
+    }
+    override fun onRetainNonConfigurationInstance(): Any = vehicleSession
     private val bindingCompletion = BindingCompletion()
     private val handler = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
@@ -96,7 +96,6 @@ class MainActivity : Activity() {
     private var customTripResetInFlight = false
     private var tab = 0
     private var accountingSection = 0
-    private var settingsSection = 0
     private var calendarYear = LocalDate.now().year
     private var bindAfterPermission = false
     private var updateAfterWifiPermission = false
@@ -107,14 +106,11 @@ class MainActivity : Activity() {
     private var historyRefresh: ((List<TripRecord>) -> Unit)? = null
     private var appInitialized = false
     private var showingFirstRunNotice = false
-    private var showingLegalNotice = false
-    private var showingGaugeSettings = false
-    private var showingVehicleSettings = false
-    private var showingVehicle3D = false
-    private var fromVehicleDetails = false
-    private var showingFeedback = false
-    private var showingFirmwareUpdate = false
-    private var showingAppUpdate = false
+    private enum class SettingsPage(val scrollKey: Int) {
+        VEHICLE(8), GAUGE(4), TRIPS(14), APP(15), FEEDBACK(9), LEGAL(11),
+        VEHICLE_3D(17), FIRMWARE(10), UPDATE(13), NOTIFICATIONS(16), BACKGROUND(18)
+    }
+    private var settingsPage: SettingsPage? = null
     private var showingTripDetail = false
     private var showingRefuelDetail = false
     private var showingCustomTripDetail = false
@@ -170,6 +166,9 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         configureSystemBars()
         state = AppState(this)
+        state.initializeAccountingMode {
+            packageManager.getPackageInfo(packageName, 0).run { firstInstallTime == lastUpdateTime }
+        }
         val root = column().apply { setBackgroundColor(pageColor) }
         // Respect system bars on edge-to-edge Android 15+ and retain gesture navigation space.
         root.setOnApplyWindowInsetsListener { v, insets ->
@@ -208,7 +207,14 @@ class MainActivity : Activity() {
         if (appInitialized) return
         appInitialized = true
         showingFirstRunNotice = false
-        showingLegalNotice = savedInstanceState?.getBoolean("legal_notice_page") ?: false
+        val savedPage = savedInstanceState?.getString("settings_page")
+        if (state.show3DVehicle && (tab == 0 || savedPage == SettingsPage.VEHICLE_3D.name)) {
+            homeVehicleHero = Vehicle3DView(this, vehicleSession).apply {
+                preload(state.selectedVehicleModel,
+                    state.customLicensePlate?.let { LicensePlateGenerator.parse(it).plate },
+                    state.showCustomLicensePlate)
+            }
+        }
         if (state.firmwareUpdateStage == "checking" && !TripSyncService.running) {
             state.firmwareUpdate("failed", "上次检查已中断，请重新扫描；正常数据未受影响")
         }
@@ -219,22 +225,20 @@ class MainActivity : Activity() {
         customTripDatabase = CustomTripDatabase(this)
         tripAdapter = TripAdapter(this, { reviseTripTime(it) }, { confirmDeleteTrip(it) },
             { showTripDetails(it, current = it.tripId == 0L, returnTab = 1) })
-        showingGaugeSettings = savedInstanceState?.getBoolean("gauge_settings_page") ?: false
-        showingVehicleSettings = savedInstanceState?.getBoolean("vehicle_settings_page") ?: false
-        showingVehicle3D = savedInstanceState?.getBoolean("vehicle_3d_page") ?: false
-        fromVehicleDetails = savedInstanceState?.getBoolean("vehicle_3d_details") ?: false
-        showingFeedback = savedInstanceState?.getBoolean("feedback_page") ?: false
-        showingFirmwareUpdate = savedInstanceState?.getBoolean("firmware_update_page") ?: false
-        showingAppUpdate = savedInstanceState?.getBoolean("app_update_page") ?: false
-        when {
-            showingLegalNotice -> userNoticePage(firstRun = false)
-            showingAppUpdate -> appUpdatePage()
-            showingFirmwareUpdate -> firmwareUpdatePage()
-            showingFeedback -> feedbackPage()
-            showingVehicle3D -> vehicle3DPage(fromVehicleDetails)
-            showingVehicleSettings -> vehicleSettingsPage()
-            showingGaugeSettings -> gaugeSettingsPage()
-            else -> showTab(tab)
+        when (SettingsPage.entries.find { it.name == savedPage }) {
+            SettingsPage.VEHICLE -> vehicleSettingsPage()
+            SettingsPage.GAUGE -> gaugeSettingsPage()
+            SettingsPage.TRIPS -> tripSettingsPage()
+            SettingsPage.APP -> appSettingsPage()
+            SettingsPage.FEEDBACK -> feedbackPage()
+            SettingsPage.LEGAL -> userNoticePage(firstRun = false)
+            SettingsPage.VEHICLE_3D -> vehicle3DPage()
+            SettingsPage.FIRMWARE -> firmwareUpdatePage()
+            SettingsPage.UPDATE -> appUpdatePage()
+            SettingsPage.NOTIFICATIONS -> ledgerNotificationSettings()
+            SettingsPage.BACKGROUND -> backgroundSettingsPage()
+            null -> if (savedInstanceState?.getBoolean("custom_trip_detail") == true) showCustomTripDetails()
+                else showTab(tab)
         }
         permissions(false)
         loadTrips()
@@ -263,14 +267,8 @@ class MainActivity : Activity() {
         outState.putBoolean("accounting_daily_income",dailyIncome)
         outState.putInt("accounting_statistics_return",ledgerStatisticsReturn)
         outState.putInt("calendar_year", calendarYear)
-        outState.putBoolean("legal_notice_page", showingLegalNotice)
-        outState.putBoolean("gauge_settings_page", showingGaugeSettings)
-        outState.putBoolean("vehicle_settings_page", showingVehicleSettings)
-        outState.putBoolean("vehicle_3d_page", showingVehicle3D)
-        outState.putBoolean("vehicle_3d_details", fromVehicleDetails)
-        outState.putBoolean("feedback_page", showingFeedback)
-        outState.putBoolean("firmware_update_page", showingFirmwareUpdate)
-        outState.putBoolean("app_update_page", showingAppUpdate)
+        outState.putString("settings_page", settingsPage?.name)
+        outState.putBoolean("custom_trip_detail", showingCustomTripDetail)
         super.onSaveInstanceState(outState)
     }
     @Deprecated("Android framework callback retained for Android 8+ compatibility")
@@ -278,19 +276,12 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         when {
             showingFirstRunNotice -> confirmDeclineUserNotice()
-            showingLegalNotice -> showTab(3)
+            settingsPage != null -> leaveSettingsPage()
             showingTripDetail -> showTab(tripDetailReturnTab)
             showingRefuelDetail -> showTab(0)
-            showingCustomTripDetail -> showTab(0)
-            showingFirmwareUpdate -> showTab(3)
-            showingAppUpdate -> showTab(3)
-            showingFeedback -> showTab(3)
-            showingVehicle3D -> leaveVehicle3D()
-            showingVehicleSettings -> showTab(3)
-            showingGaugeSettings -> showTab(3)
+            showingCustomTripDetail -> leaveCustomTripDetails()
             showingAccountingAssets -> { showingAccountingAssets=false; showTab(2) }
             showingAccountingIncome -> { showingAccountingIncome=false; showTab(2) }
-            showingLedgerNotifications -> showTab(3)
             tab == 2 && refinedAccounting && (fixedSection.isNotEmpty() || accountingSection == accountingStatisticsIndex) -> {
                 fixedSection = ""; accountingSection = if (accountingSection == accountingStatisticsIndex) ledgerStatisticsReturn else 1; showTab(2)
             }
@@ -337,8 +328,11 @@ class MainActivity : Activity() {
         if (!appInitialized || !state.hasAcceptedCurrentUserNotice) return
         LedgerReminderJob.refresh(this)
         if (intent.getBooleanExtra("open_bookkeeping", false)) { intent.removeExtra("open_bookkeeping"); showTab(2) }
-        if (showingLedgerNotifications) ledgerNotificationSettings()
-        refreshAppUpdateUi()
+        when (settingsPage) {
+            SettingsPage.NOTIFICATIONS -> ledgerNotificationSettings()
+            SettingsPage.BACKGROUND -> backgroundSettingsPage()
+            else -> refreshAppUpdateUi()
+        }
         if (appUpdateInstallAfterPermission &&
             (Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls())) {
             appUpdateInstallAfterPermission = false
@@ -460,20 +454,13 @@ class MainActivity : Activity() {
     private fun currentPageKey(): Int = when {
         tab == 2 && showingAccountingAssets -> 27
         tab == 2 && showingAccountingIncome -> 26
-        showingLedgerNotifications -> 16
+        settingsPage != null -> requireNotNull(settingsPage).scrollKey
         tab == 2 && fixedSection.isNotEmpty() -> 20 + fixedKinds.keys.indexOf(fixedSection)
         tab == 2 && accountingSection == accountingStatisticsIndex -> 25
         showingFirstRunNotice -> 12
-        showingLegalNotice -> 11
         showingTripDetail -> 5
         showingRefuelDetail -> 6
         showingCustomTripDetail -> 7
-        showingVehicle3D -> 17
-        showingVehicleSettings -> 8
-        showingGaugeSettings -> 4
-        showingFeedback -> 9
-        showingFirmwareUpdate -> 10
-        showingAppUpdate -> 13
         tab == 2 -> 100 + (if(refinedAccounting) 10 else 0) + accountingSection
         else -> tab
     }
@@ -493,15 +480,8 @@ class MainActivity : Activity() {
     private fun showTab(index: Int) {
         rememberCurrentScroll()
         if (index != 2) { showingAccountingIncome=false; showingAccountingAssets=false }
-        showingLedgerNotifications = false
-        showingGaugeSettings = false
-        showingVehicleSettings = false
-        showingVehicle3D = false
-        showingFeedback = false
-        showingFirmwareUpdate = false
-        showingAppUpdate = false
+        settingsPage = null
         showingFirstRunNotice = false
-        showingLegalNotice = false
         showingTripDetail = false
         showingRefuelDetail = false
         showingCustomTripDetail = false
@@ -551,17 +531,6 @@ class MainActivity : Activity() {
             setSingleLine(true)
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
     }
-    private fun usesRefinedHome(): Boolean = state.prefs.getBoolean("refined_home_ui", true)
-
-    private fun setRefinedHome(enabled: Boolean) {
-        state.prefs.edit().putBoolean("refined_home_ui", enabled).apply()
-        toast(if (enabled) "已启用新版首页" else "已回退到经典首页")
-    }
-
-    private fun home() {
-        if (usesRefinedHome()) homeRefined() else homeClassic()
-    }
-
     private fun vehicleHeader(subtitle: String): LinearLayout {
         val status = label("", 11f, muted, true).apply {
             setPadding(dp(11), dp(6), dp(11), dp(6))
@@ -769,16 +738,11 @@ class MainActivity : Activity() {
         holder.requestLayout()
     }
 
-    private fun addRangeCaption(hero: LinearLayout, light: Boolean, classic: Boolean) {
-        val size = if (classic || light) 11f else 10f
-        dataAge = label("连接仪表后显示车辆数据", size, when {
-            light -> muted
-            classic -> Color.rgb(173, 190, 209)
-            else -> Color.rgb(174, 189, 208)
-        })
+    private fun addRangeCaption(hero: LinearLayout, light: Boolean) {
+        dataAge = label("连接仪表后显示车辆数据", if (light) 11f else 10f,
+            if (light) muted else Color.rgb(174, 189, 208))
         if (!light) {
-            add(hero, dataAge, if (classic) 12 else 9)
-            if (classic) add(hero, label("续航仅为估计结果，请合理规划加油。", 11f, dataAge.currentTextColor), 10)
+            add(hero, dataAge, 9)
             return
         }
         val row = LinearLayout(this).apply {
@@ -796,11 +760,9 @@ class MainActivity : Activity() {
         add(hero, row)
     }
 
-    private fun homeRefined() {
+    private fun home() {
         val model = state.selectedVehicleModel
         renderedHomeVehicleProfile = model.profileIndex
-        sinceRefuelStats = null
-        customStats = null
         val body = vehicleHeader(model.homeSubtitle)
 
         odometerText = label("", 13f, ink, true)
@@ -814,7 +776,7 @@ class MainActivity : Activity() {
         }
         val headerSpace = vehicleHeaderSpace(body, light)
         add(body, hero, if (light) 8 - headerSpace else 17)
-        val heroView = (homeVehicleHero ?: Vehicle3DView(this)).apply {
+        val heroView = (homeVehicleHero ?: Vehicle3DView(this, vehicleSession)).apply {
             (parent as? android.view.ViewGroup)?.removeView(this)
             setHeaderSpace(headerSpace)
             set3DEnabled(state.show3DVehicle)
@@ -850,7 +812,7 @@ class MainActivity : Activity() {
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(if (light) Color.rgb(222, 227, 234) else Color.rgb(60, 76, 96))
         }
         hero.addView(fuelBar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(10) })
-        addRangeCaption(hero, light, classic = false)
+        addRangeCaption(hero, light)
 
         refinedCurrentStats = homeStatsCard(body, "本次行程 · 仪表统计", bookkeepingFuel, flat = light) {
             state.vehicle()?.let { showCurrentTripDetails(it) }
@@ -906,92 +868,6 @@ class MainActivity : Activity() {
         refreshHome()
     }
 
-    private fun homeClassic() {
-        refinedCurrentStats = null
-        refinedTotalStats = null
-        refinedSinceRefuelStats = null
-        refinedCustomStats = null
-        homeStatusDot = null
-        val model = state.selectedVehicleModel
-        renderedHomeVehicleProfile = model.profileIndex
-        val body = vehicleHeader(model.homeSubtitle)
-        odometerText = label("", 14f, ink, true)
-        add(body, odometerText, 8)
-        val light = lightVehicleStage
-        val secondary = if (light) muted else Color.rgb(173, 190, 209)
-        val hero = column().apply {
-            background = vehicleBackground(light)
-            setPadding(dp(22), if (light) 0 else dp(20), dp(22), dp(20))
-        }
-        val headerSpace = vehicleHeaderSpace(body, light)
-        add(body, hero, if (light) 8 - headerSpace else 22)
-        val heroView = (homeVehicleHero ?: Vehicle3DView(this)).apply {
-            (parent as? android.view.ViewGroup)?.removeView(this)
-            setHeaderSpace(headerSpace)
-            set3DEnabled(state.show3DVehicle)
-            loadVehicleHero(this, model)
-            showInstalledPlate(
-                state.customLicensePlate?.let { LicensePlateGenerator.parse(it).plate },
-                state.showCustomLicensePlate,
-            )
-        }
-        homeVehicleHero = heroView
-        hero.addView(heroView, LinearLayout.LayoutParams(-1, dp(if (state.show3DVehicle) 188 else 228) + dp(headerSpace)).apply {
-            topMargin = dp(4)
-            bottomMargin = dp(if (state.show3DVehicle) 8 else 4)
-        })
-        layoutVehicleStage(body, hero, heroView, light, if (light) 0 else 22)
-        add(hero, label("预估剩余续航", 13f, secondary))
-        rangeText = label("— km", 48f, if (light) ink else Color.WHITE, true)
-        add(hero, rangeText, 2)
-        fuelText = label("剩余油量暂不可用", 14f, if (light) Color.rgb(69, 83, 101) else Color.rgb(209, 221, 234))
-        add(hero, fuelText, 8)
-        fuelBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 10000; progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(238, 89, 126))
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(if (light) Color.rgb(222, 227, 234) else Color.rgb(60, 76, 96))
-        }
-        hero.addView(fuelBar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(13) })
-        addRangeCaption(hero, light, classic = true)
-        fun section(title: String): LinearLayout {
-            if (!light) return card(body, title)
-            homeDivider(body)
-            return column().apply {
-                setPadding(0, dp(18), 0, dp(18))
-                add(this, label(title, 14f, ink, true))
-                add(body, this)
-            }
-        }
-        val currentCard = section("本次行程 · 仪表统计")
-        currentStats = label("", 18f, ink, true); add(currentCard, currentStats, 12)
-        currentCard.isClickable = true
-        currentCard.setOnClickListener { state.vehicle()?.let { showCurrentTripDetails(it) } }
-        totalStats = label("", 15f, ink, true); add(section("累计驾驶 · 自仪表开始记录"), totalStats, 12)
-        sinceRefuelStats = null
-        if (state.showSinceRefuelTrip) {
-            val refuelCard = section("上次加油以来 · 仪表自动判断")
-            sinceRefuelStats = label("", 15f, ink, true).also { add(refuelCard, it, 12) }
-            refuelCard.isClickable = true
-            refuelCard.setOnClickListener { showRefuelDetails() }
-        }
-        customStats = null
-        if (state.showCustomTrip) {
-            val customCard = section(customTripTitle(state.customTripName))
-            customStats = label("", 15f, ink, true).also { add(customCard, it, 12) }
-            customCard.isClickable = true
-            customCard.setOnClickListener { showCustomTripDetails() }
-        }
-        val connection = section("仪表状态")
-        statusText = label("", 14f, ink, true); add(connection, statusText, 8)
-        clockText = label("", 12f, muted); add(connection, clockText, 8)
-        add(connection, button(if (state.address.isEmpty()) "绑定我的仪表" else "立即连接 / 同步") {
-            if (state.address.isEmpty()) permissions(true) else {
-                state.automatic = true; permissions(false)
-                if (!TripSyncService.start(this, true)) showTab(3)
-            }
-        }, 12)
-        refreshHome()
-    }
-
     /** Decode the large source artwork at half resolution for the 190 dp card. */
     private fun loadVehicleHero(
         view: Vehicle3DView,
@@ -1028,14 +904,15 @@ class MainActivity : Activity() {
             if (!state.firmwareUpdateActive) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (updated) { loadTrips(); loadRefuelIntervals() }
             if (updated && showingCustomTripDetail) showCustomTripDetails()
-            else if (updated && showingFirmwareUpdate) firmwareUpdatePage()
-            else if (updated && showingAppUpdate) Unit
-            else if (updated && showingVehicle3D) Unit
-            else if (updated && showingVehicleSettings) vehicleSettingsPage()
-            else if (updated && showingGaugeSettings) gaugeSettingsPage()
-            else if (updated && showingFeedback) Unit
-            else if (updated && showingLegalNotice) Unit
-            else if (updated && tab == 3) showTab(3)
+            else if (updated && tab == 3) when (settingsPage) {
+                SettingsPage.FIRMWARE -> firmwareUpdatePage()
+                SettingsPage.VEHICLE -> vehicleSettingsPage()
+                SettingsPage.GAUGE -> gaugeSettingsPage()
+                SettingsPage.APP -> appSettingsPage()
+                SettingsPage.BACKGROUND -> backgroundSettingsPage()
+                null -> showTab(3)
+                else -> Unit
+            }
             else refreshHome()
             updateHistory()
         } catch (error: RuntimeException) {
@@ -1096,7 +973,7 @@ class MainActivity : Activity() {
         statusText.text = if (!state.automatic) "自动连接已暂停"
             else if (state.address.isEmpty()) "首次使用，请绑定自己的仪表"
             else if (recentService) state.prefs.getString("status", "等待仪表上电")
-            else "当前离线 · 打开连接页检查后台运行权限"
+            else "当前离线 · 请在「APP设置」检查后台运行权限"
         val light = lightVehicleStage
         homeConnectionChip?.apply {
             val connected = state.connected
@@ -1116,11 +993,9 @@ class MainActivity : Activity() {
             if (light) Color.rgb(159, 83, 0) else lowFuelYellow
         } else if (light) ink else Color.WHITE)
         fuelText.text = effectiveFuel?.let {
-            if (usesRefinedHome()) fmt("剩余 %.0f%%%s\n约 %.1f L", it,
+            fmt("剩余 %.0f%%%s\n约 %.1f L", it,
                 if (manualFuel) " · App 估算" else "", state.tankLitres * it / 100.0)
-            else fmt("剩余 %.0f%%   ·   约 %.1f L%s", it, state.tankLitres * it / 100.0,
-                if (manualFuel) "   ·   App 估算" else "")
-        } ?: if (usesRefinedHome()) "油量暂不可用" else "车辆未提供油量 · 可在连接页设置当前油量"
+        } ?: "油量暂不可用"
         fuelBar.progress = effectiveFuel?.let { (it * 100).toInt().coerceIn(0, 10000) } ?: 0
         fuelBar.visibility = if (effectiveFuel == null) View.INVISIBLE else View.VISIBLE
         val rangeBasis = rangeConsumption?.let {
@@ -1136,48 +1011,16 @@ class MainActivity : Activity() {
         val basis = "按 ${fmt("%.0f", state.tankLitres)} L油箱 · $rangeBasis"
         val notice = "续航仅为估计结果，请合理规划加油。"
         rangeExplanation = "$basis\n\n$notice"
-        dataAge.text = if (light) freshness else "$freshness\n$basis" + if (usesRefinedHome()) "\n$notice" else ""
-        if (usesRefinedHome()) {
-            updateHomeStats(refinedCurrentStats, v?.currentDistanceM, v?.currentDurationS, v?.currentFuelMl)
-            updateHomeStats(refinedTotalStats, v?.totalDistanceM, v?.totalDurationS, v?.totalFuelMl)
-        } else if (v == null) {
-            currentStats.text = "— km    ·    — 分钟\n消耗燃油 — L\n平均油耗 —"
-            totalStats.text = "— km    ·    — 小时\n累计消耗 — L\n平均油耗 —"
-        } else {
-            val currentAverage = if (v.average != null && v.currentDistanceM >= 100L)
-                v.currentFuelMl.toDouble() / v.currentDistanceM * 100.0 else null
-            currentStats.text = fmt(
-                "%.1f km    ·    %s\n消耗燃油 %.2f L\n平均油耗 %s",
-                v.currentDistanceM / 1000.0, duration(v.currentDurationS), v.currentFuelMl / 1000.0,
-                currentAverage?.let { fmt("%.1f L/100km", it) } ?: "—"
-            )
-            totalStats.text = fmt(
-                "%.1f km    ·    %s\n累计消耗 %.2f L\n平均油耗 %s",
-                v.totalDistanceM / 1000.0, duration(v.totalDurationS), v.totalFuelMl / 1000.0,
-                v.average?.let { fmt("%.1f L/100km", it) } ?: "—"
-            )
-        }
+        dataAge.text = if (light) "$freshness\n$notice" else "$freshness\n$notice\n$basis"
+        updateHomeStats(refinedCurrentStats, v?.currentDistanceM, v?.currentDurationS, v?.currentFuelMl)
+        updateHomeStats(refinedTotalStats, v?.totalDistanceM, v?.totalDurationS, v?.totalFuelMl)
         val since = state.currentRefuelMeta()
-        if (usesRefinedHome()) {
-            updateHomeStats(refinedSinceRefuelStats, since?.currentDistanceM, since?.currentDurationS,
-                since?.currentFuelMl)
-            val custom = state.customTrip(v)
-            updateHomeStats(refinedCustomStats, custom?.first, custom?.second, custom?.third)
-        } else {
-            sinceRefuelStats?.text = if (since == null) {
-                "等待仪表同步加油以来统计"
-            } else statsText(since.currentDistanceM, since.currentDurationS, since.currentFuelMl)
-            customStats?.text = state.customTrip(v)?.let { statsText(it.first, it.second, it.third) }
-                ?: "等待车辆数据"
-        }
+        updateHomeStats(refinedSinceRefuelStats, since?.currentDistanceM, since?.currentDurationS,
+            since?.currentFuelMl)
+        val custom = state.customTrip(v)
+        updateHomeStats(refinedCustomStats, custom?.first, custom?.second, custom?.third)
     }
 
-    private fun statsText(distanceM: Long, durationS: Long, fuelMl: Long): String {
-        val average = if (distanceM > 0) fuelMl.toDouble() / distanceM * 100.0 else null
-        return fmt("%.1f km    ·    %s\n消耗燃油 %.2f L\n平均油耗 %s",
-            distanceM / 1000.0, duration(durationS), fuelMl / 1000.0,
-            average?.let { fmt("%.1f L/100km", it) } ?: "—")
-    }
     private fun history() {
         val body = column().apply { setPadding(0, dp(22), 0, dp(8)) }
         val list = ListView(this).apply {
@@ -1287,10 +1130,14 @@ class MainActivity : Activity() {
                         durationDetailed(activity.durationS) + " · " + fmt("%.2f L", activity.fuelMl / 1000.0)
             }
         }
-        add(calendarCard, HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(calendar)
-            post { fullScroll(View.FOCUS_RIGHT) }
+        add(calendarCard, LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(calendar.weekdayLabels(), LinearLayout.LayoutParams(dp(22), -1))
+            addView(HorizontalScrollView(this@MainActivity).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(calendar)
+                post { fullScroll(View.FOCUS_RIGHT) }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
         }, 9)
         val calendarLegend = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1338,7 +1185,7 @@ class MainActivity : Activity() {
         updateHistory()
     }
     private fun updateHistory() {
-        if (!appInitialized || tab != 1 || showingTripDetail || showingLegalNotice) return
+        if (!appInitialized || tab != 1 || showingTripDetail) return
         // Adopt archive evidence already on this phone before the user can
         // revise/delete that row, including after upgrading from an older app.
         val vehicle = state.vehicle()
@@ -1383,8 +1230,7 @@ class MainActivity : Activity() {
 
     private fun showTripDetails(trip: TripRecord, current: Boolean = false, returnTab: Int = if (current) 0 else 1) {
         rememberCurrentScroll()
-        showingGaugeSettings = false
-        showingVehicleSettings = false
+        settingsPage = null
         showingTripDetail = true
         showingRefuelDetail = false
         showingCustomTripDetail = false
@@ -1490,11 +1336,14 @@ class MainActivity : Activity() {
     private fun tripDetailMetric(name: String, value: String?, color: Int = ink): LinearLayout =
         bookkeepingMetric(name, value ?: "旧记录未采集", if (value == null) muted else color)
 
+    private fun leaveCustomTripDetails() {
+        if (tab == 3) tripSettingsPage() else showTab(0)
+    }
+
     private fun showCustomTripDetails() {
         if (!showingCustomTripDetail) customTripRevisionMode = false
         rememberCurrentScroll()
-        showingGaugeSettings = false
-        showingVehicleSettings = false
+        settingsPage = null
         showingTripDetail = false
         showingRefuelDetail = false
         showingCustomTripDetail = true
@@ -1503,7 +1352,7 @@ class MainActivity : Activity() {
         navigation.visibility = View.GONE
         val currentTitle = customTripTitle(state.customTripName)
         val body = page("自定义行程", "$currentTitle · 名称仅保存在手机")
-        homeDetailBackPill(body, "返回首页", bookkeepingDaily) { showTab(0) }
+        homeDetailBackPill(body, if (tab == 3) "返回行程设置" else "返回首页", bookkeepingDaily) { leaveCustomTripDetails() }
 
         val stats = state.customTrip(state.vehicle())
         settingsSubpageHero(
@@ -1628,6 +1477,7 @@ class MainActivity : Activity() {
                     state.setCustomTripName(chosen)
                     toast(if (chosen.isEmpty()) "已恢复显示“自定义行程”" else "名称已修改为 $chosen")
                     if (showingCustomTripDetail) showCustomTripDetails()
+                    else if (settingsPage == SettingsPage.TRIPS) tripSettingsPage()
                 }
             }
         }
@@ -1688,8 +1538,7 @@ class MainActivity : Activity() {
     private fun showRefuelDetails() {
         if (!showingRefuelDetail) refuelRevisionMode = false
         rememberCurrentScroll()
-        showingGaugeSettings = false
-        showingVehicleSettings = false
+        settingsPage = null
         showingTripDetail = false
         showingRefuelDetail = true
         showingCustomTripDetail = false
@@ -1727,7 +1576,7 @@ class MainActivity : Activity() {
             "当前设置为 ${it / 1000} L"
         } ?: "默认值为 10 L；连接仪表后显示实际设置"
         add(body, homeDetailNote(
-            "仪表连续多次确认油位升幅达到阈值后，会建立新重置点。$refuelThresholdText，可在“设置 → 我的车辆 → 车辆设置”中调整。这里的记录与手动加油记录完全独立。",
+            "仪表连续多次确认油位升幅达到阈值后，会建立新重置点。$refuelThresholdText，可在“设置 → 车辆设置”中调整。这里的记录与手动加油记录完全独立。",
             bookkeepingMaintenance,
         ), 8)
 
@@ -2337,7 +2186,7 @@ class MainActivity : Activity() {
                     val started = TripSyncService.calibrateGaugeOdometer(this@MainActivity, distanceM)
                     trips = records
                     dialog.dismiss()
-                    showTab(3)
+                    vehicleSettingsPage()
                     toast(if (started) "App 已校准，仪表校准已排队同步"
                         else "App 已校准，连接仪表后自动同步")
                 }
@@ -2351,10 +2200,10 @@ class MainActivity : Activity() {
     private val bookkeepingStats = Color.rgb(86, 92, 169)
 
     private fun bookkeepingColor(section: Int): Int = when (section) {
-        0 -> bookkeepingFuel
+        0 -> if (refinedAccounting) bookkeepingStats else bookkeepingFuel
         1 -> bookkeepingMaintenance
-        2 -> bookkeepingDaily
-        else -> bookkeepingStats
+        2 -> if (refinedAccounting) bookkeepingFuel else bookkeepingDaily
+        else -> if (refinedAccounting) bookkeepingDaily else bookkeepingStats
     }
 
     private fun dailyExpenseColor(kind: DailyExpenseKind): Int = when (kind) {
@@ -2448,11 +2297,10 @@ class MainActivity : Activity() {
     private fun inAccountingYear(day: Long) = LocalDate.ofEpochDay(day).year == accountingYear
     private val accountingStatisticsIndex: Int get() = if(refinedAccounting) 4 else 3
     private var ledgerStatisticsReturn = 0
-    private var showingLedgerNotifications = false
     private var fixedSection = ""
     private var dailyIncome = false
     private var maintenanceFilter = 0
-    private val refinedAccounting: Boolean get() = state.prefs.getBoolean("refined_accounting_ui", false)
+    private val refinedAccounting: Boolean get() = state.refinedAccounting
 
     private fun addAccountingModeSwitch(body: LinearLayout) {
         val heading=body.getChildAt(0); body.removeView(heading)
@@ -2465,11 +2313,11 @@ class MainActivity : Activity() {
             setOnClickListener {
                 rememberCurrentScroll(); currentScrollView=null
                 val fromRefined=refinedAccounting
-                val next=if(!fromRefined && showingAccountingAssets) 2 else if(!fromRefined && showingAccountingIncome) 3
+                val next=if(!fromRefined && showingAccountingAssets) 0 else if(!fromRefined && showingAccountingIncome) 3
                     else accountingSectionAfterSwitch(accountingSection,fromRefined,fixedSection)
-                state.prefs.edit().putBoolean("refined_accounting_ui",!fromRefined).apply()
+                state.refinedAccounting = !fromRefined
                 if(showingAccountingIncome) dailyIncome=true
-                val keepAsset=fromRefined && accountingSection==2
+                val keepAsset=fromRefined && accountingSection==0
                 val keepIncome=fromRefined && accountingSection==3 && dailyIncome
                 ledgerStatisticsReturn=accountingSectionAfterSwitch(ledgerStatisticsReturn,fromRefined).coerceAtMost(if(fromRefined) 2 else 3)
                 accountingSection=next; fixedSection=""; showingAccountingIncome=keepIncome; showingAccountingAssets=keepAsset
@@ -2517,7 +2365,7 @@ class MainActivity : Activity() {
         addAccountingModeSwitch(body)
         renderAccountingPeriod(body)
         if (refinedAccounting) renderLedgerOverview(body)
-        val sectionTitles = if (refinedAccounting) listOf("加油", "固定开销", "资产", "日常")
+        val sectionTitles = if (refinedAccounting) listOf("资产", "固定开销", "加油", "日常")
             else listOf("加油", "保养/维修", "日常", "统计")
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2537,6 +2385,7 @@ class MainActivity : Activity() {
                 isFocusable = true
                 setOnClickListener {
                     if (accountingSection != index) {
+                        rememberCurrentScroll()
                         accountingSection = index
                         showTab(2)
                     }
@@ -2561,9 +2410,9 @@ class MainActivity : Activity() {
         }
         add(body, position, 8)
         when (accountingSection) {
-            0 -> renderFuelSection(body)
+            0 -> if (refinedAccounting) renderAssets(body) else renderFuelSection(body)
             1 -> if (refinedAccounting) renderFixedSection(body) else renderMaintenanceSection(body)
-            2 -> if (refinedAccounting) renderAssets(body) else renderDailyExpenseSection(body)
+            2 -> if (refinedAccounting) renderFuelSection(body) else renderDailyExpenseSection(body)
             3 -> if(refinedAccounting) renderRefinedDaily(body) else renderExpenseStatistics(body)
             else -> renderExpenseStatistics(body)
         }
@@ -2585,6 +2434,7 @@ class MainActivity : Activity() {
                     kotlin.math.abs(velocityX) < 250f) return false
                 val next = if (dx < 0) accountingSection + 1 else accountingSection - 1
                 if (next !in 0..3) return false
+                rememberCurrentScroll()
                 fixedSection = ""
                 accountingSection = next
                 showTab(2)
@@ -3622,9 +3472,9 @@ class MainActivity : Activity() {
     }
 
     private fun ledgerNotificationSettings() {
-        content.removeAllViews(); showingLedgerNotifications=true
+        enterSettingsPage(SettingsPage.NOTIFICATIONS)
         val body=page("通知管理","管理系统通知权限与用车到期提醒")
-        settingsBackPill(body) { showTab(3) }
+        settingsBackPill(body)
         settingsSubpageHero(body,SettingsIconView.Icon.ACCOUNTING,"通知管理","年审 · 保险 · 保养",
             "按需开启，关闭后停止发送对应通知",bookkeepingMaintenance)
         val options = NotificationPreferences.read(this)
@@ -4004,25 +3854,23 @@ class MainActivity : Activity() {
             }
         }
     }
-    private fun settings() {
-        if (state.prefs.getBoolean("grouped_settings_ui", true)) settingsGrouped()
-        else settingsLegacy()
+    private fun enterSettingsPage(destination: SettingsPage) {
+        rememberCurrentScroll()
+        settingsPage = destination
+        showingCustomTripDetail = false
+        tab = 3
+        content.removeAllViews()
+        navigation.removeAllViews()
+        navigation.visibility = View.GONE
     }
 
-    private fun switchSettingsLayout(grouped: Boolean) {
-        state.prefs.edit().putBoolean("grouped_settings_ui", grouped).apply()
-        settingsSection = 0
-        currentScrollView?.scrollTo(0, 0)
-        pageScrollPositions[3] = 0
-        showTab(3)
-        toast(if (grouped) "已切换到分组设置页" else "已回退到经典设置页")
-    }
-
-    private fun changeSettingsSection(section: Int) {
-        settingsSection = section.coerceIn(0, 2)
-        currentScrollView?.scrollTo(0, 0)
-        pageScrollPositions[3] = 0
-        showTab(3)
+    private fun leaveSettingsPage() {
+        when (settingsPage) {
+            SettingsPage.VEHICLE_3D -> vehicleSettingsPage()
+            SettingsPage.FIRMWARE -> gaugeSettingsPage()
+            SettingsPage.UPDATE, SettingsPage.NOTIFICATIONS, SettingsPage.BACKGROUND -> appSettingsPage()
+            else -> showTab(3)
+        }
     }
 
     private fun settingsListRow(
@@ -4098,7 +3946,13 @@ class MainActivity : Activity() {
         add(body, group, 12)
     }
 
-    private fun settingsBackPill(body: LinearLayout, text: String = "返回设置", action: () -> Unit) {
+    private fun settingsBackPill(body: LinearLayout) {
+        val text = when (settingsPage) {
+            SettingsPage.VEHICLE_3D -> "返回车辆设置"
+            SettingsPage.FIRMWARE -> "返回仪表设置"
+            SettingsPage.UPDATE, SettingsPage.NOTIFICATIONS, SettingsPage.BACKGROUND -> "返回APP设置"
+            else -> "返回设置"
+        }
         val back = label("‹  $text", 12f, bookkeepingStats, true).apply {
             gravity = Gravity.CENTER
             minHeight = dp(38)
@@ -4106,7 +3960,7 @@ class MainActivity : Activity() {
             background = rounded(soften(bookkeepingStats), 13)
             isClickable = true
             isFocusable = true
-            setOnClickListener { action() }
+            setOnClickListener { leaveSettingsPage() }
         }
         body.addView(back, 0, LinearLayout.LayoutParams(-1, -2).apply {
             bottomMargin = dp(16)
@@ -4224,101 +4078,50 @@ class MainActivity : Activity() {
             "BLE 广播${if (scanReady) "已注册" else "注册失败"}；连接服务${if (serviceReady) "已启动" else "被系统限制"}")
     }
 
-    private fun settingsGrouped() {
-        settingsSection = settingsSection.coerceIn(0, 2)
-        val body = page("设置", "连接、显示与仪表功能")
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(bookkeepingStats, Color.rgb(109, 82, 159))).apply {
-                cornerRadius = dp(24).toFloat()
-            }
-            setPadding(dp(18), dp(17), dp(14), dp(17))
-            elevation = dp(2).toFloat()
-        }
-        hero.addView(SettingsIconView(this).apply {
-            icon = SettingsIconView.Icon.VEHICLE
-            iconColor = Color.WHITE
-            contentDescription = "当前车辆"
-            background = rounded(Color.argb(42, 255, 255, 255), 16)
-        }, LinearLayout.LayoutParams(dp(54), dp(54)).apply { marginEnd = dp(14) })
-        val vehicleCopy = column()
-        add(vehicleCopy, label(state.vehicleDisplayName, 18f, Color.WHITE, true))
-        add(vehicleCopy, label("${state.selectedVehicleModel.title}  ·  " +
-            fmt("%.0f km", currentMileageEstimate().distanceM / 1000.0),
-            11f, Color.rgb(225, 224, 246)), 6)
-        add(vehicleCopy, label(if (state.connected) "●  SkyGauge 已连接" else "○  仪表未连接",
-            11f, if (state.connected) Color.rgb(204, 248, 229) else Color.rgb(231, 222, 239), true), 7)
-        hero.addView(vehicleCopy, LinearLayout.LayoutParams(0, -2, 1f))
-        add(body, hero, 18)
-
-        val sectionTitles = listOf("车辆", "驾驶", "应用")
-        val sectionColors = listOf(bookkeepingFuel, bookkeepingDaily, bookkeepingMaintenance)
-        val tabs = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = rounded(Color.rgb(232, 235, 241), 18)
-        }
-        sectionTitles.forEachIndexed { index, title ->
-            val selected = settingsSection == index
-            tabs.addView(label(title, 13f, if (selected) Color.WHITE else muted, selected).apply {
-                gravity = Gravity.CENTER
-                minHeight = dp(42)
-                background = if (selected) rounded(sectionColors[index], 14) else null
-                if (selected) elevation = dp(1).toFloat()
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { if (settingsSection != index) changeSettingsSection(index) }
-            }, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                if (index > 0) marginStart = dp(2)
-            })
-        }
-        add(body, tabs, 13)
-
-        when (settingsSection) {
-            0 -> renderVehicleSettingsOverview(body)
-            1 -> renderDrivingSettingsOverview(body)
-            else -> renderAppSettingsOverview(body)
-        }
+    private fun settings() {
+        val body = page("设置", "BRZ Garage · v${BuildConfig.VERSION_NAME}")
+        settingsListGroup(body, listOf(
+            settingsListRow(SettingsIconView.Icon.VEHICLE, "车辆设置", "车型、名称、车牌、3D 车辆、里程与续航",
+                bookkeepingFuel, action = { vehicleSettingsPage() }),
+            settingsListRow(SettingsIconView.Icon.GAUGE, "仪表设置", "仪表绑定、页面、亮度与固件更新",
+                bookkeepingMaintenance, action = { gaugeSettingsPage() }),
+            settingsListRow(SettingsIconView.Icon.TRIP, "行程设置", "首页行程卡片、自定义行程与历史",
+                bookkeepingDaily, action = { tripSettingsPage() }),
+            settingsListRow(SettingsIconView.Icon.SETTINGS, "APP设置", "自动连接、更新、通知、数据迁移与后台检查",
+                bookkeepingStats, action = { appSettingsPage() }),
+        ))
+        settingsListGroup(body, listOf(
+            settingsListRow(SettingsIconView.Icon.FEEDBACK, "问题反馈", "报告异常、提出建议并附带脱敏诊断信息",
+                bookkeepingStats, action = { feedbackPage() }),
+            settingsListRow(SettingsIconView.Icon.LEGAL, "使用须知与版权", "安全、数据权限、开源许可与非官方声明",
+                bookkeepingStats, action = { userNoticePage(firstRun = false) }),
+        ))
     }
 
     private fun vehicle3DSettingsRow() = settingsListRow(
         SettingsIconView.Icon.DISPLAY, "3D 车辆", "展示背景、车漆与外饰配件",
         bookkeepingFuel, value = if (state.show3DVehicle) "已开启" else "已关闭",
-        action = { vehicle3DPage(showingVehicleSettings) },
+        action = { vehicle3DPage() },
     )
 
-    private fun leaveVehicle3D() {
-        if (fromVehicleDetails) vehicleSettingsPage() else showTab(3)
-    }
-
-    private fun vehicle3DPage(fromDetails: Boolean) {
-        rememberCurrentScroll()
-        showingVehicle3D = true
-        fromVehicleDetails = fromDetails
-        showingVehicleSettings = false
-        tab = 3
-        content.removeAllViews()
-        navigation.removeAllViews()
-        navigation.visibility = View.GONE
+    private fun vehicle3DPage() {
+        enterSettingsPage(SettingsPage.VEHICLE_3D)
         val model = state.selectedVehicleModel
         val prefs = getSharedPreferences("vehicle_appearance", MODE_PRIVATE)
         val body = page("3D 车辆", "Subaru BRZ ${model.bodyName} · 按车型保存外观")
-        settingsBackPill(body, if (fromDetails) "返回车辆设置" else "返回设置") { leaveVehicle3D() }
+        settingsBackPill(body)
         val displayRows = mutableListOf<View>(settingsSwitchRow(
             SettingsIconView.Icon.DISPLAY, "显示 3D 车辆", "关闭后首页显示 2D 车辆图片",
             bookkeepingFuel, state.show3DVehicle,
         ) { enabled ->
             state.show3DVehicle = enabled
             homeVehicleHero?.set3DEnabled(enabled)
-            vehicle3DPage(fromDetails)
+            vehicle3DPage()
         })
         val stage = column().apply { setPadding(dp(8), dp(8), dp(8), dp(8)) }
         fun updateStage(light: Boolean) {
             stage.background = rounded(if (light) pageColor else Color.rgb(24, 35, 52))
-            layoutVehicleStage(body, stage, stage.getChildAt(0) as Vehicle3DView, light, 8)
+            layoutVehicleStage(body, stage, stage.getChildAt(0) as Vehicle3DView, light, if (light) 0 else 18)
         }
         if (state.show3DVehicle) {
             displayRows.add(settingsSwitchRow(
@@ -4332,16 +4135,17 @@ class MainActivity : Activity() {
         }
         settingsListGroup(body, displayRows)
         if (state.show3DVehicle) {
-            val preview = homeVehicleHero ?: Vehicle3DView(this).also { homeVehicleHero = it }
+            val preview = homeVehicleHero ?: Vehicle3DView(this, vehicleSession).also { homeVehicleHero = it }
             (preview.parent as? ViewGroup)?.removeView(preview)
             preview.setHeaderSpace(0)
             preview.set3DEnabled(true)
             loadVehicleHero(preview, model)
             preview.showInstalledPlate(state.customLicensePlate?.let { LicensePlateGenerator.parse(it).plate },
                 state.showCustomLicensePlate)
-            stage.addView(preview, LinearLayout.LayoutParams(-1, dp(180)))
+            stage.addView(preview, LinearLayout.LayoutParams(-1, dp(188)))
             add(body, stage, 12)
             updateStage(lightVehicleStage)
+            addAngleControls(body, preview)
         }
         val colors = listOf("拉力蓝" to "#155dcc", "珍珠白" to "#e7e9e8", "烈焰红" to "#b91930",
             "石墨灰" to "#565d66", "曜石黑" to "#141a22", "冰银" to "#a4b1bf")
@@ -4518,6 +4322,43 @@ class MainActivity : Activity() {
             "Subaru BRZ ${model.bodyName} · CC BY 4.0", bookkeepingFuel, action = { showModelCredits(model) })))
     }
 
+    private fun addAngleControls(body: LinearLayout, preview: Vehicle3DView) {
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val selected = label("", 13f, bookkeepingFuel, true).apply {
+            gravity = Gravity.CENTER
+            minHeight = dp(44)
+            background = rounded(soften(bookkeepingFuel), 14)
+            isFocusable = true
+            setOnClickListener {
+                val options = Vehicle3DView.OVERVIEWS
+                AlertDialog.Builder(this@MainActivity).setTitle("选择角度")
+                    .setSingleChoiceItems(options.values.toTypedArray(), options.keys.indexOf(preview.currentAngle)) { dialog, index ->
+                        preview.chooseAngle(options.keys.elementAt(index))
+                        dialog.dismiss()
+                    }.setNegativeButton("取消", null).show()
+            }
+        }
+        val save = primaryBookkeepingAction("设置为默认角度", bookkeepingFuel) {
+            preview.saveDefaultAngle()
+            toast("已设置默认角度 · ${Vehicle3DView.ANGLES[preview.defaultAngle]}")
+        }.apply {
+            textSize = 13f
+            minHeight = dp(44)
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+        }
+        row.addView(selected, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(save, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+        add(body, row, 10)
+        val hint = label("", 11f, muted).apply { gravity = Gravity.CENTER }
+        add(body, hint, 7)
+        fun refresh() {
+            selected.text = "角度 · ${Vehicle3DView.ANGLES[preview.currentAngle]}  ▾"
+            hint.text = "默认角度 · ${Vehicle3DView.ANGLES[preview.defaultAngle]}　双击模型可回到默认角度"
+        }
+        preview.angleListener = ::refresh
+        refresh()
+    }
+
     private fun showModelCredits(model: SupportedVehicleModel) {
         val id = if (model.bodyName == "ZD8") "2e8aca0407ae44d2802bc34761054a69" else "321a9ece66bb4616872892c01d279542"
         val credits = TextView(this).apply {
@@ -4530,41 +4371,10 @@ class MainActivity : Activity() {
             .setPositiveButton("关闭", null).show()
     }
 
-    private fun renderVehicleSettingsOverview(body: LinearLayout) {
-        settingsListGroup(body, listOf(
-            settingsListRow(SettingsIconView.Icon.VEHICLE, "车型与车辆名称", state.selectedVehicleModel.title,
-                bookkeepingFuel, action = { vehicleSettingsPage() }),
-            settingsListRow(SettingsIconView.Icon.GAUGE, "我的仪表",
-                if (state.address.isEmpty()) "尚未绑定" else "${state.address} · 点击更换或重新绑定",
-                bookkeepingMaintenance, action = { permissions(true) }),
-            settingsListRow(SettingsIconView.Icon.PLATE, "自定义车牌", "生成车牌并安装到首页车辆",
-                bookkeepingFuel, action = {
-                    startActivity(Intent(this, LicensePlateGeneratorActivity::class.java))
-                }),
-            settingsListRow(SettingsIconView.Icon.MILEAGE, "手动校准里程",
-                fmt("当前估算 %.1f km", currentMileageEstimate().distanceM / 1000.0),
-                bookkeepingStats, action = { calibrateMileage() }),
-            settingsSwitchRow(SettingsIconView.Icon.DISPLAY, "新版首页界面", "关闭后恢复 3.9.0 经典首页布局",
-                bookkeepingFuel, usesRefinedHome()) { setRefinedHome(it) },
-            vehicle3DSettingsRow(),
-            settingsSwitchRow(SettingsIconView.Icon.DISPLAY, "显示车辆里程", "同步到仪表设备信息页和 App 首页",
-                bookkeepingStats, state.odometerDisplayEnabled) { checked ->
-                val started = TripSyncService.setOdometerDisplay(this, checked)
-                if (::odometerText.isInitialized)
-                    odometerText.visibility = if (checked) View.VISIBLE else View.GONE
-                toast(if (started) "里程显示设置已排队同步" else "设置已保存，连接仪表后自动同步")
-            },
-        ))
-        settingsListGroup(body, listOf(
-            settingsListRow(SettingsIconView.Icon.FUEL, "油箱与续航估算",
-                fmt("油箱 %.1f L · %s", state.tankLitres, state.rangeConsumptionSource.title),
-                bookkeepingFuel, action = { vehicleSettingsPage() }),
-        ))
-        add(body, label("常用入口已经归入对应栏目，无需先经过“常用”中转。",
-            11f, muted), 9)
-    }
-
-    private fun renderDrivingSettingsOverview(body: LinearLayout) {
+    private fun tripSettingsPage() {
+        enterSettingsPage(SettingsPage.TRIPS)
+        val body = page("行程设置", "首页显示与自定义行程")
+        settingsBackPill(body)
         settingsListGroup(body, listOf(
             settingsSwitchRow(SettingsIconView.Icon.FUEL, "显示上次加油以来", "首页行程卡片",
                 bookkeepingDaily, state.showSinceRefuelTrip) { state.showSinceRefuelTrip = it },
@@ -4578,94 +4388,52 @@ class MainActivity : Activity() {
             settingsListRow(SettingsIconView.Icon.TRIP, "自定义行程与历史", "查看、归档或重置当前区间",
                 bookkeepingDaily, action = { showCustomTripDetails() }),
         ))
-
     }
 
-    private fun renderAppSettingsOverview(body: LinearLayout) {
-        settingsListGroup(body,listOf(settingsListRow(SettingsIconView.Icon.ACCOUNTING,"通知管理",
-            "系统通知设置与年审、保险、保养提醒",bookkeepingMaintenance,action={ ledgerNotificationSettings() })))
+    private fun appSettingsPage() {
+        enterSettingsPage(SettingsPage.APP)
+        val body = page("APP设置", "连接、更新、通知与数据管理")
+        settingsBackPill(body)
         val appDetail = when {
             appUpdateChecking -> "正在检查最新版本…"
             appUpdateCheckError != null -> appUpdateCheckError!!
             appUpdateCheck != null -> appUpdateCheck!!.message
             else -> "当前 v${BuildConfig.VERSION_NAME} · 查看版本与下载安装"
         }
-        val firmwareDetail = when {
-            state.firmwareUpdateActive -> state.firmwareUpdateMessage
-            state.firmwareUpdateStage == "available" -> state.firmwareUpdateMessage
-            state.firmwareUpdateStage == "failed" -> state.firmwareUpdateMessage
-            state.firmwareVersion != null -> "仪表 v${state.firmwareVersion} · 查看更新与回滚"
-            else -> "等待连接仪表后读取版本"
-        }
-        settingsListGroup(body, listOf(
-            settingsListRow(SettingsIconView.Icon.UPDATE, "App 更新", appDetail, bookkeepingStats,
-                action = { appUpdatePage() }),
-            settingsListRow(SettingsIconView.Icon.LEGACY, "数据迁移", "导出完整数据包，或导入并合并旧设备记录",
-                bookkeepingStats, action = { openDataTransfer() }),
-            settingsListRow(SettingsIconView.Icon.FIRMWARE, "仪表固件更新", firmwareDetail, bookkeepingMaintenance,
-                action = { firmwareUpdatePage() }),
-            settingsListRow(SettingsIconView.Icon.GAUGE, "仪表设置", "查看固件信息和显示参数",
-                bookkeepingMaintenance, action = { gaugeSettingsPage() }),
-        ))
         settingsListGroup(body, listOf(
             settingsSwitchRow(SettingsIconView.Icon.AUTOSTART, "开机自启 / 自动连接", "恢复后台服务并等待仪表上电",
-                bookkeepingFuel, state.automatic) { updateAutomaticConnection(it) },
+                bookkeepingFuel, state.automatic) { enabled ->
+                updateAutomaticConnection(enabled)
+                if (state.automatic != enabled) appSettingsPage()
+            },
             settingsListRow(SettingsIconView.Icon.BLUETOOTH, "系统级 BLE 唤醒",
                 when {
                     state.address.isEmpty() -> "尚未绑定仪表"
                     !GaugePresenceObserver.isSupported(this) -> "系统不支持伴生设备 · 使用兼容唤醒"
                     GaugePresenceObserver.hasAssociation(this, state.address) -> "伴生关联有效 · 可从后台启动连接"
                     else -> "需要系统确认 · 点击获取后台启动资格"
-                }, bookkeepingFuel, action = { requestSystemBlePrivilege() }),
-            settingsListRow(SettingsIconView.Icon.FEEDBACK, "问题反馈", "报告异常、提出建议并附带脱敏诊断信息",
-                bookkeepingStats, action = { feedbackPage() }),
-            settingsListRow(SettingsIconView.Icon.LEGAL, "使用须知与版权", "安全边界、数据权限、开源许可与非官方声明",
-                bookkeepingStats, action = { userNoticePage(firstRun = false) }),
-            settingsListRow(SettingsIconView.Icon.LEGACY, "切换到经典设置页", "完整保留原有设置界面与全部入口",
-                muted, action = { switchSettingsLayout(false) }),
+                }, bookkeepingFuel, action = { requestSystemBlePrivilege(); appSettingsPage() }),
         ))
-        add(body, label("新版与经典版共用同一份设置数据，切换界面不会重置车辆、行程或记账记录。",
-            11f, muted), 9)
+        settingsListGroup(body, listOf(
+            settingsListRow(SettingsIconView.Icon.UPDATE, "APP更新", appDetail, bookkeepingStats,
+                action = { appUpdatePage() }),
+            settingsListRow(SettingsIconView.Icon.ACCOUNTING, "通知管理", "系统通知设置与年审、保险、保养提醒",
+                bookkeepingMaintenance, action = { ledgerNotificationSettings() }),
+            settingsListRow(SettingsIconView.Icon.LEGACY, "数据迁移", "导出完整数据包，或导入并合并旧设备记录",
+                bookkeepingStats, action = { openDataTransfer() }),
+            settingsListRow(SettingsIconView.Icon.HEALTH, "后台运行检查", "检查系统权限、电池优化和唤醒记录",
+                bookkeepingFuel, action = { backgroundSettingsPage() }),
+        ))
     }
 
     private fun openDataTransfer() {
         startActivityForResult(Intent(this, DataTransferActivity::class.java), 202)
     }
 
-    private fun requestGroupedFirmwareCheck() {
-        if (!state.connected) {
-            toast("请保持仪表上电，等待连接后再扫描")
-            return
-        }
-        AlertDialog.Builder(this)
-            .setTitle("确认已停车")
-            .setMessage("检查固件信息时，仪表可能暂时无法采集 OBD 数据或记录行程。请勿在行驶中操作。")
-            .setPositiveButton("已停车，开始检查") { _, _ ->
-                if (!TripSyncService.checkFirmware(this)) toast("无法启动固件扫描，请检查附近设备权限")
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
     private fun appUpdatePage() {
-        rememberCurrentScroll()
-        showingTripDetail = false
-        showingRefuelDetail = false
-        showingCustomTripDetail = false
-        showingVehicleSettings = false
-        showingGaugeSettings = false
-        showingFeedback = false
-        showingFirmwareUpdate = false
-        showingFirstRunNotice = false
-        showingLegalNotice = false
-        showingAppUpdate = true
-        tab = 3
-        content.removeAllViews()
-        navigation.removeAllViews()
-        navigation.visibility = View.GONE
-
-        val body = page("App 更新", "版本检查、安装包下载与安装")
-        settingsBackPill(body) { showTab(3) }
+        enterSettingsPage(SettingsPage.UPDATE)
+        val body = page("APP更新", "版本检查、安装包下载与安装")
+        settingsBackPill(body)
         settingsSubpageHero(
             body,
             SettingsIconView.Icon.UPDATE,
@@ -4679,22 +4447,9 @@ class MainActivity : Activity() {
     }
 
     private fun firmwareUpdatePage() {
-        rememberCurrentScroll()
-        showingTripDetail = false
-        showingRefuelDetail = false
-        showingCustomTripDetail = false
-        showingVehicleSettings = false
-        showingGaugeSettings = false
-        showingFeedback = false
-        showingFirmwareUpdate = true
-        showingAppUpdate = false
-        tab = 3
-        content.removeAllViews()
-        navigation.removeAllViews()
-        navigation.visibility = View.GONE
-
+        enterSettingsPage(SettingsPage.FIRMWARE)
         val body = page("仪表固件更新", "版本检查、安全 OTA 与历史版本回滚")
-        settingsBackPill(body) { showTab(3) }
+        settingsBackPill(body)
         settingsSubpageHero(
             body,
             SettingsIconView.Icon.FIRMWARE,
@@ -4710,164 +4465,11 @@ class MainActivity : Activity() {
         firmwareUpdateCard(body)
     }
 
-    private fun settingsLegacy() {
-        val body = page("设置", "连接、显示与仪表功能")
-        settingsListGroup(body,listOf(settingsListRow(SettingsIconView.Icon.ACCOUNTING,"通知管理",
-            "系统通知设置与年审、保险、保养提醒",bookkeepingMaintenance,action={ ledgerNotificationSettings() })))
-        val style = card(body, "设置页样式")
-        add(style, label("当前使用经典设置页。车辆、行程、记账和全部设置数据不会因切换界面而改变。",
-            12f, muted), 8)
-        add(style, button("切换到新版分组设置页") { switchSettingsLayout(true) }, 10)
-        val migration = card(body, "数据迁移")
-        add(migration, button("导出完整数据包 / 导入并合并") { openDataTransfer() }, 10)
-        val vehicleDisplay = card(body, "我的车辆")
-        add(vehicleDisplay, label(state.vehicleDisplayName, 18f, ink, true), 10)
-        add(vehicleDisplay, label(state.selectedVehicleModel.title, 13f, muted), 5)
-        add(vehicleDisplay, button("车辆设置") { vehicleSettingsPage() }, 8)
-        add(vehicleDisplay, label("在车辆设置中修改首页名称、车型和自动加油识别阈值。", 12f, muted), 8)
-        add(vehicleDisplay, button("自定义车牌") {
-            startActivity(Intent(this, LicensePlateGeneratorActivity::class.java))
-        }, 10)
-        add(vehicleDisplay, label(
-            "输入完整 7 位车牌号后，可将生成的蓝牌安装在首页 3D 车辆的前后牌照位；滑动车辆切换视角，在车辆设置 → 3D 车辆中更改车色。",
-            12f,
-            muted,
-        ), 8)
-        val mileage = currentMileageEstimate()
-        val mileageCard = card(body, "里程估算")
-        add(mileageCard, label("${fmt("%.1f", mileage.distanceM / 1000.0)} km" +
-            if (mileage.calibrated) "  ·  已校准" else "  ·  按已同步行程估算", 18f, ink, true), 10)
-        add(mileageCard, Switch(this).apply {
-            text = "在仪表设备信息页和 App 首页显示里程"
-            textSize = 14f
-            isChecked = state.odometerDisplayEnabled
-            isEnabled = state.address.isNotBlank()
-            setOnCheckedChangeListener { _, checked ->
-                val started = TripSyncService.setOdometerDisplay(this@MainActivity, checked)
-                if (::odometerText.isInitialized) {
-                    odometerText.visibility = if (checked) View.VISIBLE else View.GONE
-                }
-                toast(if (started) "里程显示设置已排队同步" else "设置已保存，连接仪表后自动同步")
-            }
-        }, 10)
-        add(mileageCard, button("手动校准里程") { calibrateMileage() }.apply {
-            isEnabled = state.address.isNotBlank()
-        }, 10)
-        add(mileageCard, label(
-            "校准前，里程为已记录行程的累计估算；校准后，App 与仪表使用同一当前里程并分别累加后续行程。显示开关和校准命令只在正常数据同步空闲时发送。",
-            12f, muted), 8)
-        val homeTrips = card(body, "首页行程")
-        add(homeTrips, Switch(this).apply {
-            text = "使用新版首页界面"
-            textSize = 14f
-            isChecked = usesRefinedHome()
-            setOnCheckedChangeListener { _, checked -> setRefinedHome(checked) }
-        }, 10)
-        add(homeTrips, Switch(this).apply {
-            text = "显示上次加油以来"
-            textSize = 14f
-            isChecked = state.showSinceRefuelTrip
-            setOnCheckedChangeListener { _, checked ->
-                state.showSinceRefuelTrip = checked
-                toast(if (checked) "首页将显示上次加油以来" else "首页已隐藏上次加油以来")
-            }
-        }, 10)
-        add(homeTrips, Switch(this).apply {
-            text = "显示自定义行程"
-            textSize = 14f
-            isChecked = state.showCustomTrip
-            setOnCheckedChangeListener { _, checked ->
-                state.showCustomTrip = checked
-                if (checked) state.customTrip(state.vehicle())
-                toast(if (checked) "首页将显示自定义行程" else "首页已隐藏自定义行程")
-            }
-        }, 6)
-        val customControls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        customControls.addView(button("修改名称") { showCustomTripNameDialog(reset = false) },
-            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
-        customControls.addView(button("重置并归档") {
-            val vehicle = state.vehicle()
-            if (vehicle == null) toast("尚未收到车辆数据")
-            else showCustomTripNameDialog(reset = true, vehicle = vehicle)
-        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
-        add(homeTrips, customControls, 8)
-        add(homeTrips, button("查看自定义行程与历史") { showCustomTripDetails() }, 8)
-        add(homeTrips, label("重置前会把当前自定义区间和名称保存到手机历史；新名称可使用预设或最多 8 个字符的自定义输入。名称不发送到仪表，两个开关仅控制首页显示。", 12f, muted), 8)
-        val binding = card(body, "我的仪表")
-        add(binding, label(state.address.ifEmpty { "尚未绑定" }, 18f, ink, true), 10)
-        if (state.address.isNotEmpty() && Build.VERSION.SDK_INT >= 31) {
-            add(binding, label(
-                if (GaugePresenceObserver.hasAssociation(this, state.address))
-                    "系统伴生关联有效 · 支持进程退出后由仪表唤醒"
-                else "仅保存了蓝牙地址 · 尚未建立系统伴生关联",
-                12f, muted), 8)
-        }
-        add(binding, button(if (state.address.isEmpty()) "搜索并绑定仪表" else "更换 / 重新绑定") { permissions(true) }, 10)
-        appUpdateCard(body)
-        firmwareUpdateCard(body)
-        val gaugeSettings = card(body, "仪表设置")
-        val settingsAt = state.gaugeSettingsAt
-        add(gaugeSettings, label(
-            state.firmwareVersion?.let { version ->
-                "仪表固件  v$version" + (state.firmwareBuildTag?.let { "  ·  $it" } ?: "")
-            } ?: "仪表固件  等待连接后读取",
-            16f, if (state.firmwareVersion == null) muted else ink, true), 10)
-        add(gaugeSettings, label(
-            if (state.gaugeSettings() != null && settingsAt > 0L)
-                "已收到仪表设置 · ${date(settingsAt)}"
-            else "尚未收到仪表设置",
-            14f, ink, true), 10)
-        add(gaugeSettings, label("支持离线保存默认启动页、默认朝向、日间亮度和页面编排。车型与自动加油识别阈值已移至“我的车辆 → 车辆设置”。", 12f, muted), 8)
-        add(gaugeSettings, button("查看仪表设置") { gaugeSettingsPage() }, 10)
-        val auto = card(body, "开机自启与自动连接")
-        add(auto, Switch(this).apply {
-            text = "开机自启 / 自动连接"; textSize = 14f; isChecked = state.automatic
-            setOnCheckedChangeListener { _, checked -> updateAutomaticConnection(checked) }
-        }, 10)
-        add(auto, label("开启后，手机重启并首次解锁时自动恢复后台服务；覆盖升级后也会恢复。不自动弹出首页，发现仪表后自动连接授时。首次安装须先打开一次并完成绑定、授权。", 12f, muted), 10)
-        add(auto, button("重新注册开机与仪表唤醒") {
-            state.automatic = true
-            if (!GaugeBondManager.isBonded(this)) {
-                BackgroundBleWake.cancel(this)
-                stopPresence()
-                ServiceWatchdogReceiver.cancel(this)
-                stopService(Intent(this, TripSyncService::class.java))
-            }
-            val bond = GaugeBondManager.ensureBond(this)
-            val (scanReady, presenceReady, serviceReady) = if (
-                bond == GaugeBondManager.SetupResult.STARTED
-            ) {
-                Triple(false, false, false)
-            } else {
-                val scan = BackgroundBleWake.register(this, force = true)
-                val presence = GaugePresenceObserver.start(this)
-                ServiceWatchdogReceiver.schedule(this, 60_000L)
-                Triple(
-                    scan,
-                    presence,
-                    TripSyncService.start(this, reason = "用户重新注册后台唤醒"),
-                )
-            }
-            toast("系统配对${when (bond) {
-                GaugeBondManager.SetupResult.READY -> "已就绪"
-                GaugeBondManager.SetupResult.STARTED -> "正在进行"
-                GaugeBondManager.SetupResult.UNAVAILABLE -> "使用兼容模式"
-            }}；BLE 唤醒${if (scanReady) "已注册" else "未注册"}；系统伴生唤醒${if (presenceReady) "已启用" else "使用兼容模式"}；后台服务${if (bond == GaugeBondManager.SetupResult.STARTED) "等待配对完成" else if (serviceReady) "已请求启动" else "被系统限制"}")
-        }, 8)
-        val broadcastAt = state.prefs.getLong("autostart_broadcast_at", 0)
-        if (broadcastAt > 0) add(auto, label(
-            "最近收到系统启动广播：${date(broadcastAt)}\n${state.prefs.getString("autostart_result", "等待处理")}",
-            12f, muted), 8)
-        val autoAt = state.prefs.getLong("autostart_at", 0)
-        if (autoAt > 0) add(auto, label("上次自启触发：${date(autoAt)}（${state.prefs.getString("autostart_reason", "")}）\n" +
-            if (state.prefs.getBoolean("autostart_requested", false)) "已请求启动；连接情况请查看首页" else "系统未允许启动，请检查后台权限", 12f, muted), 8)
-        add(auto, label("仪表上电 → 系统收到广播并唤醒 App → 按绑定地址直接连接 → 优先授时 → 回读校验 → 同步行程。连接中每 10 分钟重新校时，断线后自动重连。", 13f, muted), 10)
-        val watchdogAt = state.prefs.getLong("watchdog_at", 0)
-        add(auto, label(if (watchdogAt > 0L) "后台自检最近运行：${date(watchdogAt)}" else "后台自检将在启用后每15分钟检查一次", 12f, muted), 8)
-        val health = card(body, "后台运行检查")
+    private fun backgroundSettingsPage() {
+        enterSettingsPage(SettingsPage.BACKGROUND)
+        val body = page("后台运行检查", "系统权限、唤醒状态与自动连接诊断")
+        settingsBackPill(body)
+        val health = card(body, "权限与唤醒状态")
         val power = getSystemService(POWER_SERVICE) as PowerManager
         val notifications = (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).areNotificationsEnabled()
         val wakeScanAt = state.prefs.getLong("wake_scan_at", 0)
@@ -4935,87 +4537,47 @@ class MainActivity : Activity() {
         }, 4)
         add(health, button("打开鸿蒙 / 华为应用启动管理") { openAutostartSettings() }, 4)
         add(health, label("鸿蒙 / 华为手机：在应用启动管理中允许自启动、关联启动及后台活动，必要时锁定后台任务。系统强制停止或禁止后台运行后，无法保证上车自动连接。手机端仅支持可运行 APK 的系统。", 12f, muted), 12)
-        val estimate = card(body, "续航估算")
-        add(estimate, label("油箱容量 ${fmt("%.1f", state.tankLitres)} L", 18f, ink, true), 10)
-        add(estimate, button("校准油箱容量") {
-            val entry = EditText(this).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-                setText(state.tankLitres.toString())
-            }.refineDialogField()
-            AlertDialog.Builder(this).setTitle("油箱容量（升）").setView(entry)
-                .setMessage("默认按 50 L 估算，可按车辆规格校准。不会修改车辆或仪表数据。")
-                .setPositiveButton("保存") { _, _ ->
-                    val litres = entry.text.toString().toDoubleOrNull()
-                    if (litres != null && litres in 1.0..150.0) { state.tankLitres = litres; showTab(3) }
-                    else toast("请输入 1～150 L")
-                }.setNegativeButton("取消", null).show()
-        }, 10)
-        add(estimate, label("续航估算油耗来源", 14f, ink, true), 16)
-        val sourceGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-        val sourceById = linkedMapOf<Int, RangeConsumptionSource>()
-        RangeConsumptionSource.entries.forEach { source ->
-            val option = RadioButton(this).apply {
-                id = View.generateViewId()
-                text = source.title
-                textSize = 14f
-                isChecked = source == state.rangeConsumptionSource
+        val auto = card(body, "自动连接诊断")
+        add(auto, label("开启后，手机重启并首次解锁时自动恢复后台服务；覆盖升级后也会恢复。不自动弹出首页，发现仪表后自动连接授时。首次安装须先打开一次并完成绑定、授权。", 12f, muted), 10)
+        add(auto, button("重新注册开机与仪表唤醒") {
+            state.automatic = true
+            if (!GaugeBondManager.isBonded(this)) {
+                BackgroundBleWake.cancel(this)
+                stopPresence()
+                ServiceWatchdogReceiver.cancel(this)
+                stopService(Intent(this, TripSyncService::class.java))
             }
-            sourceById[option.id] = source
-            sourceGroup.addView(option)
-        }
-        sourceGroup.setOnCheckedChangeListener { _, checkedId ->
-            val selected = sourceById[checkedId] ?: return@setOnCheckedChangeListener
-            if (selected != state.rangeConsumptionSource) {
-                state.rangeConsumptionSource = selected
-                showTab(3)
+            val bond = GaugeBondManager.ensureBond(this)
+            val (scanReady, presenceReady, serviceReady) = if (
+                bond == GaugeBondManager.SetupResult.STARTED
+            ) {
+                Triple(false, false, false)
+            } else {
+                val scan = BackgroundBleWake.register(this, force = true)
+                val presence = GaugePresenceObserver.start(this)
+                ServiceWatchdogReceiver.schedule(this, 60_000L)
+                Triple(
+                    scan,
+                    presence,
+                    TripSyncService.start(this, reason = "用户重新注册后台唤醒"),
+                )
             }
-        }
-        add(estimate, sourceGroup, 5)
-        if (state.rangeConsumptionSource != RangeConsumptionSource.FUEL_RECORDS) {
-            add(estimate, button("续航修正系数  ${fmt("%.2f", state.rangeCorrectionFactor)}") {
-                val entry = EditText(this).apply {
-                    inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-                    setText(fmt("%.2f", state.rangeCorrectionFactor))
-                    selectAll()
-                }.refineDialogField()
-                AlertDialog.Builder(this).setTitle("续航油耗修正系数").setView(entry)
-                    .setMessage("仅在续航计算时用所选油耗乘此系数；页面显示的油耗保持原值。默认 1.06。")
-                    .setPositiveButton("保存") { _, _ ->
-                        val factor = entry.text.toString().replace(',', '.').toDoubleOrNull()
-                        if (factor != null && factor in 0.5..2.0) {
-                            state.rangeCorrectionFactor = factor
-                            showTab(3)
-                        } else toast("请输入 0.50～2.00")
-                    }.setNegativeButton("取消", null).show()
-            }, 6)
-        }
-        add(estimate, label("最近五次按五次行程的总耗油量 ÷ 总里程计算；仪表历史使用仪表累计油耗；加油记录使用已完成加满区间的历史平均。修正系数只用于前两种续航计算。", 12f, muted), 9)
-        add(estimate, button(if (state.manualFuelPercent == null) "设置当前剩余油量" else "重新校准当前剩余油量") {
-            val entry = EditText(this).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-                state.manualFuelPercent?.let { setText(fmt("%.1f", it)) }
-            }.refineDialogField()
-            AlertDialog.Builder(this).setTitle("当前剩余油量（%）").setView(entry)
-                .setMessage("当车辆不支持 OBD PID 01 2F 时，App 会从此油量扣除仪表统计的燃油消耗。每次加油后重新校准即可。")
-                .setPositiveButton("保存") { _, _ ->
-                    val percent = entry.text.toString().replace(',', '.').toDoubleOrNull()
-                    if (percent != null && percent in 0.0..100.0) {
-                        state.setManualFuel(percent, state.vehicle()); showTab(0)
-                    } else toast("请输入 0～100")
-                }.setNegativeButton("取消", null).show()
+            toast("系统配对${when (bond) {
+                GaugeBondManager.SetupResult.READY -> "已就绪"
+                GaugeBondManager.SetupResult.STARTED -> "正在进行"
+                GaugeBondManager.SetupResult.UNAVAILABLE -> "使用兼容模式"
+            }}；BLE 唤醒${if (scanReady) "已注册" else "未注册"}；系统伴生唤醒${if (presenceReady) "已启用" else "使用兼容模式"}；后台服务${if (bond == GaugeBondManager.SetupResult.STARTED) "等待配对完成" else if (serviceReady) "已请求启动" else "被系统限制"}")
         }, 8)
-        if (state.manualFuelPercent != null) add(estimate, button("清除 App 油量估算") {
-            state.clearManualFuel(); showTab(3)
-        }, 6)
-        add(estimate, label("优先读取车辆 PID 01 2F；若车型不输出油箱液位，可人工校准一次，之后按累计耗油量递减。", 12f, muted), 10)
-        val feedback = card(body, "问题反馈")
-        add(feedback, label("遇到异常或有功能建议时，可生成不含车辆记录和完整蓝牙地址的诊断摘要，并前往 GitHub Issues 提交。", 12f, muted), 8)
-        add(feedback, button("打开问题反馈") { feedbackPage() }, 10)
-        val legal = card(body, "使用须知与版权")
-        add(legal, label("查看安全边界、本地数据与权限说明、版权归属、GPLv3 开源许可和非官方声明。", 12f, muted), 8)
-        add(legal, button("查看使用须知与版权") { userNoticePage(firstRun = false) }, 10)
-        add(body, label("BRZ Garage ${BuildConfig.VERSION_NAME} · 本地优先\n保留原有历史数据库。不将车辆数据上传云端，不控制车锁或发动机。", 12f, muted), 20)
-        resumeAppUpdateDownloadPolling()
+        val broadcastAt = state.prefs.getLong("autostart_broadcast_at", 0)
+        if (broadcastAt > 0) add(auto, label(
+            "最近收到系统启动广播：${date(broadcastAt)}\n${state.prefs.getString("autostart_result", "等待处理")}",
+            12f, muted), 8)
+        val autoAt = state.prefs.getLong("autostart_at", 0)
+        if (autoAt > 0) add(auto, label("上次自启触发：${date(autoAt)}（${state.prefs.getString("autostart_reason", "")}）\n" +
+            if (state.prefs.getBoolean("autostart_requested", false)) "已请求启动；连接情况请查看首页" else "系统未允许启动，请检查后台权限", 12f, muted), 8)
+        add(auto, label("仪表上电 → 系统收到广播并唤醒 App → 按绑定地址直接连接 → 优先授时 → 回读校验 → 同步行程。连接中每 10 分钟重新校时，断线后自动重连。", 13f, muted), 10)
+        val watchdogAt = state.prefs.getLong("watchdog_at", 0)
+        add(auto, label(if (watchdogAt > 0L) "后台自检最近运行：${date(watchdogAt)}" else "后台自检将在启用后每15分钟检查一次", 12f, muted), 8)
     }
 
     private fun openUserNoticeLink(url: String) {
@@ -5028,26 +4590,15 @@ class MainActivity : Activity() {
     }
 
     private fun userNoticePage(firstRun: Boolean) {
-        rememberCurrentScroll()
-        showingTripDetail = false
-        showingRefuelDetail = false
-        showingCustomTripDetail = false
-        showingVehicleSettings = false
-        showingGaugeSettings = false
-        showingFeedback = false
-        showingFirmwareUpdate = false
         showingFirstRunNotice = firstRun
-        showingAppUpdate = false
-        showingLegalNotice = !firstRun
-        if (!firstRun) tab = 3
-        content.removeAllViews()
-        navigation.removeAllViews()
-        navigation.visibility = View.GONE
+        if (firstRun) {
+            navigation.visibility = View.GONE
+        } else enterSettingsPage(SettingsPage.LEGAL)
 
         val body = page(if (firstRun) "知情同意与版权声明" else "使用须知与版权", if (firstRun)
             "首次使用前请完整阅读，确认后才会请求系统权限"
         else "安全边界、数据权限、开源许可与非官方声明")
-        if (!firstRun) settingsBackPill(body) { showTab(3) }
+        if (!firstRun) settingsBackPill(body)
         settingsSubpageHero(
             body,
             SettingsIconView.Icon.LEGAL,
@@ -5237,22 +4788,9 @@ class MainActivity : Activity() {
     }
 
     private fun feedbackPage() {
-        rememberCurrentScroll()
-        showingTripDetail = false
-        showingRefuelDetail = false
-        showingCustomTripDetail = false
-        showingVehicleSettings = false
-        showingGaugeSettings = false
-        showingFirmwareUpdate = false
-        showingFeedback = true
-        showingAppUpdate = false
-        tab = 3
-        content.removeAllViews()
-        navigation.removeAllViews()
-        navigation.visibility = View.GONE
-
+        enterSettingsPage(SettingsPage.FEEDBACK)
         val body = page("问题反馈", "报告异常、提出建议或补充兼容性信息")
-        settingsBackPill(body) { showTab(3) }
+        settingsBackPill(body)
         settingsSubpageHero(
             body,
             SettingsIconView.Icon.FEEDBACK,
@@ -5283,22 +4821,9 @@ class MainActivity : Activity() {
     }
 
     private fun vehicleSettingsPage() {
-        rememberCurrentScroll()
-        showingTripDetail = false
-        showingRefuelDetail = false
-        showingCustomTripDetail = false
-        showingGaugeSettings = false
-        showingFeedback = false
-        showingFirmwareUpdate = false
-        showingVehicleSettings = true
-        showingVehicle3D = false
-        showingAppUpdate = false
-        tab = 3
-        content.removeAllViews()
-        navigation.removeAllViews()
-        navigation.visibility = View.GONE
+        enterSettingsPage(SettingsPage.VEHICLE)
         val body = page("车辆设置", "车辆资料、里程与续航")
-        settingsBackPill(body) { showTab(3) }
+        settingsBackPill(body)
         settingsSubpageHero(
             body,
             SettingsIconView.Icon.VEHICLE,
@@ -5318,6 +4843,23 @@ class MainActivity : Activity() {
                     startActivity(Intent(this, LicensePlateGeneratorActivity::class.java))
                 }),
             vehicle3DSettingsRow(),
+        ))
+        settingsListGroup(body, listOf(
+            settingsSwitchRow(SettingsIconView.Icon.DISPLAY, "显示车辆里程", "同步到仪表设备信息页和 App 首页",
+                bookkeepingStats, state.odometerDisplayEnabled) { checked ->
+                if (state.address.isBlank()) {
+                    toast("请先绑定仪表，再设置里程显示")
+                    vehicleSettingsPage()
+                    return@settingsSwitchRow
+                }
+                val started = TripSyncService.setOdometerDisplay(this, checked)
+                if (::odometerText.isInitialized)
+                    odometerText.visibility = if (checked) View.VISIBLE else View.GONE
+                toast(if (started) "里程显示设置已排队同步" else "设置已保存，连接仪表后自动同步")
+            },
+            settingsListRow(SettingsIconView.Icon.MILEAGE, "手动里程校准",
+                fmt("当前估算 %.1f km", currentMileageEstimate().distanceM / 1000.0),
+                bookkeepingStats, action = { calibrateMileage() }),
         ))
 
         val registration = state.vehicleRegistration()
@@ -5409,8 +4951,6 @@ class MainActivity : Activity() {
                     }.setNegativeButton("取消", null).show()
             }, 6)
         }
-        add(range, label("设置直接在本页完成，不再跳转到经典设置。",
-            11f, muted), 10)
     }
     private fun editVehicleRegistration(completed: Boolean = false) {
         val device = expenseDeviceId()
@@ -5487,7 +5027,7 @@ class MainActivity : Activity() {
                 state.saveVehicleRegistration(VehicleRegistration(day.toEpochDay(),regular,due?.toEpochDay(),estimated),device)
                 LedgerReminderJob.refresh(this)
                 dialog.dismiss()
-                if (showingVehicleSettings) vehicleSettingsPage() else if (tab == 2) showTab(2)
+                if (settingsPage == SettingsPage.VEHICLE) vehicleSettingsPage() else if (tab == 2) showTab(2)
             }
         }
         dialog.show()
@@ -5575,13 +5115,11 @@ class MainActivity : Activity() {
             "更新会优先连接本项目 GitHub 官方 Release；官方版本查询或 APK 下载失败时，自动切换国内镜像。下载完成后会校验文件 SHA-256、包名、版本和 BRZ Garage 固定签名，再交给 Android 系统安装；覆盖安装会保留行程和加油记录。",
             12f, muted), 9)
     }
-    // Only refresh the update page or settings overview, never an unrelated subpage.
-    private fun isSettingsOverviewVisible(): Boolean = tab == 3 && currentPageKey() == 3
-
     private fun refreshAppUpdateUi() {
-        when {
-            showingAppUpdate -> appUpdatePage()
-            isSettingsOverviewVisible() -> showTab(3)
+        when (settingsPage) {
+            SettingsPage.UPDATE -> appUpdatePage()
+            SettingsPage.APP -> appSettingsPage()
+            else -> Unit
         }
     }
 
@@ -5641,7 +5179,7 @@ class MainActivity : Activity() {
             }
         } else if (snapshot.status == AppDownloadStatus.READY &&
             snapshot.downloadId != appUpdatePromptedDownloadId &&
-            (showingAppUpdate || isSettingsOverviewVisible())) {
+            (settingsPage == SettingsPage.UPDATE || settingsPage == SettingsPage.APP)) {
             appUpdatePromptedDownloadId = snapshot.downloadId
             AlertDialog.Builder(this)
                 .setTitle("App 更新已下载")
@@ -5795,24 +5333,13 @@ class MainActivity : Activity() {
             toast("无法启动固件更新，请确认仪表已连接且权限完整")
         } else {
             toast("已进入安全更新流程，请保持仪表供电并让 App 留在前台")
-            if (showingFirmwareUpdate) firmwareUpdatePage() else showTab(3)
+            if (settingsPage == SettingsPage.FIRMWARE) firmwareUpdatePage()
         }
     }
     private fun gaugeSettingsPage() {
-        rememberCurrentScroll()
-        showingTripDetail = false
-        showingRefuelDetail = false
-        showingCustomTripDetail = false
-        showingVehicleSettings = false
-        showingFeedback = false
-        showingFirmwareUpdate = false
-        showingGaugeSettings = true
-        showingAppUpdate = false
-        content.removeAllViews()
-        navigation.removeAllViews()
-        navigation.visibility = View.GONE
+        enterSettingsPage(SettingsPage.GAUGE)
         val body = page("仪表设置", "页面、亮度与设备参数")
-        settingsBackPill(body) { showTab(3) }
+        settingsBackPill(body)
         settingsSubpageHero(
             body,
             SettingsIconView.Icon.GAUGE,
@@ -5822,6 +5349,20 @@ class MainActivity : Activity() {
             bookkeepingMaintenance,
         )
         val settings = state.gaugeSettings()
+        val firmwareDetail = when {
+            state.firmwareUpdateActive -> state.firmwareUpdateMessage
+            state.firmwareUpdateStage == "available" -> state.firmwareUpdateMessage
+            state.firmwareUpdateStage == "failed" -> state.firmwareUpdateMessage
+            state.firmwareVersion != null -> "仪表 v${state.firmwareVersion} · 查看更新与回滚"
+            else -> "等待连接仪表后读取版本"
+        }
+        settingsListGroup(body, listOf(
+            settingsListRow(SettingsIconView.Icon.GAUGE, "我的仪表",
+                if (state.address.isEmpty()) "尚未绑定" else "${state.address} · 点击更换或重新绑定",
+                bookkeepingMaintenance, action = { permissions(true) }),
+            settingsListRow(SettingsIconView.Icon.FIRMWARE, "仪表固件更新", firmwareDetail, bookkeepingMaintenance,
+                action = { firmwareUpdatePage() }),
+        ))
         val received = card(body, "基本信息")
         settingsReadOnlyRow(received, "仪表固件",
             state.firmwareVersion?.let { "v$it" }, bookkeepingMaintenance)
@@ -6026,7 +5567,7 @@ class MainActivity : Activity() {
     }
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
-        if (code == 104) { LedgerReminderJob.refresh(this); if (showingLedgerNotifications) ledgerNotificationSettings() else if (tab == 2) showTab(2); return }
+        if (code == 104) { LedgerReminderJob.refresh(this); if (settingsPage == SettingsPage.NOTIFICATIONS) ledgerNotificationSettings() else if (tab == 2) showTab(2); return }
         if (code == 103) {
             val wifiPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES
                 else Manifest.permission.ACCESS_FINE_LOCATION

@@ -33,7 +33,8 @@ test('plate swipe alternates full and angled views on the same bumper, including
     assert.deepEqual(camera.position(1.7),eye);
     assert.equal(camera.mode,end);
     camera.setActive(false);
-    assert.equal(camera.plateActive,false);
+    camera.setActive(true);
+    assert.equal(camera.plateActive,true);assert.equal(camera.mode,end);
   }
 });
 

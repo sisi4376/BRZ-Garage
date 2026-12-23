@@ -67,6 +67,21 @@ export function pinchDirection(start,span) {
   return Math.abs(span-start)>=Math.max(10,start*.14) ? Math.sign(span-start) : 0;
 }
 
+// Only two stationary single-pointer taps count. Callers cancel the pair on
+// a pinch, drag, pointer cancellation, page change or mouse-wheel event.
+export class DoubleTap {
+  cancel() { this.last=null; }
+  release(x,y,time,duration,travel) {
+    const previous=this.last;
+    this.cancel();
+    if(duration<0 || duration>250 || travel>12)return false;
+    if(previous && time-previous.time<=330 && time>=previous.time &&
+       Math.hypot(x-previous.x,y-previous.y)<=32)return true;
+    this.last={x,y,time};
+    return false;
+  }
+}
+
 // Outer bumper corners, shoulders, tyres, mirrors and roof, in metres.
 // Projecting this small envelope keeps the wheels and nose clear of the card
 // edges even halfway through a turn, without traversing the GLB on each frame.
@@ -135,16 +150,27 @@ export class VehicleCamera {
   get wheelActive() { return wheel(this.mode); }
   get plateAngled() { return oblique(this.mode); }
   get roofAxis() { return roofAxis(this.goalYaw); }
+  get angle() { return roof(this.mode)?this.mode+':'+this.roofAxis:this.mode; }
+  // A direct selection or double tap cancels any queued swipe momentum.
+  // A saved roof view also needs its compass heading, even at the pole.
+  goToAngle(value,now,reduced=false,hasPlate=true) {
+    let [name,axis]=String(value).split(':');
+    if(!knownView(name))name='front';
+    if(plate(name) && !hasPlate)name=name.startsWith('rear')?'tail':'nose';
+    const heading=roofAxes.includes(axis)?angles[axis][0]:this.goalYaw;
+    this.beforeRoof=this.beforeDetail=null;
+    this.transitionTo(name,now,reduced,heading,true);
+  }
   // Start at the last rendered pose, even when the next swipe arrives mid-turn.
-  transitionTo(name,now,reduced=false,heading=this.yaw) {
-    if(!this.active || !knownView(name)) return;
-    if(name==='top' && ring.includes(this.mode))this.beforeRoof=this.mode;
-    if(detailView(name) && !this.detailActive){
+  transitionTo(name,now,reduced=false,heading=this.yaw,direct=false) {
+    if((!this.active && !direct) || !knownView(name)) return;
+    if(!direct && name==='top' && ring.includes(this.mode))this.beforeRoof=this.mode;
+    if(!direct && detailView(name) && !this.detailActive){
       this.beforeDetail=this.mode;
     }
     const to=this.pose(name,heading);
     const turning=(ring.includes(this.mode) && ring.includes(name)) || (roof(name) && name===this.mode);
-    const previous=this.flight;
+    const previous=direct?null:this.flight;
     let turn=delta(this.yaw,to.yaw);
     if(turning && previous?.turning){
       // Accumulate adjacent stops in unwrapped angles. Repeated swipes near
@@ -155,11 +181,12 @@ export class VehicleCamera {
     const travel=Math.abs(to.distance-this.distance)/overview;
     const pan=Math.hypot(...to.target.map((v,i)=>v-this.target[i]));
     if(reduced || (arc+travel+pan<.001 && this.detail===to.detail)) return this.settle(name,to);
-    const duration=turning ? clamp(265+190*arc,265,740) : clamp(330+210*arc+285*travel+55*pan,330,1050);
+    const duration=direct ? clamp(185+75*arc+100*travel,185,430)
+      : turning ? clamp(265+190*arc,265,740) : clamp(330+210*arc+285*travel+55*pan,330,1050);
     const tangent=turning && turn ? clamp((previous?.yawSpeed??0)*duration/turn,0,3) : 0;
     this.mode=name;
     this.flight={
-      start:now, duration, turning, tangent,
+      start:now, duration, turning, tangent, direct,
       from:{yaw:this.yaw,pitch:this.pitch,distance:this.distance,target:this.target,detail:this.detail},
       to, turn, arc
     };
@@ -180,7 +207,10 @@ export class VehicleCamera {
     // Logarithmic travel keeps the last metre of a push-in from rushing by.
     // The pivot follows the same curve as the lens, even on a mid-flight reversal.
     const ratio=to.distance/from.distance;
-    const dolly=Math.abs(ratio-1)<.001?t:(ratio**t-1)/(ratio-1);
+    // Clear the bumper early on the way out and approach it late on the way in.
+    const dolly=this.flight.direct && ratio>1 ? 1-(1-t)**2 :
+      this.flight.direct && ratio<1 ? t*t :
+      Math.abs(ratio-1)<.001?t:(ratio**t-1)/(ratio-1);
     const lift=roof(this.mode) && from.pitch===halfPi ? 0 :
       Math.min(1,arc/1.5)*4*t*(1-t)*(1-Math.min(from.detail,to.detail));
     this.yaw=from.yaw+turn*t;
@@ -245,7 +275,7 @@ export class VehicleCamera {
     if(!horizontal)return hasPlate?{name:Math.cos(heading)<-.001?'rearPlate':'plate'}:null;
     return {name:ring[(ring.indexOf(name)+Math.sign(dx)+ring.length)%ring.length]};
   }
-  setActive(value) { this.active=!!value; if(!this.active)this.reset(); }
+  setActive(value) { this.active=!!value; }
   position(aspect) {
     const d=this.distance*mix(Math.max(1,1.28/aspect),1,this.detail);
     return [this.target[0]+Math.sin(this.yaw)*Math.cos(this.pitch)*d,

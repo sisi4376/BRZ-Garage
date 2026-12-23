@@ -140,11 +140,11 @@ class EmbeddedFirmwareUpdateTest(unittest.TestCase):
     def test_grouped_settings_opens_complete_firmware_update_page(self):
         source = (ROOT / "android_app" / "app" / "src" / "main" / "java" /
                   "com" / "brz" / "gauge" / "trips" / "MainActivity.kt").read_text(encoding="utf-8")
-        grouped = source.split("private fun renderAppSettingsOverview", 1)[1].split(
-            "private fun requestGroupedFirmwareCheck", 1
+        grouped = source.split("private fun gaugeSettingsPage", 1)[1].split(
+            "private fun editableVehicleModel", 1
         )[0]
         page = source.split("private fun firmwareUpdatePage()", 1)[1].split(
-            "private fun settingsLegacy", 1
+            "private fun backgroundSettingsPage", 1
         )[0]
         self.assertIn('action = { firmwareUpdatePage() }', grouped)
         self.assertNotIn('action = { requestGroupedFirmwareCheck() }', grouped)
@@ -153,8 +153,8 @@ class EmbeddedFirmwareUpdateTest(unittest.TestCase):
         self.assertIn('button("扫描是否需要更新")', source)
         self.assertIn('button("手动进入 OTA 并更新")', source)
         self.assertIn('button("选择历史版本回滚")', source)
-        self.assertIn("showingFirmwareUpdate -> firmwareUpdatePage()", source)
-        self.assertIn("if (updated && showingFirmwareUpdate) firmwareUpdatePage()", source)
+        self.assertIn("SettingsPage.FIRMWARE -> firmwareUpdatePage()", source)
+        self.assertIn("enterSettingsPage(SettingsPage.FIRMWARE)", source)
 
     def test_rollback_is_explicitly_selected_and_never_used_by_normal_scan(self):
         embedded = (ROOT / "android_app" / "app" / "src" / "main" / "java" /

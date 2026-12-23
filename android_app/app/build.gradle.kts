@@ -16,8 +16,8 @@ android {
         applicationId = "com.brz.gauge.trips"
         minSdk = 26
         targetSdk = 37
-        versionCode = 228
-        versionName = "4.7.2-cn.1"
+        versionCode = 229
+        versionName = "4.7.3-test.1"
     }
 
     signingConfigs {
@@ -45,12 +45,14 @@ android {
 }
 
 // Bundle the shared renderer and licensed models, excluding downloads and research files.
+apply(from = rootProject.file("gradle/vehicle-models.gradle.kts"))
 val vehicleAssets = layout.buildDirectory.dir("generated/vehicleAssets")
 val syncVehicleAssets by tasks.registering(Sync::class) {
+    from(tasks.named("compactVehicleModels")) { into("vehicle-3d/models") }
     from(rootProject.file("../preview/vehicle-3d")) {
         include("app.html", "real-models.js", "vehicle-camera.mjs", "vehicle-plate.mjs", "vehicle-trim.mjs", "vehicle-tyres.mjs", "vehicle-brakes.mjs", "vehicle-finish.mjs", "vehicle-cn.mjs", "vendor/three.module.js", "vendor/GLTFLoader.js",
             "vendor/BufferGeometryUtils.js", "vendor/THREE-LICENSE.txt",
-            "models/*/vehicle.glb", "models/*/source.json", "models/*/original/license.txt")
+            "models/*/source.json", "models/*/original/license.txt")
         into("vehicle-3d")
     }
     into(vehicleAssets)

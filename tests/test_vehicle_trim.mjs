@@ -6,11 +6,12 @@ const stock={edition:'stock',caliper:'stock',mirror:'body',fin:'body',badge:'non
 import fs from 'node:fs';
 import * as T from '../preview/vehicle-3d/vendor/three.module.js';
 import {GLTFLoader} from '../preview/vehicle-3d/vendor/GLTFLoader.js';
+import {plateMount} from '../preview/vehicle-3d/vehicle-plate.mjs';
 // Drop textures only. Keep the actual index buffers and transforms in this headless test.
 async function get(key){
 const glb=fs.readFileSync(new URL('../preview/vehicle-3d/models/'+key+'/vehicle.glb',import.meta.url)), len=glb.readUInt32LE(12);
 const meta=JSON.parse(glb.subarray(20,20+len));
-meta.materials=meta.materials.map(m=>({name:m.name}));
+meta.materials=meta.materials.map(m=>({name:m.name,alphaMode:m.alphaMode}));
 const json=Buffer.from(JSON.stringify(meta));glb.fill(32,20,20+len);json.copy(glb,20);
 globalThis.self=globalThis;
 const {scene:root}=await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.length),'');
@@ -19,6 +20,27 @@ const wrapper=new T.Group();wrapper.add(root);wrapper.scale.setScalar((key==='zd
 root.position.sub(new T.Vector3((bounds.min.x+bounds.max.x)/2,bounds.min.y,(bounds.min.z+bounds.max.z)/2));
 wrapper.updateMatrixWorld(true);
 return wrapper;}
+
+for(const key of ['zd8','zc6'])test(key+' cached plate positions match the licensed bumper surfaces',async()=>{
+  const source=fs.readFileSync(new URL('../preview/vehicle-3d/real-models.js',import.meta.url),'utf8');
+  const config=source.split(key+':{length:')[1].split('hubs:')[0];
+  const root=await get(key),targets=[];
+  root.traverse(m=>{
+    if(!m.isMesh || m.material.transparent)return;
+    if(['2022_Subaru_BRZ_WR_Blue_Pearl','body'].includes(m.material.name))m.material.side=T.DoubleSide;
+    targets.push(m);
+  });
+  for(const [end,sign] of [['front',1],['rear',-1]]){
+    const y=Number(config.split(end+'Y:')[1].split(',')[0]);
+    const z=Number(config.split(end+'Z:')[1].split(',')[0]);
+    const points=[];
+    for(const x of [-plateMount.width/2,0,plateMount.width/2])for(const dy of [-plateMount.height/2,0,plateMount.height/2]){
+      const ray=new T.Raycaster(new T.Vector3(x,y+dy,sign*4),new T.Vector3(0,0,-sign));
+      const hit=ray.intersectObjects(targets,false)[0];if(hit)points.push(hit.point.z*sign);
+    }
+    assert.ok(Math.abs(z-sign*Math.max(...points))<1e-6);
+  }
+});
 
 test('validate accessory values and limit fitment to compatible models',()=>{
   assert.deepEqual(trimOptions('zd8',null),stock);

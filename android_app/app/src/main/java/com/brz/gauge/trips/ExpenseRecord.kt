@@ -122,5 +122,9 @@ fun nonAssetNetExpense(effective: List<ExpenseRecord>, fuel: Double): Double =
 
 /** Map sections by meaning, not by their different tab positions. */
 fun accountingSectionAfterSwitch(section: Int, fromRefined: Boolean, fixedSection: String = ""): Int =
-    if(fromRefined) when(section) { 0 -> 0; 1 -> if(fixedSection in setOf("insurance","inspection","paperwork")) 2 else 1; 2,3 -> 2; else -> 3 }
-    else when(section) { 0 -> 0; 1 -> 1; 2 -> 3; else -> 4 }
+    if (fromRefined) when (section) {
+        0, 3 -> 2 // Assets and daily expenses both live under the compact daily tab.
+        1 -> if (fixedSection in setOf("insurance", "inspection", "paperwork")) 2 else 1
+        2 -> 0
+        else -> 3
+    } else when (section) { 0 -> 2; 1 -> 1; 2 -> 3; else -> 4 }

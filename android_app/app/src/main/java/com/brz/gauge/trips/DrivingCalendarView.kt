@@ -44,7 +44,7 @@ class DrivingCalendarView(context: Context) : View(context) {
     private var weeks = 53
     private var selected: LocalDate? = null
     private var listener: ((LocalDate, DrivingDayActivity?) -> Unit)? = null
-    private val labelWidth get() = dp(24f)
+    private val gridInset get() = dp(2f) // Room for the selection outline.
     private val headerHeight get() = dp(20f)
     private val cell get() = dp(12f)
     private val gap get() = dp(3f)
@@ -72,31 +72,37 @@ class DrivingCalendarView(context: Context) : View(context) {
         this.listener = listener
     }
 
+    // The weekday column shares the grid's baselines but sits outside its scroller.
+    fun weekdayLabels(): View = object : View(context) {
+        override fun onDraw(canvas: Canvas) {
+            for ((row, name) in listOf(0 to "一", 2 to "三", 4 to "五", 6 to "日")) {
+                canvas.drawText(name, dp(2f), headerHeight + row * (cell + gap) + cell * .82f, textPaint)
+            }
+        }
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val desiredWidth = (labelWidth + weeks * (cell + gap) + dp(8f)).toInt()
+        val desiredWidth = (gridInset + weeks * (cell + gap) + dp(8f)).toInt()
         val desiredHeight = (headerHeight + 7 * (cell + gap) + dp(8f)).toInt()
         setMeasuredDimension(resolveSize(desiredWidth, widthMeasureSpec), resolveSize(desiredHeight, heightMeasureSpec))
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        listOf(1 to "一", 3 to "三", 5 to "五", 7 to "日").forEach { (day, name) ->
-            canvas.drawText(name, dp(2f), headerHeight + (day - 1) * (cell + gap) + cell * .82f, textPaint)
-        }
         var lastMonth = -1
         repeat(weeks) { week ->
             val weekStart = start.plusWeeks(week.toLong())
             val firstInYear = (0L..6L).map { weekStart.plusDays(it) }.firstOrNull { it.year == year }
             if (firstInYear != null && firstInYear.monthValue != lastMonth) {
                 lastMonth = firstInYear.monthValue
-                canvas.drawText("${lastMonth}月", labelWidth + week * (cell + gap), dp(11f), textPaint)
+                canvas.drawText("${lastMonth}月", gridInset + week * (cell + gap), dp(11f), textPaint)
             }
             repeat(7) { day ->
                 val date = weekStart.plusDays(day.toLong())
                 if (date.year != year || date.isAfter(visibleEnd)) return@repeat
                 val item = cells[date]
                 paint.color = item?.let { colorForDistance(it.distanceM) } ?: EMPTY_COLOR
-                val left = labelWidth + week * (cell + gap)
+                val left = gridInset + week * (cell + gap)
                 val top = headerHeight + day * (cell + gap)
                 canvas.drawRoundRect(RectF(left, top, left + cell, top + cell), dp(2.5f), dp(2.5f), paint)
                 if (date == selected) {
@@ -113,7 +119,8 @@ class DrivingCalendarView(context: Context) : View(context) {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.action != MotionEvent.ACTION_UP) return true
-        val week = ((event.x - labelWidth) / (cell + gap)).toInt()
+        if (event.x < gridInset || event.y < headerHeight) return true
+        val week = ((event.x - gridInset) / (cell + gap)).toInt()
         val day = ((event.y - headerHeight) / (cell + gap)).toInt()
         if (week !in 0 until weeks || day !in 0..6) return true
         val date = start.plusWeeks(week.toLong()).plusDays(day.toLong())

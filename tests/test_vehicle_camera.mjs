@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { VehicleCamera, pinchDirection, stageBuffer, detailFrame, detailProjection } from '../preview/vehicle-3d/vehicle-camera.mjs';
+import { VehicleCamera, DoubleTap, pinchDirection, stageBuffer, detailFrame, detailProjection } from '../preview/vehicle-3d/vehicle-camera.mjs';
 
 for (const embedded of [true,false]) {
   test(`overview stays centered, including after a plate closeup (embedded=${embedded})`,()=>{
@@ -13,15 +13,68 @@ for (const embedded of [true,false]) {
       assert.ok(Math.abs(Math.hypot(...position.map((v,i)=>v-camera.center[i]))-camera.distance)<1e-9);
     }
   });
-  test(`page hide resets view and resuming preserves the default (embedded=${embedded})`,()=>{
+  test(`page hide preserves the current view, including an interrupted flight (embedded=${embedded})`,()=>{
     const camera=new VehicleCamera(embedded);camera.setCenter([0,.7,0]);
+    camera.preset('rearPlate');camera.transitionTo('left',0);camera.advance(180);
     const initial=camera.position(1.8);
-    camera.preset('rearPlate');camera.transitionTo('front',0);camera.advance(180);
     camera.setActive(false);assert.equal(camera.active,false);
     camera.setActive(true);assert.deepEqual(camera.position(1.8),initial);
-    assert.equal(camera.mode,'front');assert.deepEqual(camera.center,[0,.7,0]);
+    camera.advance(1200);
+    assert.equal(camera.mode,'left');assert.deepEqual(camera.center,[0,.7,0]);
   });
 }
+
+test('only two nearby, short, stationary taps trigger the shortcut',()=>{
+  const taps=new DoubleTap();
+  const up=(time,x=40,duration=80,travel=2)=>taps.release(x,60,time,duration,travel);
+  assert.equal(up(100),false);assert.equal(up(320,54),true);
+  assert.equal(up(430),false);taps.cancel();assert.equal(up(500),false);
+  assert.equal(up(850),false);assert.equal(up(950,100),false);
+  assert.equal(up(1060,100,60,30),false);assert.equal(up(1150,100),false);
+  assert.equal(up(1450,100,290),false);
+});
+
+test('default angles restore exactly on load and take a single short arc on double tap',()=>{
+  const names=[...views.slice(0,8),'top:side','top:tail','top:left','top:nose',
+    'glass:tail','rightFront','rearPlateAngle','plate','leftRear','grille','trunk'];
+  const c=new VehicleCamera(true);
+  for(const from of names)for(const to of names){
+    c.goToAngle(from,0,true);
+    assert.equal(c.angle,from);
+    const initial=pose(c);
+    c.setActive(false);c.setActive(true);
+    assert.deepEqual(pose(c),initial);
+    c.goToAngle(to,100);
+    assert.equal(c.angle,to);
+    if(c.flight){
+      assert.ok(c.flight.duration<=430);assert.ok(Math.abs(c.flight.turn)<=Math.PI);
+      c.advance(100);assert.deepEqual(pose(c),initial);
+      for(let t=115;t<530;t+=15){c.advance(t);assert.ok(pose(c).every(Number.isFinite));}
+    }
+    c.advance(530);
+    assert.equal(c.flight,null);
+    const fresh=new VehicleCamera(true);
+    fresh.goToAngle(to,0,true);
+    assert.deepEqual(pose(c),pose(fresh));
+  }
+  c.goToAngle('bogus',0,true);assert.equal(c.angle,'front');
+  c.goToAngle('rearPlateAngle',0,true,false);assert.equal(c.angle,'tail');
+  c.goToAngle('plate',0,true,false);assert.equal(c.angle,'nose');
+});
+
+test('a direct return interrupts queued swipes at the rendered pose',()=>{
+  const c=new VehicleCamera(true);
+  for(let i=0;i<6;i++){
+    c.transitionTo(c.swipeStop(80,0,100).name,i*15);
+    c.advance(i*15+14);
+  }
+  assert.ok(Math.abs(c.flight.turn)>Math.PI);
+  const start=pose(c);
+  c.goToAngle('rearLeft',90);
+  c.advance(90);assert.deepEqual(pose(c),start);
+  assert.ok(Math.abs(c.flight.turn)<=Math.PI);
+  c.advance(520);assert.equal(c.flight,null);assert.equal(c.angle,'rearLeft');
+});
 test('narrow views keep the full car in frame and pinches ignore jitter',()=>{
   const camera=new VehicleCamera(true);
   assert.ok(Math.hypot(...camera.position(.8).map((v,i)=>v-camera.target[i]))>camera.distance);
@@ -268,7 +321,8 @@ test('overview stays snapped on release, respecting reduced motion and page life
   camera.advance(300);
   camera.setActive(false);camera.setActive(true);camera.advance(2000);
   assert.equal(camera.flight,null);
-  assert.deepEqual(pose(camera),pose(new VehicleCamera(true)));
+  assert.equal(camera.mode,'nose');
+  close(camera.yaw,0);
 });
 
 function pinch(c,direction,hasPlate=true,x=.5,now=0,reduced=true){
@@ -340,7 +394,7 @@ test('the roof rotates at constant projected length and leaves room for the rows
     assert.ok(previous>h && lengths[0]<previous && lengths[0]>=Math.min(.89*w,1.93*h));
     pinch(c,1);assert.equal(c.stageHeight(w,h),previous);
     pinch(c,-1);assert.equal(c.roofAxis,'nose');
-    c.setActive(false);c.setActive(true);assert.equal(c.stageHeight(w,h),h);
+    c.setActive(false);c.setActive(true);assert.equal(c.stageHeight(w,h),previous);
   }
 });
 

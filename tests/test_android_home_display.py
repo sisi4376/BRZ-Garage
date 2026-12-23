@@ -23,32 +23,28 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertIn('return "${kilometres}km"', source)
         self.assertIn('if (estimate.calibrated) "" else " · 未校准"', source)
 
-    def test_refined_home_keeps_classic_in_app_fallback(self):
+    def test_home_uses_one_layout_even_with_legacy_preferences(self):
         source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(
             encoding="utf-8"
         )
-        self.assertIn('state.prefs.getBoolean("refined_home_ui", true)', source)
-        self.assertIn('if (usesRefinedHome()) homeRefined() else homeClassic()', source)
-        self.assertIn('private fun homeRefined()', source)
-        self.assertIn('private fun homeClassic()', source)
-        self.assertIn('"新版首页界面", "关闭后恢复 3.9.0 经典首页布局"', source)
-        self.assertIn('toast(if (enabled) "已启用新版首页" else "已回退到经典首页")', source)
+        for obsolete in ("refined_home_ui", "homeClassic", "新版首页界面", "经典首页"):
+            self.assertNotIn(obsolete, source)
         self.assertIn('homeStatsCard(body, "本次行程 · 仪表统计"', source)
         self.assertIn('homeStatsCard(body, "累计驾驶 · 自仪表开始记录"', source)
         self.assertIn('progressTintList = android.content.res.ColorStateList.valueOf(bookkeepingFuel)', source)
-        self.assertEqual(source.count('LinearLayout.LayoutParams(-1, dp(if (state.show3DVehicle) 188 else 228) + dp(headerSpace))'), 2)
+        self.assertEqual(source.count('LinearLayout.LayoutParams(-1, dp(if (state.show3DVehicle) 188 else 228) + dp(headerSpace))'), 1)
         self.assertIn("setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1", source)
         self.assertIn("setAutoSizeTextTypeUniformWithConfiguration(8, 9, 1", source)
         self.assertIn("Gravity.CENTER_HORIZONTAL", source)
         self.assertIn("TextUtils.TruncateAt.END", source)
-        refined = source.split("private fun homeRefined()", 1)[1].split(
-            "private fun homeClassic()", 1
+        refined = source.split("private fun home()", 1)[1].split(
+            "private fun loadVehicleHero", 1
         )[0]
         self.assertNotIn("odometerRow", refined)
         self.assertNotIn("SettingsIconView.Icon.MILEAGE", refined)
         self.assertIn("add(body, odometerText, 9)", refined)
 
-    def test_light_stage_spans_both_home_layouts_and_preview_only_in_3d(self):
+    def test_light_stage_spans_home_and_preview_only_in_3d(self):
         source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(
             encoding="utf-8"
         )
@@ -57,15 +53,14 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertIn("val pageInset = if (light) body.paddingLeft else 0", source)
         self.assertIn("leftMargin = if (light) -contentInset else 0", source)
         self.assertIn("layoutVehicleStage(body, hero, heroView, light, if (light) 0 else 18)", source)
-        self.assertIn("layoutVehicleStage(body, hero, heroView, light, if (light) 0 else 22)", source)
-        self.assertIn("layoutVehicleStage(body, stage, stage.getChildAt(0) as Vehicle3DView, light, 8)", source)
+        self.assertIn("layoutVehicleStage(body, stage, stage.getChildAt(0) as Vehicle3DView, light, if (light) 0 else 18)", source)
 
     def test_light_detail_overlaps_only_home_labels_and_leaves_touches_outside_the_stage(self):
         src = ROOT / "android_app/app/src/main/java/com/brz/gauge/trips"
         home = (src / "MainActivity.kt").read_text(encoding="utf-8")
         view = (src / "Vehicle3DView.kt").read_text(encoding="utf-8")
-        self.assertEqual(home.count("if (light) 8 - headerSpace"), 2)
-        self.assertEqual(home.count("setHeaderSpace(headerSpace)"), 2)
+        self.assertEqual(home.count("if (light) 8 - headerSpace"), 1)
+        self.assertEqual(home.count("setHeaderSpace(headerSpace)"), 1)
         self.assertIn("if (state.odometerDisplayEnabled) 120 else 94", home)
         self.assertIn("preview.setHeaderSpace(0)", home)
         self.assertIn("compactHeight = layoutParams.height - dp(headerSpace)", view)
@@ -75,16 +70,16 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(
             encoding="utf-8"
         )
-        home = source.split("private fun homeRefined()", 1)[1].split("private fun loadVehicleHero", 1)[0]
-        self.assertEqual(home.count("vehicleHeader(model.homeSubtitle)"), 2)
+        home = source.split("private fun home()", 1)[1].split("private fun loadVehicleHero", 1)[0]
+        self.assertEqual(home.count("vehicleHeader(model.homeSubtitle)"), 1)
         self.assertNotIn("heroTop", home)
         self.assertNotIn("model.transmission", home)
         self.assertEqual(home.count("flat = light"), 4)
         self.assertIn("flat: Boolean = false", source)
-        self.assertIn("if (!light) return card(body, title)", home)
         self.assertIn("if (light) homeDivider(body)", home)
         self.assertIn('setTitle("续航说明")', source)
-        self.assertIn("dataAge.text = if (light) freshness", source)
+        self.assertIn(r'rangeExplanation = "$basis\n\n$notice"', source)
+        self.assertIn(r'dataAge.text = if (light) "$freshness\n$notice" else "$freshness\n$notice\n$basis"', source)
 
     def test_page_rebuild_restores_scroll_position(self):
         source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(
@@ -95,7 +90,8 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertIn("scroll.viewTreeObserver.addOnGlobalLayoutListener", source)
         self.assertIn("scroll.scrollTo(0, restoreY.coerceAtMost(maxScroll))", source)
         self.assertIn("pendingScrollRestoreKey != pageKey", source)
-        self.assertIn("rememberCurrentScroll()\n        showingGaugeSettings = false", source)
+        self.assertIn("rememberCurrentScroll()\n        settingsPage = destination", source)
+        self.assertIn("settingsPage != null -> requireNotNull(settingsPage).scrollKey", source)
 
     def test_trip_detail_page_exposes_driving_extremes(self):
         activity = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(
@@ -173,30 +169,28 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(
             encoding="utf-8"
         )
-        grouped = source.split("private fun renderAppSettingsOverview(", 1)[1].split(
-            "private fun requestGroupedFirmwareCheck", 1)[0]
+        grouped = source.split("private fun appSettingsPage(", 1)[1].split(
+            "private fun openDataTransfer", 1)[0]
         self.assertIn("action = { appUpdatePage() }", grouped)
         self.assertNotIn("action = { checkAppUpdate() }", grouped)
         page = source.split("private fun appUpdatePage()", 1)[1].split(
             "private fun firmwareUpdatePage()", 1)[0]
-        for expected in ('page("App 更新"', "appUpdateCard(body)",
-                         "settingsBackPill(body) { showTab(3) }",
+        for expected in ('page("APP更新"', "appUpdateCard(body)",
+                         "settingsBackPill(body)",
                          "resumeAppUpdateDownloadPolling()"):
             self.assertIn(expected, page)
-        self.assertIn('getBoolean("app_update_page")', source)
-        self.assertIn('putBoolean("app_update_page", showingAppUpdate)', source)
-        self.assertIn("showingAppUpdate -> showTab(3)", source)
-        self.assertIn("showingAppUpdate -> 13", source)
-        self.assertIn("else if (updated && showingAppUpdate) Unit", source)
+        self.assertIn('getString("settings_page")', source)
+        self.assertIn('putString("settings_page", settingsPage?.name)', source)
+        self.assertIn("enterSettingsPage(SettingsPage.UPDATE)", page)
         refresh = source.split("private fun refreshAppUpdateUi()", 1)[1].split(
             "private fun checkAppUpdate()", 1)[0]
-        self.assertIn("showingAppUpdate -> appUpdatePage()", refresh)
-        self.assertIn("isSettingsOverviewVisible() -> showTab(3)", refresh)
+        self.assertIn("SettingsPage.UPDATE -> appUpdatePage()", refresh)
+        self.assertIn("SettingsPage.APP -> appSettingsPage()", refresh)
         callbacks = source.split("private fun checkAppUpdate()", 1)[1].split(
             "private fun requestInstallDownloadedUpdate()", 1)[0]
         self.assertNotIn("showTab(3)", callbacks)
         self.assertEqual(callbacks.count("refreshAppUpdateUi()"), 4)
-        self.assertIn("(showingAppUpdate || isSettingsOverviewVisible())", callbacks)
+        self.assertIn("(settingsPage == SettingsPage.UPDATE || settingsPage == SettingsPage.APP)", callbacks)
         self.assertIn('.setNegativeButton("稍后", null)', callbacks)
 
     def test_app_update_prefers_github_then_uses_verified_domestic_mirror(self):
@@ -248,7 +242,7 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         gauge_page = source.split("private fun gaugeSettingsPage()", 1)[1].split(
             "private fun editableVehicleModel", 1
         )[0]
-        self.assertIn('"车型与车辆名称", state.selectedVehicleModel.title', source)
+        self.assertIn('"车辆设置"', source)
         self.assertIn('page("车辆设置"', vehicle_page)
         self.assertIn("settingsBackPill(body)", vehicle_page)
         self.assertIn("settingsSubpageHero(", vehicle_page)
@@ -256,7 +250,10 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertIn("editableVehicleModel(model, settings?.vehicleProfile)", vehicle_page)
         self.assertIn("editableRefuelThreshold(refuel, settings?.refuelThresholdMl)", vehicle_page)
         self.assertIn('card(body, "油箱与续航")', vehicle_page)
-        self.assertIn('"设置直接在本页完成，不再跳转到经典设置。"', vehicle_page)
+        self.assertIn('"显示车辆里程"', vehicle_page)
+        self.assertIn('"手动里程校准"', vehicle_page)
+        self.assertIn('"我的仪表"', gauge_page)
+        self.assertIn('"仪表固件更新"', gauge_page)
         self.assertNotIn('"设置当前剩余油量"', vehicle_page)
         self.assertNotIn('"重新校准当前剩余油量"', vehicle_page)
         self.assertNotIn('"清除 App 油量估算"', vehicle_page)
@@ -388,25 +385,32 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertIn("private fun drawAccounting", icons)
         self.assertIn("private fun drawSettings", icons)
 
-    def test_grouped_settings_ui_keeps_an_in_app_classic_fallback(self):
+    def test_single_settings_list_routes_to_six_pages_and_returns_to_the_right_parent(self):
         source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(
             encoding="utf-8"
         )
         icons = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/SettingsIconView.kt").read_text(
             encoding="utf-8"
         )
-        self.assertIn('state.prefs.getBoolean("grouped_settings_ui", true)', source)
-        self.assertIn('listOf("车辆", "驾驶", "应用")', source)
-        self.assertNotIn('listOf("常用", "车辆", "驾驶", "应用")', source)
-        self.assertNotIn("private fun renderCommonSettings", source)
-        self.assertIn('private fun settingsGrouped()', source)
-        self.assertIn('private fun settingsLegacy()', source)
-        self.assertIn('putBoolean("grouped_settings_ui", grouped)', source)
-        self.assertIn('"已回退到经典设置页"', source)
-        self.assertIn('button("切换到新版分组设置页")', source)
-        self.assertIn('"切换到经典设置页"', source)
-        self.assertNotIn('label("经典版"', source)
-        self.assertEqual(source.count('action = { switchSettingsLayout(false) }'), 1)
+        for obsolete in ("grouped_settings_ui", "settingsLegacy", "经典设置", "changeSettingsSection"):
+            self.assertNotIn(obsolete, source)
+        menu = source.split("private fun settings()", 1)[1].split("private fun vehicle3DSettingsRow", 1)[0]
+        labels = ["车辆设置", "仪表设置", "行程设置", "APP设置", "问题反馈", "使用须知与版权"]
+        self.assertEqual(menu.count("settingsListRow("), len(labels))
+        offsets = [menu.index(f'"{label}"') for label in labels]
+        self.assertEqual(offsets, sorted(offsets))
+        trip = source.split("private fun tripSettingsPage()", 1)[1].split("private fun appSettingsPage()", 1)[0]
+        for title in ("显示上次加油以来", "显示自定义行程", "自定义行程名称", "自定义行程与历史"):
+            self.assertIn(f'"{title}"', trip)
+        app = source.split("private fun appSettingsPage()", 1)[1].split("private fun openDataTransfer()", 1)[0]
+        for title in ("开机自启 / 自动连接", "系统级 BLE 唤醒", "APP更新", "通知管理", "数据迁移", "后台运行检查"):
+            self.assertIn(f'"{title}"', app)
+        self.assertIn("SettingsPage.FIRMWARE -> gaugeSettingsPage()", source)
+        self.assertIn("SettingsPage.UPDATE, SettingsPage.NOTIFICATIONS, SettingsPage.BACKGROUND -> appSettingsPage()", source)
+        self.assertIn("SettingsPage.VEHICLE_3D -> vehicleSettingsPage()", source)
+        self.assertIn("if (tab == 3) tripSettingsPage() else showTab(0)", source)
+        self.assertIn("打开应用权限与后台设置", source)
+        self.assertIn("请求忽略电池优化", source)
         self.assertIn("private fun settingsSubpageHero", source)
         self.assertIn("private fun settingsReadOnlyRow", source)
         self.assertIn('page("仪表设置"', source)
@@ -441,8 +445,8 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertIn("AppCrashDiagnostics.summary(this)", diagnostics)
         self.assertIn('"已绑定（蓝牙地址未包含）"', diagnostics)
         self.assertNotIn('"${state.address}"', diagnostics)
-        self.assertIn('outState.putBoolean("feedback_page", showingFeedback)', source)
-        self.assertIn('showingFeedback -> showTab(3)', source)
+        self.assertIn("SettingsPage.FEEDBACK -> feedbackPage()", source)
+        self.assertIn("enterSettingsPage(SettingsPage.FEEDBACK)", page)
 
 
 if __name__ == "__main__":

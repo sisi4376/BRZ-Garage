@@ -174,6 +174,16 @@ class AppState(context: Context) {
     var showCustomLicensePlate: Boolean
         get() = compatibleBoolean("show_custom_license_plate", false) && customLicensePlate != null
         set(value) { prefs.edit().putBoolean("show_custom_license_plate", value).apply() }
+    // Older releases only wrote the key after a manual switch. A missing key
+    // on an upgrade therefore means the previous compact layout.
+    fun initializeAccountingMode(isFreshInstall: () -> Boolean) {
+        if (!prefs.contains("refined_accounting_ui")) {
+            refinedAccounting = acceptedUserNoticeVersion == 0 && isFreshInstall()
+        }
+    }
+    var refinedAccounting: Boolean
+        get() = compatibleBoolean("refined_accounting_ui", false)
+        set(value) { prefs.edit().putBoolean("refined_accounting_ui", value).apply() }
     var show3DVehicle: Boolean
         get() = compatibleBoolean("show_3d_vehicle", false)
         set(value) { prefs.edit().putBoolean("show_3d_vehicle", value).apply() }

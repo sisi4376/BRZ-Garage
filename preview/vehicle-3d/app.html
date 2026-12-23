@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob:; object-src 'none'; frame-src 'none'">
 <title>BRZ 3D 车辆</title>
+<link rel="modulepreload" href="vendor/three.module.js">
+<link rel="modulepreload" href="vendor/GLTFLoader.js">
+<link rel="modulepreload" href="vehicle-camera.mjs">
+<link rel="modulepreload" href="vehicle-trim.mjs">
+<link rel="modulepreload" href="vehicle-finish.mjs">
+<link rel="modulepreload" href="vehicle-plate.mjs">
 <style>
 html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent}
 body{font:12px system-ui,sans-serif;color:#d8e5f5;user-select:none;-webkit-user-select:none}
@@ -27,6 +33,6 @@ canvas{display:block;touch-action:none}
 <input id="plate-text"><select id="plate-style"><option value="blue">蓝牌</option></select><input id="plate-visible" type="checkbox">
 <button id="reset"></button>
 </div>
-<script type="module" src="real-models.js?v=471-cn9"></script>
+<script type="module" src="real-models.js?v=473"></script>
 </body>
 </html>

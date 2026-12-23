@@ -84,8 +84,9 @@ class LicensePlateAssetTests(unittest.TestCase):
         self.assertLess(hero.index("canvas.concat(perspective)"), hero.index("canvas.drawRoundRect("))
         self.assertLess(hero.index("canvas.drawRoundRect("), hero.index("canvas.drawBitmap(plate,"))
         self.assertIn("val frontPlateQuad: FloatArray get() = body.frontPlateQuad", models)
-        self.assertIn('card(body, "我的车辆")', activity)
-        self.assertIn('button("自定义车牌")', activity)
+        vehicle = activity.split("private fun vehicleSettingsPage()", 1)[1].split("private fun editVehicleRegistration", 1)[0]
+        self.assertIn('settingsListRow(SettingsIconView.Icon.PLATE, "首页车牌"', vehicle)
+        self.assertIn('startActivity(Intent(this, LicensePlateGeneratorActivity::class.java))', vehicle)
         self.assertNotIn('card(body, "车辆工具")', activity)
 
     def test_vehicle_plate_quads_preserve_realistic_projected_proportions(self):

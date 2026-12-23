@@ -46,6 +46,18 @@ private fun rewrite(bytes: ByteArray, alter: (String, ByteArray) -> ByteArray): 
 
 fun main(args: Array<String>) {
     val root = File(args[0], "devices")
+    for (fresh in listOf(false, true)) {
+        val phone = Context(File(root, "accounting-mode-$fresh"))
+        val state = AppState(phone)
+        state.initializeAccountingMode { fresh }
+        check(state.refinedAccounting == fresh)
+        state.initializeAccountingMode { error("the default must be saved once") }
+        state.refinedAccounting = !fresh
+        val updated = AppState(phone)
+        updated.initializeAccountingMode { false }
+        check(updated.refinedAccounting == !fresh)
+    }
+    passed("fresh installs start refined, upgrades preserve implicit compact and explicit choices")
     val a = Context(File(root, "a")); val b = Context(File(root, "b")); val c = Context(File(root, "c"))
     val storeA = TransferStore(a); val storeB = TransferStore(b)
     check(storeA.snapshot().tables.values.all { it.isEmpty() })
@@ -731,8 +743,8 @@ fun main(args: Array<String>) {
     check(incomeOnly.total==0.0 && incomeOnly.netExpense== -1000.0)
     passed("statistics separate fixed and asset spending, include sale income once, preserve basic totals, ignore other years and allow negative net expense")
 
-    check((0..3).map { accountingSectionAfterSwitch(it,false) }==listOf(0,1,3,4))
-    check((0..4).map { accountingSectionAfterSwitch(it,true) }==listOf(0,1,2,2,3))
+    check((0..3).map { accountingSectionAfterSwitch(it,false) }==listOf(2,1,3,4))
+    check((0..4).map { accountingSectionAfterSwitch(it,true) }==listOf(2,1,0,2,3))
     for(section in 0..3) check(accountingSectionAfterSwitch(accountingSectionAfterSwitch(section,false),true)==section)
     check(accountingSectionAfterSwitch(1,true,"insurance")==2)
     check(accountingSectionAfterSwitch(1,true,"inspection")==2)
