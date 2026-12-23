@@ -47,7 +47,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   viewport.appendChild(renderer.domElement);
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(30, 1, .05, 80);
-  scene.add(new T.HemisphereLight(0xfffaf4,0x464d5b,.36));
+  scene.add(new T.HemisphereLight(0xfffcfb,0xd7d8da,.81));
   const key=new T.DirectionalLight(0xfff9f1,.54);
   key.position.set(-4,7,3);
   scene.add(key);
@@ -71,15 +71,20 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
       }
       void main(){
         vec3 d=normalize(direction);
-        vec3 cool=vec3(.74,.86,1.), warm=vec3(1.,.96,.90);
+        vec3 cool=vec3(.91,.95,1.), warm=vec3(1.,.975,.94);
         float side=smoothstep(.06,.65,abs(d.x));
-        vec3 light=cool*(.024+.24*band(d.y,-.35,.17));
-        light+=cool*(.23+.52*side)*smoothstep(.18,.82,d.y);
-        light+=warm*3.6*band(d.x,-.26,.32)*smoothstep(.61,.96,d.y);
-        light+=cool*side*band(d.y,.38+.14*d.z,.064)*3.25;
+        vec3 light=cool*(.055+.32*band(d.y,-.32,.24));
+        // Low neutral panels soften the painted doors without tinting silver blue.
+        light+=mix(warm,cool,.55)*side*band(d.y,-.125+.105*d.z,.145)*(.30+.25*d.z);
+        light+=cool*(.22+.44*side)*smoothstep(.18,.82,d.y);
+        // Narrow ceiling highlights ride the clear coat as the camera turns.
+        light+=vec3(1.)*band(d.x,.48+.12*d.z,.035)*smoothstep(.54,.87,d.y)*2.05;
+        light+=vec3(.96,.98,1.)*side*band(d.y,.30-.16*d.z,.022)*1.85;
+        light+=warm*3.25*band(d.x,-.26,.265)*smoothstep(.61,.96,d.y);
+        light+=cool*side*band(d.y,.38+.14*d.z,.071)*2.65;
         light+=cool*side*band(d.y,.14-.08*d.z,.026)*1.15;
         light+=warm*side*band(d.y,.75-.09*d.z,.115)*1.55;
-        light+=mix(cool,warm,smoothstep(-.5,.5,d.z))*1.9*band(d.y,.49,.20)*(1.-side);
+        light+=mix(cool,warm,smoothstep(-.5,.5,d.z))*1.9*band(d.y,.49,.165)*(1.-side);
         gl_FragColor=vec4(light,1.);
       }`
   }));
@@ -154,38 +159,52 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
         style:['blue','green','white'].includes(saved.style)?saved.style:'blue',visible:typeof saved.visible==='boolean'?saved.visible:true};
     }
   }catch(_){}
-  const palette=[['拉力蓝','#155dcc'],['珍珠白','#e7e9e8'],['烈焰红','#b91930'],['石墨灰','#565d66'],['曜石黑','#141a22'],['冰银','#a4b1bf'],['日出黄','#ffd025']];
+  // Saved hex values identify the original swatches. Render each with its
+  // own base coat, metallic response, surface roughness and reflection level.
+  const coats=new Map([
+    ['#155dcc',['#0459b8',.48,.30,.96]],
+    ['#e7e9e8',['#ededeb',.15,.30,.86]],
+    ['#b91930',['#d81b18',.13,.27,.78]],
+    ['#565d66',['#616468',.54,.315,.85]],
+    ['#141a22',['#1d1e21',.32,.31,.69]],
+    ['#a4b1bf',['#b9bbbd',.64,.315,1.0]],
+    ['#ffd025',['#ffde30',.07,.27,.85]],
+    ['#ffd442',['#ffd442',.065,.27,.86]]
+  ]);
+  const palette=[['拉力蓝','#155dcc'],['珍珠白','#e7e9e8'],['烈焰红','#b91930'],['石墨灰','#565d66'],['曜石黑','#141a22'],['冰银','#a4b1bf'],['亮黄色','#ffd025'],['竞速黄','#ffd442']];
   let currentName=state.name;
   function save(){if(embedded)return;try{localStorage.setItem('brz-3d-prototype-v1',JSON.stringify({...state,trims}));}catch(_){}}
   function updatePaint(){
     frameDirty=true;
     const satin=state.finish==='satin';
-    const yellow=state.model==='zc6'&&trims.zc6.edition==='cn17yellow';
-    const effective=yellow?'#ffce13':state.color;
-    const pearl=effective.toLowerCase()==='#e7e9e8', silver=effective.toLowerCase()==='#a4b1bf';
-    paint.color.set(effective);
-    paint.metalness=pearl ? .20 : silver ? .69 : .54;
-    paint.roughness=satin ? .56 : silver ? .33 : .29;
+    const early=state.model==='zc6';
+    const yellow=trims[state.model].edition===(early?'cn17yellow':'cn26yellow');
+    const effective=yellow?(early?'#ffd025':'#ffd442'):state.color.toLowerCase();
+    const [base,metal,rough,reflection]=coats.get(effective)??[effective,.32,.30,.90];
+    paint.color.set(base);
+    paint.metalness=metal;
+    paint.roughness=satin ? .56 : rough;
     paint.clearcoat=satin ? .24 : .88;
-    paint.clearcoatRoughness=satin ? .48 : .105;
-    paint.envMapIntensity=pearl ? .84 : .94;
+    paint.clearcoatRoughness=satin ? .48 : .09;
+    paint.envMapIntensity=reflection;
     applyTrim?.(trims[state.model]);
     for(const field of document.querySelectorAll('[data-trim]')){
-      const early=state.model==='zc6';
-      field.closest('label').hidden=field.dataset.trim==='edition'?!early:early&&!['mirror','caliper'].includes(field.dataset.trim);
-      if(field.dataset.trim==='mirror'){
-        field.options[0].textContent=early?'随版本':'随车身';
-        field.closest('label').hidden=yellow;
+      const part=field.dataset.trim;
+      if(part==='edition'){
+        for(const group of field.querySelectorAll('optgroup'))group.hidden=group.dataset.model!==state.model;
+      }else if(part!=='caliper'){
+        field.closest('label').hidden=yellow||(early&&part!=='mirror');
       }
+      if(part==='mirror')field.options[0].textContent=early?'随版本':'随车身';
       field.value=trims[state.model][field.dataset.trim];
     }
     document.documentElement.style.setProperty('--paint',effective);
     $('custom-color').value=effective;$('custom-color').disabled=yellow;$('finish').value=state.finish;
     document.querySelectorAll('.swatch').forEach(b=>{
-      b.disabled=yellow; b.hidden=b.dataset.color==='#ffd025'&&state.model!=='zc6';
+      b.disabled=yellow; b.hidden=b.dataset.color===(early?'#ffd442':'#ffd025');
       b.setAttribute('aria-pressed',String(!yellow&&b.dataset.color===state.color));
     });
-    $('selection').textContent=`${yellow?'黄色特装版':currentName} · ${state.finish==='satin'?'哑光车漆':'亮面车漆'}`;save();
+    $('selection').textContent=`${yellow?(early?'黄色特装版':'锋芒限量版'):currentName} · ${state.finish==='satin'?'哑光车漆':'亮面车漆'}`;save();
   }
   function updatePlate(){
     frameDirty=true;

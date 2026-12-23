@@ -1,7 +1,33 @@
 // Mainland ZC6 appearance references and model years are listed in VEHICLE_3D_APP.md.
 // All dimensions below are visual fits to the licensed GLB in metres.
 import * as T from './vendor/three.module.js';
-import { loft, symmetric, roofFin } from './vehicle-ts.mjs';
+
+function symmetric(rows){
+  return [...rows.slice(1).reverse().map(([x,...rest])=>[-x,...rest]),...rows];
+}
+
+// Join successive cross-sections, wrapping the last edge back to the first.
+function loft(rings){
+  const n=rings[0].length,indices=[];
+  for(let r=1;r<rings.length;r++)for(let i=0;i<n;i++){
+    const a=(r-1)*n+i,b=(r-1)*n+(i+1)%n;
+    indices.push(a,b,b+n,a,b+n,a+n);
+  }
+  const last=(rings.length-1)*n;
+  for(let i=1;i<n-1;i++)indices.push(0,i+1,i,last,last+i,last+i+1);
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(rings.flat(2),3));
+  g.setIndex(indices);g.computeVertexNormals();
+  return g;
+}
+
+function roofFin(){
+  return loft([[-.798,1.236,1.295,.013],[-.79,1.234,1.322,.028],
+    [-.768,1.235,1.33,.034],[-.726,1.24,1.305,.035],[-.69,1.245,1.28,.032],
+    [-.638,1.248,1.265,.022],[-.62,1.25,1.26,.004]].map(([z,y,h,w])=>
+      [[-w,y,z],[-w,(2*y+h)/3,z],[-w*.26,h-.002,z],[0,h,z],
+       [w*.26,h-.002,z],[w,(2*y+h)/3,z],[w,y,z]]));
+}
 
 export const chinaEditions=['cn13','cn15','cn17s','cn17rs','cn17yellow','cn20rs'];
 
@@ -142,6 +168,7 @@ export function createChinaExterior(parent,body){
     if(!active)return;
     paint.copy(body);paint.side=T.DoubleSide;
     fin.visible=edition!=='cn13';
+    fin.material=edition==='cn17yellow'?dark:paint;
     const rs=revised&&edition!=='cn17s';
     if(rs&&!wing)wing=floatingWing(g,paint,dark);
     if(wing)wing.visible=rs;

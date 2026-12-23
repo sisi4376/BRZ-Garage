@@ -2,7 +2,6 @@
 // Index offsets are half-open triangle runs of welded, disconnected parts.
 // Keep stock rendering as the fallback if a new export changes the layout.
 import { chinaEditions, createChinaExterior, chinaWheel } from './vehicle-cn.mjs';
-import { createTsExterior } from './vehicle-ts.mjs';
 import { caliperColors, installRunningGear } from './vehicle-tyres.mjs';
 import * as T from './vendor/three.module.js';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
@@ -13,7 +12,7 @@ const sections={
     269604:{mirror:[56922,62520,73968,79620],fin:[102228,113784]},
     160629:{caps:[6150,9438,12342,15690,22698,27258,66186,72798,115764,120342,121236,143532],
       letters:[63804,66186,74190,76332,82050,85512,97008,99804]},
-    180171:{caps:[15363,26463,54168,65025,68565,68808,71058,77634,83160,87774,138909,150009]},
+    180171:{script:[2619,6783,8763,15363],caps:[15363,26463,54168,65025,68565,68808,71058,77634,83160,87774,138909,150009]},
     69552:{caps:[0,11592,23184,34776,46368,69552]}
   },
   zc6:{
@@ -32,7 +31,8 @@ export function trimOptions(key,value={}){
   value=value||{};
   const badges=value.front==='on'?(value.rear==='on'?'both':'front'):(value.rear==='on'?'rear':'none');
   return {
-    ...(key==='zc6'?{edition:chinaEditions.includes(value.edition)||['ts13','gt13','ts15'].includes(value.edition)?value.edition:'cn13'}:{}),
+    edition:zd?(value.edition==='cn26yellow'?'cn26yellow':'stock')
+      :(chinaEditions.includes(value.edition)?value.edition:'cn13'),
     caliper:caliperColors.includes(value.caliper)?value.caliper:'stock',
     mirror:has(finishes,value.mirror)?value.mirror:'body',
     fin:zd&&(value.fin==='off'||has(finishes,value.fin))?value.fin:'body',
@@ -220,14 +220,29 @@ export function installTrim(root,key,paint){
   const updateGear=installRunningGear(root,key);
   const early=key==='zc6'&&parts.rims.length===2&&parts.aerial.length===2&&parts.fender.length===1;
   const scripts=parts.script.map(m=>({mesh:m,original:m.material.color.clone()}));
-  let front,rear,rims,ts,china,standard;
+  // The 18-inch ten-spoke wheels stay on the car. Only the alloy finish
+  // changes on the STI Sport limited edition, leaving caps and tyres alone.
+  const stockAlloys=[...new Set(parts.rims.map(mesh=>mesh.material))].map(material=>({
+    material,color:material.color.clone(),roughness:material.roughness
+  }));
+  let front,rear,rims,china,standard;
   function render(value){
     const t=trimOptions(key,value);
-    const edition=early?t.edition:'stock';
-    const cn=chinaEditions.includes(edition);
-    const tuned=!cn&&edition!=='stock',late=edition==='ts15';
-    const yellow=edition==='cn17yellow';
+    const edition=t.edition;
+    const cn=early&&chinaEditions.includes(edition);
+    const limited=key==='zd8'&&edition==='cn26yellow';
+    const yellow=limited||edition==='cn17yellow';
     const revised=cn&&edition!=='cn13'&&edition!=='cn15';
+    // Apply the package to a normalized copy so deselecting it restores
+    // personal wheels, badges and antenna even after reloading the page.
+    if(limited){
+      t.fin='black';t.badge='both';t.wheel='stock';
+    }
+    for(const {material,color,roughness} of stockAlloys){
+      if(limited)material.color.set('#22262c');
+      else material.color.copy(color);
+      material.roughness=limited ? .40 : roughness;
+    }
     if(cn&&!china){
       china=createChinaExterior(extras,paint);
       standard=wheelSet(key,true);
@@ -247,19 +262,10 @@ export function installTrim(root,key,paint){
       if(yellow)mesh.material.color.set('#13161b');
       else mesh.material.color.copy(original);
     }
-    if(tuned&&!ts){
-      ts=createTsExterior(emblem);
-      extras.add(ts);
-    }
-    if(ts){
-      ts.visible=tuned;
-      ts.getObjectByName('gt-wing').visible=edition==='gt13';
-      ts.getObjectByName('ts-2015').visible=late;
-    }
-    for(const m of parts.aerial)m.visible=cn?edition==='cn13':!late;
-    updateGear(t.caliper,edition);
-    if(yellow||(late&&t.mirror==='body'))t.mirror='black';
-    t.fender=late||revised?'black':tuned?'silver':'body';
+    for(const m of parts.aerial)m.visible=!cn||edition==='cn13';
+    updateGear(t.caliper);
+    if(yellow)t.mirror='black';
+    t.fender=revised?'black':'body';
     for(const part of ['mirror','fin','fender'])for(const mesh of parts[part]){
       mesh.visible=t[part]!=='off';
       if(!mesh.visible)continue;
@@ -272,8 +278,8 @@ export function installTrim(root,key,paint){
       }
     }
     for(const mesh of parts.mount)mesh.visible=t.fin!=='off';
-    const wheelColor=tuned?(edition==='ts13'?'silver':'black'):t.wheel;
-    const useWheel=tuned||(wheelColor!=='stock'&&parts.rims.length===3&&parts.caps.length===3);
+    const wheelColor=t.wheel;
+    const useWheel=wheelColor!=='stock'&&parts.rims.length===3&&parts.caps.length===3;
     if(useWheel&&!rims){rims=wheelSet(key);extras.add(rims.group);}
     if(rims){
       rims.group.visible=useWheel;

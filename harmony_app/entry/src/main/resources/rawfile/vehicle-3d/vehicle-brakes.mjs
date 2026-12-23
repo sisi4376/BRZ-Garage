@@ -142,21 +142,6 @@ export function brakeSet(key){
   const materials={caliper,steel:rotorMaterial(),
     hardware:new T.MeshStandardMaterial({metalness:.59,roughness:.38,vertexColors:true})};
   const front=assembly(true,materials),rear=assembly(false,materials);
-  const corners=[];
-  let drilled;
-  // Shared dark recesses with a small bright chamfer on the 2015 tS rotor face.
-  function drillPattern(){
-    const items=[];
-    for(let n=0;n<16;n++)for(let j=0;j<4;j++){
-      const a=n*Math.PI/8+j*.052,r=103+j*15;
-      const x=r*Math.cos(a),y=r*Math.sin(a);
-      items.push([new T.CircleGeometry(3.2,10).translate(x,y,-91.62),'#171b20'],
-        [new T.RingGeometry(3.2,3.8,10).translate(x,y,-91.6),'#c2c8cc']);
-    }
-    const group=new T.Group();
-    batch(group,'drilled-face',items,materials.hardware);
-    return group.children[0];
-  }
   return {
     add(wheel,sign,z){
       const brake=(z>0?front:rear).clone();
@@ -164,18 +149,8 @@ export function brakeSet(key){
       brake.scale.set(.001*radius,.001*radius,.001);
       brake.rotation.z=(sign*z<0)===(key==='zd8')?0:Math.PI;
       wheel.add(brake);
-      if(key==='zc6')corners.push({brake,front:z>0});
     },
-    paint(color,edition){
-      if(edition==='ts15'&&!drilled){
-        drilled=drillPattern();
-        for(const corner of corners)corner.brake.add(drilled.clone());
-      }
-      for(const {brake,front} of corners){
-        const radius=(edition==='stock'?.0009:.001)*(front?1:.94);
-        brake.scale.set(radius,radius,.001);
-        if(drilled)brake.getObjectByName('drilled-face').visible=edition==='ts15';
-      }
+    paint(color){
       caliper.color.set(color==='stock'?(key==='zd8'?'#bc1513':'#85898d'):color);
     }
   };

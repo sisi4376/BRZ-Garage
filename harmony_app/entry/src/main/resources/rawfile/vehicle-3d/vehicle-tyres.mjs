@@ -57,7 +57,7 @@ function tyreGeometry({bead,radius,steps=144}){
 
 // A single height field supplies the curved transverse slots, sipes and cast
 // sidewall markings. Bake it once to albedo and tangent normals for all 4 wheels.
-function rubber(key,ts=false){
+function rubber(key){
   const material=new T.MeshStandardMaterial({color:'#303338',roughness:.81});
   if(typeof document==='undefined')return material;
   const w=2048,h=512,canvas=document.createElement('canvas');
@@ -106,7 +106,7 @@ function rubber(key,ts=false){
     c.textAlign='center';c.textBaseline='middle';c.fillText(label,0,0);c.restore();
   }
   for(const x of [0,1024]){
-    lettering(x+508,ts?'225/40 ZR18':key==='zd8'?'215/40 R18':'205/55 R16',24);
+    lettering(x+508,key==='zd8'?'215/40 R18':'205/55 R16',24);
     lettering(x+807,'TUBELESS',14);
     lettering(x+212,'RADIAL',15);
     for(let j=0;j<14;j++)cut(x+45+j*5,36,5,13,0,2,'#ababab');
@@ -163,21 +163,5 @@ export function installRunningGear(root,key){
   }
   for(const mesh of [original,...replaced])mesh.visible=false;
   root.add(group);
-  // A second, shared tyre set keeps the same contact patch and axle heights
-  // while the larger rim needs a lower shoulder and its own sidewall markings.
-  let lowProfile;
-  return (color,edition='stock')=>{
-    const ts=['ts13','gt13','ts15'].includes(edition);
-    brakes.paint(color,ts?edition:'stock');
-    if(key!=='zc6')return;
-    if(ts&&!lowProfile){
-      lowProfile=new T.Mesh(tyreGeometry({...car,bead:.249,steps:144}),rubber(key,true));
-      lowProfile.name='ts-tyre';
-      for(const corner of group.children)corner.add(lowProfile.clone());
-    }
-    if(lowProfile)for(const corner of group.children){
-      corner.getObjectByName('tyre').visible=!ts;
-      corner.getObjectByName('ts-tyre').visible=ts;
-    }
-  };
+  return color=>brakes.paint(color);
 }

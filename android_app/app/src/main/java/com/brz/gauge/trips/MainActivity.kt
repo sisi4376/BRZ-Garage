@@ -4349,14 +4349,16 @@ class MainActivity : Activity() {
         val trim = runCatching { org.json.JSONObject(prefs.getString(trimKey, "{}") ?: "{}") }.getOrDefault(org.json.JSONObject())
         val zd8 = model.bodyName == "ZD8"
         val panel = column()
-        val sections = if (zd8) listOf("车漆", "外饰", "STI 配件") else listOf("车漆", "外饰", "版本")
-        val china = listOf("2013 款" to "cn13", "2015 款" to "cn15",
+        val sections = listOf("车漆", "外饰", "版本")
+        val china = if (zd8) listOf("自选外观" to "stock", "锋芒限量版" to "cn26yellow")
+        else listOf("2013 款" to "cn13", "2015 款" to "cn15",
             "2017 type-S" to "cn17s", "2017 type-RS" to "cn17rs",
             "2017 黄色特装版" to "cn17yellow", "2020 type-RS" to "cn20rs")
-        val japan = listOf("2013 tS" to "ts13", "tS GT PACKAGE" to "gt13", "2015 tS" to "ts15")
-        if (!zd8 && (china + japan).none { it.second == trim.optString("edition") }) {
-            trim.put("edition", "cn13")
+        if (china.none { it.second == trim.optString("edition") }) {
+            trim.put("edition", china.first().second)
         }
+        fun yellowEdition() = trim.optString("edition") == (if (zd8) "cn26yellow" else "cn17yellow")
+        val editionName = if (zd8) "锋芒限量版" else "黄色特装版"
         val tabs = LinearLayout(this)
         add(body, tabs, 14)
         add(body, panel)
@@ -4364,12 +4366,11 @@ class MainActivity : Activity() {
             prefs.edit().putString(trimKey, trim.toString()).apply()
             homeVehicleHero?.refreshAppearance()
         }
-        val editionButtons = mutableListOf<Pair<TextView, String>>()
-        fun options(panel: LinearLayout, title: String, key: String, choices: List<Pair<String, String>>, columns: Int) {
+        fun options(panel: LinearLayout, title: String, key: String, choices: List<Pair<String, String>>, columns: Int, changed: (() -> Unit)? = null) {
             val group = card(panel, title)
             val paint = key == "color" || key == "finish"
             val field = "${model.bodyName}_$key"
-            val buttons = if (key == "edition") editionButtons else mutableListOf<Pair<TextView, String>>()
+            val buttons = mutableListOf<Pair<TextView, String>>()
             fun mark(current: String) {
                 buttons.forEach { (chip, value) ->
                     chip.isSelected = current.equals(value, true)
@@ -4404,6 +4405,7 @@ class MainActivity : Activity() {
                                 saveTrim()
                             }
                             mark(value)
+                            changed?.invoke()
                         }
                     }
                     buttons.add(chip to value)
@@ -4417,7 +4419,6 @@ class MainActivity : Activity() {
             mark(selected ?: choices.first().second)
         }
         fun section(index: Int) {
-            editionButtons.clear()
             panel.removeAllViews()
             for (i in sections.indices) {
                 val tab = tabs.getChildAt(i) as TextView
@@ -4426,12 +4427,12 @@ class MainActivity : Activity() {
                 tab.background = rounded(if (tab.isSelected) Color.rgb(31, 47, 68) else Color.TRANSPARENT, 15)
             }
             if (index == 0) {
-                if (!zd8 && trim.optString("edition") == "cn17yellow") {
+                if (yellowEdition()) {
                     settingsListGroup(panel, listOf(settingsListRow(SettingsIconView.Icon.VEHICLE,
-                        "黄色特装版", "专属亮黄色车漆 · 黑色镜壳", bookkeepingFuel,
+                        editionName, if (zd8) "竞速黄 · STI Sport" else "专属亮黄色车漆", bookkeepingFuel,
                         value = "切换版本", action = { section(2) })))
                 } else {
-                    options(panel, "车身颜色", "color", if (zd8) colors else colors + ("日出黄" to "#ffd025"), 3)
+                    options(panel, "车身颜色", "color", colors + (if (zd8) "竞速黄" to "#ffd442" else "亮黄色" to "#ffd025"), 3)
                 }
                 options(panel, "漆面质感", "finish", listOf("亮面" to "gloss", "哑光" to "satin"), 2)
                 return
@@ -4455,20 +4456,26 @@ class MainActivity : Activity() {
                         "竞速蓝" to "#165cc7", "钛银" to "#a4adb6", "炭黑" to "#25292f",
                     ), 3)
                 val shades = listOf("亮黑" to "black", "冰银" to "silver", "樱桃红" to "red")
-                if (!zd8 && trim.optString("edition") == "cn17yellow") {
+                if (yellowEdition()) {
                     settingsListGroup(panel, listOf(settingsListRow(SettingsIconView.Icon.VEHICLE,
-                        "黑色镜壳", "黄色特装版专属搭配", bookkeepingFuel,
+                        "黑色镜壳与鲨鱼鳍", editionName, bookkeepingFuel,
                         value = "切换版本", action = { section(2) })))
                 } else if (part("mirror", "改色后视镜壳", if (zd8) "拆下后随车身颜色" else "关闭后随版本",
                     "body", "body", "black")) {
                     options(panel, "镜壳颜色", "mirror", shades, 3)
                 }
-                if (zd8 && part("fin", "鲨鱼鳍天线", "拆下后保留平整车顶", "body", "off", "body"))
+                if (zd8 && !yellowEdition() && part("fin", "鲨鱼鳍天线", "拆下后保留平整车顶", "body", "off", "body"))
                     options(panel, "天线颜色", "fin", listOf("随车身" to "body") + shades, 4)
             } else if (!zd8) {
                 options(panel, "中国大陆 · ZC6", "edition", china, 2)
-                options(panel, "日规 tS", "edition", japan, 2)
             } else {
+                options(panel, "中国大陆 · ZD8", "edition", china, 2) { section(index) }
+                if (yellowEdition()) {
+                    settingsListGroup(panel, listOf(settingsListRow(SettingsIconView.Icon.VEHICLE,
+                        "2026 STI Sport · 锋芒限量版", "竞速黄 · 黑色 18 英寸轮毂 · 黑色 BRZ 尾标",
+                        bookkeepingFuel, value = "车漆", action = { section(0) })))
+                    return
+                }
                 fun badge(key: String, title: String, detail: String) = settingsSwitchRow(
                     SettingsIconView.Icon.VEHICLE, title, detail, bookkeepingFuel, trim.optString(key) == "on"
                 ) { enabled ->
@@ -4482,7 +4489,7 @@ class MainActivity : Activity() {
                 if (part("wheel", "type RS 轮毂", "18 英寸 · 15 辐，拆下后恢复原车轮毂", "stock", "stock", "black"))
                     options(panel, "轮毂颜色", "wheel", listOf("亮黑" to "black", "枪灰" to "gunmetal", "银色" to "silver"), 3)
             }
-            if (zd8) {
+            if (zd8 && !yellowEdition()) {
                 val presets = card(panel, "快速搭配 · 保留车漆和卡钳颜色")
                 val row = LinearLayout(this)
                 listOf("原车", "STI Sport", "type RS").forEachIndexed { i, name ->

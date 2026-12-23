@@ -1399,7 +1399,8 @@ struct Index {
     if(key==='tab')return this.appearanceTab;
     if(key==='edition'){
       const selected=this.trimData()['edition'];
-      return ['cn13','cn15','cn17s','cn17rs','cn17yellow','cn20rs','ts13','gt13','ts15'].includes(selected)?selected:'cn13';
+      if(this.model()==='ZD8')return selected==='cn26yellow'?selected:'stock';
+      return ['cn13','cn15','cn17s','cn17rs','cn17yellow','cn20rs'].includes(selected)?selected:'cn13';
     }
     if(key!=='color'&&key!=='finish'){
       return this.trimData()[key]||(key==='mirror'||key==='fin'?'body':(key==='wheel'||key==='caliper')?'stock':'off');
@@ -1442,6 +1443,9 @@ struct Index {
       this.paintChoice(key,'樱桃红','red')
     }.width('100%').padding({bottom:12})
   }
+  private yellowEdition(): boolean {
+    return this.paintValue('edition')===(this.model()==='ZD8'?'cn26yellow':'cn17yellow');
+  }
   @Builder private trimSettings(){
     if(this.appearanceTab==='exterior'){
       Column(){
@@ -1459,14 +1463,14 @@ struct Index {
             this.paintChoice('caliper','炭黑','#25292f')
           }.width('100%').padding({bottom:12})
         }
-        if(this.model()==='ZC6'&&this.paintValue('edition')==='cn17yellow'){
-          this.listRow('vehicle','黑色镜壳','黄色特装版专属搭配',COLORS[0],()=>this.setPaint('tab','sti'),'切换版本')
+        if(this.yellowEdition()){
+          this.listRow('vehicle','黑色镜壳与鲨鱼鳍',this.model()==='ZD8'?'锋芒限量版':'黄色特装版',COLORS[0],()=>this.setPaint('tab','sti'),'切换版本')
         }else{
           this.switchRow('vehicle','改色后视镜壳',this.model()==='ZD8'?'拆下后随车身颜色':'关闭后随版本',COLORS[0],()=>this.paintValue('mirror')!=='body',
             (v:boolean)=>this.toggleTrim('mirror',v,'body','black'))
           if(this.paintValue('mirror')!=='body'){this.trimShade('mirror')}
         }
-        if(this.model()==='ZD8'){
+        if(this.model()==='ZD8'&&!this.yellowEdition()){
           this.switchRow('vehicle','鲨鱼鳍天线','拆下后保留平整车顶',COLORS[0],()=>this.paintValue('fin')!=='off',
             (v:boolean)=>this.toggleTrim('fin',v,'off','body'))
           if(this.paintValue('fin')!=='off'){this.trimShade('fin')}
@@ -1488,34 +1492,37 @@ struct Index {
           this.paintChoice('edition','2020 type-RS','cn20rs')
         }.width('100%')
       }.alignItems(HorizontalAlign.Start).width('100%').padding(14).backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
+    }else{
       Column({space:8}){
-        Text('日规 tS').fontSize(15).fontColor(INK).fontWeight(FontWeight.Medium)
+        Text('中国大陆 · ZD8').fontSize(15).fontColor(INK).fontWeight(FontWeight.Medium)
         Row({space:6}){
-          this.paintChoice('edition','2013 tS','ts13')
-          this.paintChoice('edition','tS GT PACKAGE','gt13')
-        }.width('100%')
-        Row({space:6}){
-          this.paintChoice('edition','2015 tS','ts15')
+          this.paintChoice('edition','自选外观','stock')
+          this.paintChoice('edition','锋芒限量版','cn26yellow')
         }.width('100%')
       }.alignItems(HorizontalAlign.Start).width('100%').padding(14).backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
-    }else{
-      Column(){
-        this.switchRow('vehicle','前格栅 STI 标识','安装在前格栅一侧',COLORS[0],()=>this.paintValue('front')==='on',
-          (v:boolean)=>this.setPaint('front',v?'on':'off'))
-        this.switchRow('vehicle','车尾 STI 标识','拆下后恢复 SUBARU 字标',COLORS[0],()=>this.paintValue('rear')==='on',
-          (v:boolean)=>this.setPaint('rear',v?'on':'off'))
-        this.switchRow('vehicle','type RS 轮毂','18 英寸 · 15 辐，拆下后恢复原车轮毂',COLORS[0],()=>this.paintValue('wheel')!=='stock',
-          (v:boolean)=>this.toggleTrim('wheel',v,'stock','black'))
-        if(this.paintValue('wheel')!=='stock'){
-          Row({space:6}){
-            this.paintChoice('wheel','亮黑','black')
-            this.paintChoice('wheel','枪灰','gunmetal')
-            this.paintChoice('wheel','银色','silver')
-          }.width('100%').padding({bottom:12})
-        }
-      }.width('100%').padding({left:12,right:12}).backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
+      if(this.yellowEdition()){
+        Column(){
+          this.listRow('vehicle','2026 STI Sport · 锋芒限量版','竞速黄 · 黑色 18 英寸轮毂 · 黑色 BRZ 尾标',COLORS[0],()=>this.setPaint('tab','paint'),'车漆')
+        }.width('100%').padding({left:12,right:12}).backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
+      }else{
+        Column(){
+          this.switchRow('vehicle','前格栅 STI 标识','安装在前格栅一侧',COLORS[0],()=>this.paintValue('front')==='on',
+            (v:boolean)=>this.setPaint('front',v?'on':'off'))
+          this.switchRow('vehicle','车尾 STI 标识','拆下后恢复 SUBARU 字标',COLORS[0],()=>this.paintValue('rear')==='on',
+            (v:boolean)=>this.setPaint('rear',v?'on':'off'))
+          this.switchRow('vehicle','type RS 轮毂','18 英寸 · 15 辐，拆下后恢复原车轮毂',COLORS[0],()=>this.paintValue('wheel')!=='stock',
+            (v:boolean)=>this.toggleTrim('wheel',v,'stock','black'))
+          if(this.paintValue('wheel')!=='stock'){
+            Row({space:6}){
+              this.paintChoice('wheel','亮黑','black')
+              this.paintChoice('wheel','枪灰','gunmetal')
+              this.paintChoice('wheel','银色','silver')
+            }.width('100%').padding({bottom:12})
+          }
+        }.width('100%').padding({left:12,right:12}).backgroundColor('#FFFFFF').borderRadius(22).margin({top:12})
+      }
     }
-    if(this.model()==='ZD8'){
+    if(this.model()==='ZD8'&&!this.yellowEdition()){
       Column({space:8}){
         Text('快速搭配 · 保留车漆和卡钳颜色').fontSize(13).fontColor(MUTED)
         Row({space:6}){
@@ -1542,12 +1549,12 @@ struct Index {
     Row({space:6}){
       this.paintChoice('tab','车漆','paint')
       this.paintChoice('tab','外饰','exterior')
-      this.paintChoice('tab',this.model()==='ZD8'?'STI 配件':'版本','sti')
+      this.paintChoice('tab','版本','sti')
     }.width('100%').margin({top:12})
     if(this.appearanceTab==='paint'){
       Column({space:8}){
-        if(this.model()==='ZC6'&&this.paintValue('edition')==='cn17yellow'){
-          this.listRow('vehicle','黄色特装版','专属亮黄色车漆 · 黑色镜壳',COLORS[0],()=>this.setPaint('tab','sti'),'切换版本')
+        if(this.yellowEdition()){
+          this.listRow('vehicle',this.model()==='ZD8'?'锋芒限量版':'黄色特装版',this.model()==='ZD8'?'竞速黄 · STI Sport':'专属亮黄色车漆',COLORS[0],()=>this.setPaint('tab','sti'),'切换版本')
         }else{
           Text('车身颜色').fontSize(15).fontColor(INK).fontWeight(FontWeight.Medium)
           Row({space:6}){
@@ -1560,9 +1567,7 @@ struct Index {
             this.paintChoice('color','曜石黑','#141a22')
             this.paintChoice('color','冰银','#a4b1bf')
           }.width('100%')
-          if(this.model()==='ZC6'){
-            Row(){this.paintChoice('color','日出黄','#ffd025')}.width('100%')
-          }
+          Row(){this.paintChoice('color',this.model()==='ZD8'?'竞速黄':'亮黄色',this.model()==='ZD8'?'#ffd442':'#ffd025')}.width('100%')
         }
         Text('漆面质感').fontSize(15).fontColor(INK).fontWeight(FontWeight.Medium).margin({top:8})
         Row({space:6}){

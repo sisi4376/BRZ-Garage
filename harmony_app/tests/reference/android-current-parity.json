@@ -1,9 +1,9 @@
 {
-  "android": "4.7.1",
-  "harmony": "0.6.24",
+  "android": "4.7.2-cn.1",
+  "harmony": "0.6.25",
   "firmware": "4.1.8-beta.1",
   "files": {
-    "android_app/app/build.gradle.kts": "92edb246c014f744f2eafe3fafe7e212261cbea025356e72516a049afa9fa77c",
+    "android_app/app/build.gradle.kts": "ec43c433b84c29a4178c78a5122b6b3df38e9ae66e216e740002672a4784d58d",
     "android_app/app/src/main/assets/firmware/latest.json": "adf3aa685a67d6023f888e17d41ca75934fdc69ebd3ba7d91812a7a1247cd8d2",
     "android_app/app/src/main/assets/gauge-pages/index.html": "a879f055a75ccce0a5fbfcab8280168bbe0608f6ff9ebd7589ee250c51311306",
     "android_app/app/src/main/assets/gauge-pages/lvgl-0.png": "8c8c66bf52b15497128c3deb9010b30443e1cdb67c34f7388460a1a0d0b73515",
@@ -60,7 +60,7 @@
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlateGenerator.kt": "33362feb6f435ae372c92fb15e1f5b056436f93c3824520c413cfcc37893cb44",
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlateGeneratorActivity.kt": "2414f1b14e2f705162080a2c321b46ae74c577129e480a225e36fd4e70682d4f",
     "android_app/app/src/main/java/com/brz/gauge/trips/LicensePlatePreviewView.kt": "327366518d54c6e482d4df5b134011f49624ed1f6780b12699da49cd0a3f75a1",
-    "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt": "8ee0e2bd397ec29829bb604bfef71396e491fd0cba1cfc6d7bd29d2f9109be73",
+    "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt": "4e6686e72c7bb21b52e2d3794cc4aa4ea28f044eea3e07bfcafdb831fd16f5ef",
     "android_app/app/src/main/java/com/brz/gauge/trips/MaintenanceSchedule.kt": "3160ab6c656393f6d810738552bef5c643c790f72b7eafc15363ca5415db6ca0",
     "android_app/app/src/main/java/com/brz/gauge/trips/MileageEstimator.kt": "b175c44caaae8c5bc2388ac661c60ed34bffd714b291b41657183e5b29dbf47f",
     "android_app/app/src/main/java/com/brz/gauge/trips/NotificationPreferences.kt": "ebcd50da440436aceb6b6755589537e919cb1fac150cfbaa875f455ac475d4b3",
@@ -222,6 +222,14 @@
     "scope": "Android 4.7.1 (227) and HarmonyOS 0.6.24 (624)",
     "changes": [
       "Only version identifiers change from 4.7.1-cn.9 and 0.6.23. Both packages retain the shared ZC6 and ZD8 renderer, vehicle settings and the 4.1.8-beta.1 firmware."
+    ]
+  },
+  "mainlandEditionReview": {
+    "scope": "Android 4.7.2-cn.1 (228) and HarmonyOS 0.6.25 (625)",
+    "changes": [
+      "Both apps limit ZC6 to the six China-market variants and normalize unsupported editions to 2013. The 2017 yellow car uses a black antenna.",
+      "ZD8 supports custom trim and the 2026 STI Sport yellow limited edition. Switching back restores the saved paint, wheels, badges, antenna and mirrors.",
+      "Both apps use the same per-color material settings and lighting. The Japan-market trim module is omitted from both bundles."
     ]
   }
 }
