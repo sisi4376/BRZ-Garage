@@ -1,7 +1,7 @@
 // Settings Page
 // Configure: default boot page, vehicle, UI theme and screen brightness.
 // Theme selection is saved and applied on reboot (esp_restart).
-// Swipe down (LV_DIR_BOTTOM) opens the multi-gauge page (see ui_event_settings_background).
+// Swipe down opens the multi-gauge page only on builds with multi-gauge enabled.
 
 #include "../ui.h"
 #include <stdio.h>
@@ -41,9 +41,6 @@ static lv_obj_t *s_roller_vehicle = NULL;
 static lv_obj_t *s_roller_theme = NULL;
 static lv_obj_t *s_slider_bright = NULL;
 static lv_obj_t *s_label_bright_val = NULL;
-static lv_obj_t *s_btn_rc = NULL;
-static lv_obj_t *s_label_rc = NULL;
-static bool s_rc_enabled = false;
 #if TRIP_MERGE_TIMEOUT_EDITABLE
 static lv_obj_t *s_label_trip_gap = NULL;
 static uint16_t s_trip_gap_min = TRIP_MERGE_TIMEOUT_LOCKED_MIN;
@@ -121,19 +118,6 @@ static void on_bright_slider_change(lv_event_t *e)
     cfg.brightness_day = (uint8_t)val;
     nvs_cfg_set(&cfg);
     gauge_display_set_brightness((uint8_t)val);
-}
-
-static void on_rc_toggle(lv_event_t *e)
-{
-    (void)e;
-    s_rc_enabled = !s_rc_enabled;
-    lv_label_set_text(s_label_rc, s_rc_enabled ? "ON" : "OFF");
-    lv_obj_set_style_text_color(s_label_rc,
-        s_rc_enabled ? lv_color_hex(0x00CC66) : lv_color_hex(0x888888),
-        LV_PART_MAIN);
-    nvs_user_cfg_t cfg = *nvs_cfg_get();
-    cfg.rc_enabled = s_rc_enabled ? 1 : 0;
-    nvs_cfg_set(&cfg);
 }
 
 #if TRIP_MERGE_TIMEOUT_EDITABLE
@@ -318,12 +302,12 @@ void ui_ScreenPageSettings_screen_init(void)
     lv_label_set_text(label_trip_gap, "TRIP GAP");
     lv_obj_set_style_text_font(label_trip_gap, &ui_font_FontTypoderSize16, LV_PART_MAIN);
     lv_obj_set_style_text_color(label_trip_gap, ui_theme_color_lv(UI_COLOR_TEXT_SECONDARY), LV_PART_MAIN);
-    lv_obj_align(label_trip_gap, LV_ALIGN_CENTER, -55, 106);
+    lv_obj_align(label_trip_gap, LV_ALIGN_CENTER, -55, 122);
 
     lv_obj_t *btn_trip_gap = lv_btn_create(ui_ScreenPageSettings);
     lv_obj_set_style_clip_corner(btn_trip_gap, true, 0);
     lv_obj_set_size(btn_trip_gap, 96, 26);
-    lv_obj_align(btn_trip_gap, LV_ALIGN_CENTER, 68, 106);
+    lv_obj_align(btn_trip_gap, LV_ALIGN_CENTER, 68, 122);
     lv_obj_set_style_bg_color(btn_trip_gap, lv_color_hex(0x333333), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(btn_trip_gap, 255, LV_PART_MAIN);
     lv_obj_set_style_radius(btn_trip_gap, 13, LV_PART_MAIN);
@@ -343,34 +327,11 @@ void ui_ScreenPageSettings_screen_init(void)
     lv_obj_set_style_text_color(label_trip_gap_value, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
     lv_obj_center(label_trip_gap_value);
 
-    // ====== Row 6: RaceChrono Toggle ======
-    lv_obj_t *label_rc = lv_label_create(ui_ScreenPageSettings);
-    lv_label_set_text(label_rc, "RACECHRONO");
-    lv_obj_set_style_text_font(label_rc, &ui_font_FontTypoderSize16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(label_rc, ui_theme_color_lv(UI_COLOR_TEXT_SECONDARY), LV_PART_MAIN);
-    lv_obj_align(label_rc, LV_ALIGN_CENTER, -40, 136);   // label + button share one row to save height
-
-    s_rc_enabled = cfg->rc_enabled;
-    s_btn_rc = lv_btn_create(ui_ScreenPageSettings);
-    lv_obj_set_style_clip_corner(s_btn_rc, true, 0);
-    lv_obj_set_size(s_btn_rc, 60, 26);
-    lv_obj_align(s_btn_rc, LV_ALIGN_CENTER, 70, 136);
-    lv_obj_set_style_bg_color(s_btn_rc, s_rc_enabled ? lv_color_hex(0x00AA55) : lv_color_hex(0x333333), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_btn_rc, 255, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_btn_rc, 13, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_btn_rc, 2, LV_PART_MAIN);
-    s_label_rc = lv_label_create(s_btn_rc);
-    lv_label_set_text(s_label_rc, s_rc_enabled ? "ON" : "OFF");
-    lv_obj_set_style_text_font(s_label_rc, &ui_font_FontTypoderSize16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_label_rc, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
-    lv_obj_center(s_label_rc);
-    lv_obj_add_event_cb(s_btn_rc, on_rc_toggle, LV_EVENT_CLICKED, NULL);
-
 #if CONFIG_OBD_BOARD_AMOLED_175
     /* USB remains switchable on screen even when no computer can see it. */
     lv_obj_t *btn_usb = lv_btn_create(ui_ScreenPageSettings);
     lv_obj_set_size(btn_usb, 196, 30);
-    lv_obj_align(btn_usb, LV_ALIGN_CENTER, 0, 170);
+    lv_obj_align(btn_usb, LV_ALIGN_CENTER, 0, 164);
     lv_obj_set_style_bg_color(btn_usb, lv_color_hex(0x333333), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(btn_usb, 255, LV_PART_MAIN);
     lv_obj_set_style_radius(btn_usb, 15, LV_PART_MAIN);
@@ -388,15 +349,18 @@ void ui_ScreenPageSettings_screen_init(void)
 
     // ====== Hint ======
     lv_obj_t *hint = lv_label_create(ui_ScreenPageSettings);
+#if MULTIGAUGE_ENABLED
     lv_label_set_text(hint, "Boot / rotation: next power-on\nDown: multi-gauge | L/R: back");
+#else
+    lv_label_set_text(hint, "Boot / rotation: next power-on\nL/R: back");
+#endif
     lv_obj_set_style_text_font(hint, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, lv_color_hex(0x555555), LV_PART_MAIN);
     lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 #if CONFIG_OBD_BOARD_AMOLED_175
-    lv_label_set_text(hint, "Down: multi-gauge");
-    lv_obj_align(hint, LV_ALIGN_CENTER, 0, 199);
+    lv_obj_align(hint, LV_ALIGN_CENTER, 0, 196);
 #else
-    lv_obj_align(hint, LV_ALIGN_CENTER, 0, 164);
+    lv_obj_align(hint, LV_ALIGN_CENTER, 0, 152);
 #endif
 
     // Events - swipe to go back / down to multi-gauge

@@ -1,6 +1,6 @@
 # USB data switch (AMOLED 1.75 / 1.75-B / 1.75-G)
 
-The gauge SETTINGS page contains a USB button below RACECHRONO:
+The gauge SETTINGS page contains a USB button below TRIP GAP.
 
 - `USB DATA: ON`: normal USB Serial/JTAG connection for a computer.
 - `USB: POWER ONLY`: disable the USB data pads and D+ attachment pull-up;

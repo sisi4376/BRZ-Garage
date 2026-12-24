@@ -13,6 +13,11 @@ def typedef(source, name):
 
 
 class GaugeBootSettingsTest(unittest.TestCase):
+    def test_settings_page_does_not_expose_or_change_racechrono(self):
+        page = (ROOT / 'main/export_path/screens/ui_ScreenPageSettings.c').read_text(encoding='utf8')
+        self.assertNotIn('RACECHRONO', page.upper())
+        self.assertNotIn('rc_enabled', page)
+
     def test_firmware_settings_snapshot_v3(self):
         source = (ROOT / 'main/bsp_obd_dsp/racechrono_ble_diy.c').read_text(encoding='utf8')
         header = (ROOT / 'main/bsp_obd_dsp/nvs_storage.h').read_text(encoding='utf8')
@@ -38,14 +43,17 @@ int main(void) {
     cfg.refuel_detect_threshold_ml = 10000; cfg.brightness_day = 75;
     for (unsigned page = 0; page < GAUGE_PAGE_ID_LIMIT; page++) for (unsigned rotation = 0; rotation <= 3; rotation++) {
         cfg.default_page = page; cfg.default_orientation = rotation;
+        cfg.rc_enabled = rotation & 1; // Both saved states remain readable by phone clients.
         uint8_t *b = s_gauge_settings_value;
         assert(build_gauge_settings_wire(b, true) == 108);
         assert(b[0] == 3 && b[1] == 63 && b[2] == 108 && b[3] == 0);
         assert(b[6] == page && b[7] == 75 && b[104] == rotation && b[105] == 0);
+        assert(b[14] == cfg.rc_enabled);
         assert((b[102] | b[103] << 8) == 10000);
         assert((b[106] | b[107] << 8) == trip_crc16(b, 106));
         assert(build_gauge_settings_wire(b, false) == 108);
         assert(b[1] == 47 && b[6] <= 8 && (page > 8 || b[6] == page));
+        assert(b[14] == cfg.rc_enabled);
         assert((b[106] | b[107] << 8) == trip_crc16(b, 106));
     }
     return 0;
