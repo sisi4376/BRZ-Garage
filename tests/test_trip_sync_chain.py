@@ -64,7 +64,8 @@ static uint32_t s_trip_request_after_id, s_trip_highest_sent_id;
     source += '\n' + '\n'.join(function(ble, n) for n in (
         'put_le16', 'put_le32', 'put_le64', 'trip_crc16', 'build_trip_meta_wire', 'build_trip_data_wire'))
     source += r'''
-static bool s_fuel_dirty, s_refuel_dirty;
+static bool s_fuel_dirty, s_refuel_dirty, s_custom_trip_dirty;
+static int s_custom_trip_save_mux = 2;
 static trip_sync_store_t s_trip_sync_save_copy, persisted_sync;
 // Unrelated stores are inert: this test faults the trip-queue checkpoint only.
 static int s_refuel, s_refuel_save_copy;
@@ -90,6 +91,13 @@ static esp_err_t save_blob(const char *ns, const char *key, const void *data, si
 }
 '''
     source += '\n' + function(storage, 'nvs_fuel_save')
+    source += r'''
+#undef xSemaphoreTake
+static bool busy;
+static bool take_lock(int lock) { return lock != s_custom_trip_save_mux || !busy; }
+#define xSemaphoreTake(a,b) take_lock(a)
+'''
+    source += '\n' + function(storage, 'nvs_ota_checkpoint_clean')
     source += r'''
 int main(int argc, char **argv) {
     assert(argc == 2);
@@ -135,14 +143,21 @@ int main(int argc, char **argv) {
     // A failed flash write must preserve the queue for the next checkpoint.
     fail_sync = true;
     assert(nvs_fuel_save() != ESP_OK && s_trip_sync_dirty);
+    assert(!nvs_ota_checkpoint_clean());
     fail_sync = false;
     assert(nvs_fuel_save() == ESP_OK && !s_trip_sync_dirty && persisted_sync.count == 3);
     // A record arriving during I/O must remain dirty after that older snapshot.
     s_trip_sync_dirty = true;
     update_during_save = true;
     assert(nvs_fuel_save() == ESP_OK && s_trip_sync_dirty && persisted_sync.count == 3);
+    assert(!nvs_ota_checkpoint_clean());
     assert(s_trip_sync.count == 4);
     assert(nvs_fuel_save() == ESP_OK && !s_trip_sync_dirty && persisted_sync.count == 4);
+    assert(nvs_ota_checkpoint_clean());
+    busy = true; assert(!nvs_ota_checkpoint_clean()); busy = false;
+    s_fuel_dirty = true; assert(!nvs_ota_checkpoint_clean()); s_fuel_dirty = false;
+    s_custom_trip_dirty = true; assert(!nvs_ota_checkpoint_clean()); s_custom_trip_dirty = false;
+    s_refuel_dirty = true; assert(!nvs_ota_checkpoint_clean()); s_refuel_dirty = false;
     // Reload the committed queue and resume from the phone's durable cursor.
     memset(&s_trip_sync, 0, sizeof(s_trip_sync));
     s_trip_sync = persisted_sync;

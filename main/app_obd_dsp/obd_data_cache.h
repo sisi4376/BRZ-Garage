@@ -119,6 +119,8 @@ enGear calculate_gear(float rpm, float speed);
 bool vMileageDataStatisticTask(void);
 uint32_t obd_statistics_update_count(void);
 bool obd_statistics_is_healthy(void);
+// Task context only. Wait for a fresh, committed trip checkpoint.
+bool obd_ota_checkpoint(void);
 
 #ifdef __cplusplus
 }

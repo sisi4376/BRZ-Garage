@@ -206,8 +206,8 @@ static odometer_store_t s_odometer = {
 };
 /* Flash/NVS must not read its source from a small task stack or from PSRAM
  * while cache operations are in progress. A single internal-RAM staging
- * buffer keeps the periodic checkpoint deterministic. Only nvs_fuel_save()
- * uses it, and that function is called by the trip-statistics task. */
+ * buffer keeps checkpoints deterministic. Serialize all checkpoint writers
+ * with the existing custom-trip save lock, always before s_mux. */
 static trip_sync_store_t s_trip_sync_save_copy;
 static bool s_fuel_dirty;
 static bool s_trip_sync_dirty;
@@ -1530,6 +1530,8 @@ esp_err_t nvs_odometer_calibrate_x10_km(uint32_t odometer_x10_km)
 esp_err_t nvs_fuel_save(void)
 {
     if (!s_mux) return ESP_ERR_INVALID_STATE;
+    // UI, trip finalization and periodic/OTA saves share the staging buffers.
+    xSemaphoreTake(s_custom_trip_save_mux, portMAX_DELAY);
     fuel_store_t copy;
     bool save_fuel = false;
     bool save_sync = false;
@@ -1568,9 +1570,7 @@ esp_err_t nvs_fuel_save(void)
         refuel_err = save_blob(NS_CFG, KEY_REFUEL_HISTORY, &s_refuel_save_copy,
                                sizeof(s_refuel_save_copy));
     }
-    xSemaphoreTake(s_custom_trip_save_mux, portMAX_DELAY);
     custom_trip_err = custom_trip_flush_locked();
-    xSemaphoreGive(s_custom_trip_save_mux);
     if (fuel_err != ESP_OK || sync_err != ESP_OK || refuel_err != ESP_OK ||
         custom_trip_err != ESP_OK) {
         xSemaphoreTake(s_mux, portMAX_DELAY);
@@ -1579,10 +1579,24 @@ esp_err_t nvs_fuel_save(void)
         if (refuel_err != ESP_OK) s_refuel_dirty = true;
         xSemaphoreGive(s_mux);
     }
+    xSemaphoreGive(s_custom_trip_save_mux);
     if (fuel_err != ESP_OK) return fuel_err;
     if (sync_err != ESP_OK) return sync_err;
     if (refuel_err != ESP_OK) return refuel_err;
     return custom_trip_err;
+}
+
+bool nvs_ota_checkpoint_clean(void)
+{
+    // Dirty flags are cleared while a commit is in flight. Never treat an
+    // in-flight save as success, or clear a flag set during the flash write.
+    if (!s_mux || !s_custom_trip_save_mux || !xSemaphoreTake(s_custom_trip_save_mux, 0))
+        return false;
+    xSemaphoreTake(s_mux, portMAX_DELAY);
+    bool clean = !s_fuel_dirty && !s_trip_sync_dirty && !s_refuel_dirty && !s_custom_trip_dirty;
+    xSemaphoreGive(s_mux);
+    xSemaphoreGive(s_custom_trip_save_mux);
+    return clean;
 }
 
 uint64_t nvs_trip_phone_clock_epoch(void)

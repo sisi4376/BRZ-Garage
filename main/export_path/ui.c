@@ -24,6 +24,7 @@
 #include "app_obd_dsp/boot_block_player.h"
 #include "app_obd_dsp/boot_media_mount.h"
 #include "app_obd_dsp/ota_wifi_server.h"
+#include "app_obd_dsp/obd_data_cache.h"
 #include "esp_system.h"
 #include "esp_random.h"
 #include "esp_log.h"
@@ -1356,6 +1357,12 @@ void ui_event_easter_egg_background(lv_event_t * e)
 void ui_event_easter_egg_ota_button(lv_event_t *e)
 {
     (void)e;
+#ifdef ESP_PLATFORM
+    if (!obd_ota_checkpoint()) {
+        ESP_LOGE(TAG, "Trip checkpoint failed; OTA cancelled");
+        return;
+    }
+#endif
     _ui_screen_change(&ui_ScreenPageOTAMode, LV_SCR_LOAD_ANIM_FADE_ON, 300, 0, &ui_ScreenPageOTAMode_screen_init);
 }
 

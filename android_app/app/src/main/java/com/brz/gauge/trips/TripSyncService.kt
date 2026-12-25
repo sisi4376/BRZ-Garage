@@ -2017,6 +2017,10 @@ class TripSyncService : Service() {
             return
         }
         if (wifi.state.contains("error")) {
+            if (wifi.message == "trip checkpoint failed") {
+                failFirmwareUpdate("仪表未确认行程保存，已取消更新。请保持供电，待同步完成后重试。")
+                return
+            }
             if (wifi.message.equals("wifi start task unavailable", ignoreCase = true)) {
                 if (otaWifiWorkerRetries < 2 && connected && otaSessionActive) {
                     otaWifiWorkerRetries++

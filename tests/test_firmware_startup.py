@@ -153,6 +153,72 @@ static inline UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t) {(void)t;r
 #define xTaskCreate create
 '''})
 
+    def test_ota_fresh_trip_commit_and_timeout(self):
+        self.run_c(r'''
+#include <assert.h>
+#include <setjmp.h>
+#define TEST_OTA_CHECKPOINT 1
+#include "app_obd_dsp/vehicle_profiles.h"
+#include "freertos/FreeRTOS.h"
+static jmp_buf escape;
+static int steps, writes, failure, dirty, service = 1;
+TickType_t test_now;
+static const vehicle_profile_t profile={.name="ZD8",.gear_count=0};
+const vehicle_profile_t *vehicle_profile_get_active(void){return &profile;}
+float vehicle_profile_calc_constant(const vehicle_profile_t *p){(void)p;return 1;}
+void nvs_stat_update_speed(uint8_t s,uint32_t dt){(void)s;(void)dt;}
+void nvs_fuel_update(const fuel_sample_t *s,uint32_t dt){(void)s;(void)dt;}
+int nvs_fuel_save(void){writes++;return failure;}
+bool nvs_ota_checkpoint_clean(void){return !dirty;}
+static void delay(unsigned ticks);
+#include "app_obd_dsp/obd_data_cache.c"
+static void delay(unsigned ticks) {
+    if(ticks==200) {
+        if(steps++) longjmp(escape,1);
+        test_now+=ticks;return;
+    }
+    test_now+=ticks;
+    if(!service)return;
+    assert(!obd_ota_checkpoint()); // reject overlapping request
+    steps=0;
+    if(!setjmp(escape)) mileage_statistics_task(NULL);
+}
+int main(void) {
+    assert(obd_ota_checkpoint() && writes==1 && test_now<500);
+    failure=1;assert(!obd_ota_checkpoint() && writes==2);
+    failure=0;dirty=1;assert(!obd_ota_checkpoint() && writes==3);
+    dirty=0;service=0;test_now=UINT32_MAX-50;
+    assert(!obd_ota_checkpoint() && writes==3 && test_now<3000);
+    uint32_t stale = s_ota_ticket | SAVE_PENDING;
+    service=1;assert(obd_ota_checkpoint() && writes==4);
+    assert(!__atomic_compare_exchange_n(&s_ota_ticket,&stale,SAVE_OK,false,
+                                       __ATOMIC_RELEASE,__ATOMIC_RELAXED));
+    return 0;
+}
+''', {'freertos/task.h': r'''
+#pragma once
+#include "freertos/FreeRTOS.h"
+extern TickType_t test_now;
+static inline TickType_t xTaskGetTickCount(void) {return test_now;}
+static inline UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t) {(void)t;return 1024;}
+#define vTaskDelay delay
+#define xTaskCreate(...) 1
+'''})
+
+    def test_ota_save_precedes_handoff_and_flash(self):
+        app = ROOT / 'main/app_obd_dsp'
+        ble = (app / 'ota_update_ble.c').read_text(encoding='utf8')
+        start = function(ble, 'wifi_start_task')
+        self.assertLess(start.index('obd_ota_checkpoint()'), start.index('start_wifi_ota();'))
+        self.assertIn('ulTaskNotifyTake', start)
+        self.assertIn('trip checkpoint failed', ble)
+        legacy = function(ble, 'ota_begin_transfer')
+        self.assertLess(legacy.index('obd_ota_checkpoint()'), legacy.index('rs485_brake_temp_pause()'))
+        final = function(ble, 'ota_finalize_transfer')
+        self.assertLess(final.index('obd_ota_checkpoint()'), final.index('esp_ota_set_boot_partition('))
+        wifi = (app / 'ota_wifi_server.c').read_text(encoding='utf8')
+        self.assertLess(wifi.index('if (!obd_ota_checkpoint())'), wifi.index('xTaskCreate(firmware_install_task'))
+
     def test_ota_confirmation_requires_progress_and_fresh_heartbeat(self):
         source = (ROOT / 'main/app_main.c').read_text(encoding='utf-8')
         self.run_c(r'''

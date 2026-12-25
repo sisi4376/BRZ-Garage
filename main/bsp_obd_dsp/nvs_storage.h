@@ -217,6 +217,7 @@ nvs_stat_t nvs_stat_get_mileage(void);
 void nvs_fuel_update(const fuel_sample_t *sample, uint32_t dt_ms);
 void nvs_fuel_get_snapshot(nvs_fuel_snapshot_t *out);
 esp_err_t nvs_fuel_save(void);
+bool nvs_ota_checkpoint_clean(void);
 
 /* Observe the already-decoded fuel-level PID. This performs only bounded RAM
  * arithmetic under the existing statistics mutex; flash is saved later by

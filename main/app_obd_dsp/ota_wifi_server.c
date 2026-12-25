@@ -11,6 +11,7 @@
 //   and on stop merely restores the previous mode — leaving the ESP-NOW driver,
 //   peers and channel untouched.
 #include "ota_wifi_server.h"
+#include "obd_data_cache.h"
 
 #include <stdio.h>
 #include <stdatomic.h>
@@ -1001,6 +1002,14 @@ static esp_err_t firmware_handler(httpd_req_t *req)
     // that waits for this handler to return and for the final TCP response to be
     // acknowledged before it tears down the AP and starts flash work.
     if (atomic_exchange(&s_finishing, true)) return send_err(req, "OTA closing");
+    // Trip finalization can also run while the upload is in progress.
+    // Refuse installation before acknowledging the final HTTP request.
+    if (!obd_ota_checkpoint()) {
+        recv_reset();
+        notify_status(OTA_WIFI_STATE_ERROR, "trip checkpoint failed", expected_size, expected_size);
+        atomic_store(&s_finishing, false);
+        return send_err(req, "trip checkpoint failed");
+    }
     notify_status(OTA_WIFI_STATE_RECEIVING, "firmware installing", expected_size, expected_size);
     BaseType_t created = xTaskCreate(firmware_install_task, "ota_install",
                                      OTA_INSTALL_STACK_SIZE, NULL,

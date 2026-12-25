@@ -823,6 +823,33 @@ bool obd_statistics_is_healthy(void)
     return (TickType_t)(xTaskGetTickCount() - last) <= pdMS_TO_TICKS(2000);
 }
 
+// The WiFi hand-off worker uses a PSRAM stack. Keep NVS writes on the
+// internal stack of trip_stat. A timeout invalidates this particular ticket,
+// so a delayed completion cannot authorize a later OTA attempt.
+enum { SAVE_IDLE, SAVE_PENDING, SAVE_OK, SAVE_FAILED, SAVE_MASK = 3 };
+static uint32_t s_ota_ticket;
+
+bool obd_ota_checkpoint(void)
+{
+    uint32_t idle = __atomic_load_n(&s_ota_ticket, __ATOMIC_ACQUIRE);
+    if ((idle & SAVE_MASK) != SAVE_IDLE) return false;
+    uint32_t ticket = idle + 4u;
+    if (!__atomic_compare_exchange_n(&s_ota_ticket, &idle, ticket | SAVE_PENDING,
+                                     false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return false;
+    TickType_t start = xTaskGetTickCount();
+    while ((TickType_t)(xTaskGetTickCount() - start) < pdMS_TO_TICKS(3000)) {
+        uint32_t result = __atomic_load_n(&s_ota_ticket, __ATOMIC_ACQUIRE);
+        if (result != (ticket | SAVE_PENDING)) {
+            bool ok = result == (ticket | SAVE_OK) && nvs_ota_checkpoint_clean();
+            __atomic_store_n(&s_ota_ticket, ticket, __ATOMIC_RELEASE);
+            return ok;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10) + 1);
+    }
+    __atomic_store_n(&s_ota_ticket, ticket, __ATOMIC_RELEASE);
+    return false;
+}
+
 static void mileage_statistics_task(void* arg)
 {
     (void)arg;
@@ -863,8 +890,16 @@ static void mileage_statistics_task(void* arg)
         bool checkpoint_edge = stop_edge || rpm_zero_edge;
         bool periodic_due = now_ms - periodic_last_ms >= 60000;
 
-        if (periodic_due || checkpoint_edge) {
+        uint32_t request = __atomic_load_n(&s_ota_ticket, __ATOMIC_ACQUIRE);
+        bool ota_due = (request & SAVE_MASK) == SAVE_PENDING;
+        if (periodic_due || checkpoint_edge || ota_due) {
             esp_err_t save_err = nvs_fuel_save();
+            if (ota_due) {
+                bool saved = save_err == ESP_OK && nvs_ota_checkpoint_clean();
+                uint32_t done = (request & ~SAVE_MASK) | (saved ? SAVE_OK : SAVE_FAILED);
+                __atomic_compare_exchange_n(&s_ota_ticket, &request, done, false,
+                                            __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+            }
             /* A successful edge checkpoint becomes the new periodic anchor,
              * avoiding another NVS write shortly after the vehicle stops. Preserve
              * the old anchor on failure so the regular checkpoint is not deferred. */

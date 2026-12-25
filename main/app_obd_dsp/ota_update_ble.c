@@ -1,6 +1,7 @@
 #include "ota_update_ble.h"
 
 #include <stdio.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -20,6 +21,7 @@
 #include "app_obd_dsp/boot_media_mount.h"
 #include "bsp_obd_dsp/rs485_brake_temp.h"
 #include "app_obd_dsp/ota_wifi_server.h"
+#include "app_obd_dsp/obd_data_cache.h"
 #include "bsp_obd_dsp/elm327_ble_client.h"
 #include "bsp_obd_dsp/espnow_link.h"
 #include "bsp_obd_dsp/nvs_storage.h"
@@ -113,7 +115,8 @@ static uint16_t s_conn_id = 0xFFFF;
 static bool s_connected = false;
 static bool s_status_notify_enabled = false;
 static bool s_services_ready = false;
-static volatile bool s_wifi_start_pending = false;
+static atomic_bool s_wifi_start_pending, s_checkpoint_failed;
+static TaskHandle_t s_wifi_start_worker;
 
 static ota_state_t s_state = {0};
 static bootmedia_package_state_t s_bootmedia = {0};
@@ -608,6 +611,9 @@ static esp_err_t ota_begin_transfer(const uint8_t *packet, uint16_t len)
     memcpy(filename, &packet[45], filename_len);
     filename[filename_len] = '\0';
 
+    // Legacy BLE uploads must also commit before pausing acquisition or
+    // touching the inactive partition. A GATT write ACK is not a commit.
+    if (target == 1 && !obd_ota_checkpoint()) return ESP_ERR_INVALID_STATE;
     ota_abort_current();
     rs485_brake_temp_pause();
     memset(&s_state, 0, sizeof(s_state));
@@ -685,6 +691,7 @@ static esp_err_t ota_finalize_transfer(void)
     }
 
     if (s_state.kind == OTA_KIND_FIRMWARE) {
+        if (!obd_ota_checkpoint()) return ESP_ERR_INVALID_STATE;
         esp_err_t err = esp_ota_end(s_state.ota_handle);
         if (err != ESP_OK) {
             return err;
@@ -772,8 +779,14 @@ static void parse_control_write(const uint8_t *buf, uint16_t len)
          * AUTO_RSP write immediately, then do the radio transition in a
          * one-shot task.  Repeated phone writes are idempotent: they must not
          * try to start a second server or reboot a healthy OTA session. */
-        if (!s_wifi_start_pending && ota_wifi_server_get_state() == OTA_WIFI_STATE_IDLE) {
-            s_wifi_start_pending = true;
+        if (ota_wifi_server_get_state() == OTA_WIFI_STATE_IDLE &&
+            !atomic_exchange(&s_wifi_start_pending, true)) {
+            atomic_store(&s_checkpoint_failed, false);
+            notify_status("preparing", "none", "saving trips", 0, 0);
+            if (s_wifi_start_worker) {
+                xTaskNotifyGive(s_wifi_start_worker);
+                return;
+            }
             /* The normal heap routes allocations below 16 KiB to internal
              * DRAM.  At runtime Bluedroid, LVGL and the active OBD link can
              * leave less than one contiguous 6 KiB block there even though
@@ -786,8 +799,9 @@ static void parse_control_write(const uint8_t *buf, uint16_t len)
              * entry never competes with the live acquisition tasks for their
              * scarce internal heap. */
             if (xTaskCreateWithCaps(wifi_start_task, "ota_wifi_start", 6144, NULL,
-                                    tskIDLE_PRIORITY + 2, NULL,
+                                    tskIDLE_PRIORITY + 2, &s_wifi_start_worker,
                                     MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+                s_wifi_start_worker = NULL;
                 s_wifi_start_pending = false;
                 ESP_LOGE(OTA_TAG,
                          "WiFi start worker allocation failed: internal free=%u largest=%u, psram free=%u largest=%u",
@@ -849,9 +863,17 @@ static void start_wifi_ota(void)
 static void wifi_start_task(void *arg)
 {
     (void)arg;
-    /* Give the automatic GATT write response and Android callback a full
-     * connection interval before WiFi coexistence work begins. */
-    vTaskDelay(pdMS_TO_TICKS(120));
+    for (;;) {
+        // Keep BLE and normal collection alive until the gauge confirms.
+        // The short transport delay lets the GATT write response drain.
+        vTaskDelay(pdMS_TO_TICKS(120));
+        if (obd_ota_checkpoint()) break;
+        ESP_LOGE(OTA_TAG, "Trip checkpoint failed; OTA cancelled");
+        atomic_store(&s_checkpoint_failed, true);
+        atomic_store(&s_wifi_start_pending, false);
+        // Reuse this PSRAM worker only after another explicit request.
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    }
     start_wifi_ota();
     s_wifi_start_pending = false;
     /* Every successful/failed OTA exit reboots the gauge. Keep this tiny TCB
@@ -954,6 +976,10 @@ void ota_update_ble_on_gatts_event(esp_gatts_cb_event_t event, esp_gatt_if_t gat
     case ESP_GATTS_READ_EVT:
         if (param->read.handle == s_handle_status) {
             ota_update_ble_on_connect(gatts_if, param->read.conn_id);
+            // Only mutate the GATT status blob here, never from the worker
+            // or between fragments of an Android Read Blob transaction.
+            if (param->read.offset == 0 && atomic_exchange(&s_checkpoint_failed, false))
+                notify_status("error", "none", "trip checkpoint failed", 0, 0);
             esp_gatt_rsp_t rsp = {0};
             rsp.attr_value.handle = param->read.handle;
             rsp.attr_value.offset = param->read.offset;
