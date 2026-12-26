@@ -9,6 +9,12 @@
       "rollback": false
     },
     {
+      "id": "4.1.8-beta.1",
+      "label": "4.1.8-beta.1（胎压胎温加入前的公测版）",
+      "manifest": "firmware/history/4.1.8-beta.1/latest.json",
+      "rollback": true
+    },
+    {
       "id": "4.1.6-beta.1",
       "label": "4.1.6-beta.1（仪表页面编排公测版）",
       "manifest": "firmware/history/4.1.6-beta.1/latest.json",
