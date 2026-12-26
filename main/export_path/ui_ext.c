@@ -284,6 +284,7 @@ static void boot_enter_default_page(void)
         case 5: target_scr = &ui_ScreenPageSpeed; target_init = ui_ScreenPageSpeed_screen_init; break;
         case 6: target_scr = &ui_ScreenPageFuel;  target_init = ui_ScreenPageFuel_screen_init;  break;
         case 7: target_scr = &ui_ScreenPageTripHistory; target_init = ui_ScreenPageTripHistory_screen_init; break;
+        case GAUGE_TYPE_TPMS: target_scr = &ui_ScreenPageTpms; target_init = ui_ScreenPageTpms_screen_init; break;
         case GAUGE_TYPE_QUAD: target_scr = &ui_ScreenPageQuad; target_init = ui_ScreenPageQuad_screen_init; break;
         case 8: target_scr = &ui_ScreenPageTripOverview; target_init = ui_ScreenPageTripOverview_screen_init; break;
         default: target_scr = &ui_ScreenPageTemp; target_init = ui_ScreenPageTemp_screen_init;  break;
@@ -712,7 +713,7 @@ void ui_ext_status_indicators_update(bool obd_connected, bool obd_data_valid, bo
     bool on_gauge_page = (act == ui_ScreenPageTemp || act == ui_ScreenPageInfo || act == ui_ScreenPageQuad ||
                            act == ui_ScreenPageOilPressure || act == ui_ScreenPageNeedle ||
                            act == ui_ScreenPageGear || act == ui_ScreenPageRpm ||
-                           act == ui_ScreenPageSpeed || act == ui_ScreenPageFuel ||
+                           act == ui_ScreenPageSpeed || act == ui_ScreenPageTpms || act == ui_ScreenPageFuel ||
                            act == ui_ScreenPageTripHistory || act == ui_ScreenPageTripOverview ||
                            act == ui_ScreenPageTripIntervals);
     if (!s_obd_status_lbl) s_obd_status_lbl = status_indicator_create(lv_layer_top(), "OBD", -30);

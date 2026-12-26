@@ -33,6 +33,8 @@ class GaugePagesActivity : Activity() {
                 val layout = GaugeLayout.decode(pending)
                 val settings = state.gaugeSettings()
                 return when {
+                    layout?.usesTpms == true && settings?.tpmsPageSupported == false ->
+                        "已保存在手机 · 胎压胎温需新版固件"
                     layout?.usesThreeSlotGps == true && settings?.threeSlotGpsSupported == false ->
                         "已保存在手机 · 三槽位 GPS 需新版固件"
                     layout?.usesFourSlots == true && settings?.fourSlotLayoutSupported == false ->
@@ -53,6 +55,8 @@ class GaugePagesActivity : Activity() {
                 val pendingPage = state.pendingDisplay(2, device)?.toIntOrNull()
                 val pendingOrientation = state.pendingDisplay(3, device) != null
                 return when {
+                    pendingPage == GaugeLayout.TPMS_PAGE && settings?.tpmsPageSupported == false ->
+                        "已保存在手机 · 胎压胎温启动页需新版固件。"
                     pendingPage != null && pendingPage > 8 && settings?.anyStartupPageSupported == false ->
                         "已保存在手机 · 此启动页需新版仪表固件。"
                     settings?.bootSettingsSupported == false ->

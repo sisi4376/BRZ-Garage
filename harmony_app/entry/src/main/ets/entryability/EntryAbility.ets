@@ -12,7 +12,7 @@ export default class EntryAbility extends UIAbility {
   onWindowStageCreate(stage: window.WindowStage): void {
     stage.loadContent('pages/Index', (error) => { if (error.code) console.error('Cannot load garage page: ' + error.code); });
   }
-  onForeground(): void { ledgerNotifications.schedule().catch((error:Error)=>console.error(error.message)); automatic.foreground = true; automatic.start(this.context); }
-  onBackground(): void { automatic.foreground = false; if (!automatic.backgroundHeld) { automatic.stop(); } }
+  onForeground(): void { AppStorage.setOrCreate('garage_foreground',true); ledgerNotifications.schedule().catch((error:Error)=>console.error(error.message)); automatic.foreground = true; automatic.start(this.context); }
+  onBackground(): void { AppStorage.setOrCreate('garage_foreground',false); automatic.foreground = false; if (!automatic.backgroundHeld) { automatic.stop(); } }
   onDestroy(): void { automatic.stop(); }
 }

@@ -179,6 +179,7 @@ static lv_obj_t *page_object(int page)
     case SIM_PAGE_TRIP_HISTORY: return ui_ScreenPageTripHistory;
     case SIM_PAGE_TRIP_INTERVALS: return ui_ScreenPageTripIntervals;
     case SIM_PAGE_QUAD: return ui_ScreenPageQuad;
+    case SIM_PAGE_TPMS: return ui_ScreenPageTpms;
     default: return NULL;
     }
 }
@@ -189,7 +190,7 @@ const char *sim_ui_page_name(int page)
         "GEAR + RPM", "RPM (LEGACY)", "SPEED", "TEMP", "INFO", "NEEDLE", "CHART",
         "DEVICE", "BLE SCAN", "SETTINGS", "MULTI-GAUGE", "OBD PROTOCOL",
         "LOGO", "YELLOWLINE", "TEMP SOURCE", "INFO SOURCE", "NEEDLE SOURCE",
-        "CHART SOURCE", "CHART ALARM", "FUEL", "TRIP OVERVIEW", "TRIP HISTORY", "TRIP INTERVALS", "QUAD INFO"
+        "CHART SOURCE", "CHART ALARM", "FUEL", "TRIP OVERVIEW", "TRIP HISTORY", "TRIP INTERVALS", "QUAD INFO", "TPMS"
     };
     return page >= 0 && page < SIM_PAGE_COUNT ? names[page] : "UNKNOWN";
 }
@@ -259,7 +260,7 @@ int ui_active_page(void) { return sim_active_page; }
 static const int sim_carousel[] = {
     SIM_PAGE_TEMP, SIM_PAGE_INFO, SIM_PAGE_CHART, SIM_PAGE_NEEDLE, SIM_PAGE_GEAR,
     SIM_PAGE_SPEED, SIM_PAGE_FUEL, SIM_PAGE_TRIP_HISTORY, SIM_PAGE_TRIP_OVERVIEW,
-    SIM_PAGE_QUAD, SIM_PAGE_DEVICE
+    SIM_PAGE_QUAD, SIM_PAGE_TPMS, SIM_PAGE_DEVICE
 };
 
 bool sim_ui_set_layout(const uint8_t *bytes)
@@ -282,7 +283,7 @@ bool sim_ui_set_layout(const uint8_t *bytes)
         s_page == sim_carousel[gauge_page_type(sim_active_page)]) {
         sim_active_page = s_sim_cfg.page_order[0] == GAUGE_PAGE_UNUSED ? GAUGE_PAGE_SYSTEM : s_sim_cfg.page_order[0];
         int type = gauge_page_type(sim_active_page);
-        sim_ui_show_page(sim_carousel[type == GAUGE_PAGE_SYSTEM ? GAUGE_TYPE_QUAD + 1 : type]);
+        sim_ui_show_page(sim_carousel[type == GAUGE_PAGE_SYSTEM ? GAUGE_TYPE_TPMS + 1 : type]);
     }
     ui_needle_apply_source();
     ui_chart_apply_source();
@@ -301,15 +302,16 @@ void sim_ui_handle_gesture(const char *direction)
     int next = s_page;
     if (left || right) {
         int carousel_page = s_page == SIM_PAGE_TRIP_INTERVALS ? SIM_PAGE_TRIP_OVERVIEW : s_page;
-        for (int i = 0; i <= GAUGE_TYPE_QUAD + 1; ++i) {
+        for (int i = 0; i <= GAUGE_TYPE_TPMS + 1; ++i) {
             if (sim_carousel[i] != carousel_page) continue;
-            int current = i == GAUGE_TYPE_QUAD + 1 ? GAUGE_PAGE_SYSTEM : i;
-            if (gauge_page_type(sim_active_page) == current) current = sim_active_page;
+            int current = i == GAUGE_TYPE_TPMS + 1 ? GAUGE_PAGE_SYSTEM : i;
+            if (current == GAUGE_TYPE_TPMS) current = GAUGE_PAGE_TPMS;
+            else if (gauge_page_type(sim_active_page) == current) current = sim_active_page;
             sim_active_page = gauge_page_step(s_sim_cfg.page_order, current, left);
             int type = gauge_page_type(sim_active_page);
             if (type == 2) ui_chart_apply_source();
             if (type == 3) ui_needle_apply_source();
-            int screen = sim_carousel[type == GAUGE_PAGE_SYSTEM ? GAUGE_TYPE_QUAD + 1 : type];
+            int screen = sim_carousel[type == GAUGE_PAGE_SYSTEM ? GAUGE_TYPE_TPMS + 1 : type];
             if (screen != s_page) sim_ui_show_page(screen);
             return;
         }
@@ -317,7 +319,6 @@ void sim_ui_handle_gesture(const char *direction)
     switch (s_page) {
     case SIM_PAGE_GEAR: next = left ? SIM_PAGE_SPEED : right ? SIM_PAGE_DEVICE : down ? SIM_PAGE_RPM_WARN : s_page; break;
     case SIM_PAGE_RPM: next = left ? SIM_PAGE_SPEED : right ? SIM_PAGE_GEAR : down ? SIM_PAGE_RPM_WARN : s_page; break;
-    case SIM_PAGE_SPEED: next = left ? SIM_PAGE_TEMP : right ? SIM_PAGE_GEAR : s_page; break;
     case SIM_PAGE_TEMP: next = left ? SIM_PAGE_INFO : right ? SIM_PAGE_SPEED : down ? SIM_PAGE_TEMP_SOURCE : s_page; break;
     case SIM_PAGE_INFO: next = left ? SIM_PAGE_NEEDLE : right ? SIM_PAGE_TEMP : down ? SIM_PAGE_INFO_SOURCE : s_page; break;
     case SIM_PAGE_NEEDLE: next = left ? SIM_PAGE_CHART : right ? SIM_PAGE_INFO : down ? SIM_PAGE_NEEDLE_SOURCE : s_page; break;
@@ -564,6 +565,7 @@ EMPTY_EVENT(ui_event_main_background)
 EMPTY_EVENT(ui_event_gear_background)
 EMPTY_EVENT(ui_event_rpm_background)
 EMPTY_EVENT(ui_event_speed_background)
+EMPTY_EVENT(ui_event_tpms_background)
 EMPTY_EVENT(ui_event_temp_background)
 EMPTY_EVENT(ui_event_temp_custom_background)
 EMPTY_EVENT(ui_event_info_background)
@@ -596,6 +598,8 @@ void sim_ui_create_pages(void)
     page_obd_indicators[SIM_PAGE_GEAR] = add_page_indicators(ui_ScreenPageGear);
     page_obd_indicators[SIM_PAGE_RPM] = add_page_indicators(ui_ScreenPageRpm);
     page_obd_indicators[SIM_PAGE_SPEED] = add_page_indicators(ui_ScreenPageSpeed);
+    ui_ScreenPageTpms_screen_init();
+    page_obd_indicators[SIM_PAGE_TPMS] = add_page_indicators(ui_ScreenPageTpms);
     ui_ScreenPageTemp_screen_init();
     page_obd_indicators[SIM_PAGE_TEMP] = add_page_indicators(ui_ScreenPageTemp);
     ui_ScreenPageTempCustom_screen_init();

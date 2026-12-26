@@ -75,6 +75,7 @@ object TripBleProtocol {
         val readOnly: Boolean get() = flags and 0x01 != 0
         val tripMergeLocked: Boolean get() = flags and 0x02 != 0
         val fourSlotLayoutSupported: Boolean get() = flags and 0x08 != 0
+        val tpmsPageSupported: Boolean get() = flags and 0x40 != 0
         val threeSlotGpsSupported: Boolean get() = flags and 0x20 != 0
         val anyStartupPageSupported: Boolean get() = bootSettingsSupported && flags and 0x10 != 0
         val refuelDiscardOldestSupported: Boolean get() = flags and 0x04 != 0
@@ -463,7 +464,8 @@ object TripBleProtocol {
         fun u16(offset: Int) = u8(offset) or (u8(offset + 1) shl 8)
         fun s16(offset: Int): Int = u16(offset).let { if (it >= 0x8000) it - 0x10000 else it }
         if (version == 3) {
-            val validPage = if (u8(1) and 0x10 != 0) GaugeLayout.isPageId(u8(6)) else u8(6) in 0..8
+            val validPage = if (u8(1) and 0x10 != 0) GaugeLayout.isPageId(u8(6)) &&
+                (u8(6) != GaugeLayout.TPMS_PAGE || u8(1) and 0x40 != 0) else u8(6) in 0..8
             if (u8(104) > 3 || u8(105) != 0 || !validPage) return null
         }
         val nameBytes = value.copyOfRange(46, 78)

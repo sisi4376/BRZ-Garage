@@ -10,6 +10,7 @@ LDLIBS := -lws2_32 -lgdi32 -luser32 -lm
 LVGL_SRCS := $(shell find $(LVGL_DIR)/src -name '*.c')
 APP_SRCS := simulator/native_sim.c simulator/sim_ui_port.c \
 	main/app_obd_dsp/fuel_estimator.c \
+	main/app_obd_dsp/tpms.c \
 	main/app_obd_dsp/vehicle_profiles.c \
 	main/export_path/ui_disp_item.c \
 	main/export_path/screens/ui_ScreenPageLogo.c \
@@ -17,6 +18,8 @@ APP_SRCS := simulator/native_sim.c simulator/sim_ui_port.c \
 	main/export_path/screens/ui_ScreenPageRpm.c \
 	main/export_path/screens/ui_ScreenPageRpmWarn.c \
 	main/export_path/screens/ui_ScreenPageSpeed.c \
+	main/export_path/screens/ui_ScreenPageTpms.c \
+	main/export_path/images/ui_img_tpms_car.c \
 	main/export_path/screens/ui_ScreenPageTemp.c \
 	main/export_path/screens/ui_ScreenPageTempCustom.c \
 	main/export_path/screens/ui_ScreenPageInfo.c \
@@ -60,6 +63,8 @@ $(addprefix simulator/build/obj/,$(APP_SRCS:.c=.o)): main/bsp_obd_dsp/gauge_layo
 $(OBJECTS): simulator/lv_conf.h
 
 simulator/build/obj/simulator/sim_ui_port.o: main/export_path/ui_status_indicator.h
+simulator/build/obj/simulator/native_sim.o simulator/build/obj/simulator/sim_ui_port.o: simulator/sim_ui_port.h
+simulator/build/obj/simulator/native_sim.o simulator/build/obj/main/app_obd_dsp/tpms.o simulator/build/obj/main/export_path/screens/ui_ScreenPageTpms.o: main/app_obd_dsp/tpms.h
 simulator/build/obj/main/app_obd_dsp/vehicle_profiles.o: main/app_obd_dsp/vehicle_profiles.h main/app_obd_dsp/vehicle_custom_config.h
 
 ifdef PREVIEW_FW_VERSION

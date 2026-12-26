@@ -197,8 +197,12 @@ class GaugePoll(val mode: String) {
     private var slowIndex = 0
     private var status: Boolean? = null
     private val failures = IntArray(2)
-    private val slow = listOf("010F","0105",oil,"0142","012F","015E","0140")
-    val plan = listOf("010C","010D","0110","0111","0104","0103","0144","010E") + slow
+    private val pressure = (if (mode.startsWith("zd8")) listOf("221022","2115","2130") else listOf("2115","2130"))
+        .map { cmd -> EnhancedProbes.requests.first { it.command == cmd } }
+    private var candidate = 0
+    private val slow = mutableListOf("010F","0105",oil,"0142","012F","015E","0140",pressure.first().command,"2116")
+    val plan = listOf("010C","010D","0110","0111","0104","0103","0144","010E") + slow.take(7) +
+        pressure.map { it.command } + "2116"
 
     fun commands(t: Double): List<String> {
         val group = slot
@@ -211,14 +215,18 @@ class GaugePoll(val mode: String) {
             pids.addAll(listOf("0144","010E"))
             val last = slow[slowIndex]
             slowIndex = (slowIndex + 1) % slow.size
-            if (last == "2101" || last == "0140") extra.add(last) else pids.add(last)
+            if (!last.startsWith("01") || last == "0140") extra.add(last) else pids.add(last)
         }
         val requests = if (failures[group] >= 2) pids else listOf("01" + pids.joinToString("") { it.drop(2) })
         return requests + extra
     }
 
     fun observe(cmd: String, reply: String) {
-        if (cmd.length > 4) {
+        if (cmd == pressure[candidate].command && !hasEnhancedData(pressure[candidate], reply)) {
+            candidate = (candidate + 1) % pressure.size
+            slow[7] = pressure[candidate].command
+        }
+        if (cmd.startsWith("01") && cmd.length >= 10) {
             val parts = splitGroup(cmd,reply)
             val group = if (cmd.substring(8,10) == "44") 1 else 0
             val ok = parts.size > 3 && listOf("010C","010D","0110").all { it in parts }

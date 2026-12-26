@@ -416,6 +416,7 @@ static uint16_t build_gauge_settings_wire(uint8_t *b, bool exact_startup_page)
     b[1] = 0x01U; /* bit 0: this protocol revision is read-only */
     b[1] |= 0x04U; /* bit 2: discard data before the oldest refuel node */
     b[1] |= 0x08U; /* bit 3: supports four-slot layouts */
+    b[1] |= 0x40U; /* bit 6: supports fixed TPMS page 105 */
     b[1] |= 0x20U; /* bit 5: supports GPS in all three-slot rows */
     if (exact_startup_page) b[1] |= 0x10U; /* bit 4: default_page is an exact page ID */
 #if !TRIP_MERGE_TIMEOUT_EDITABLE

@@ -184,12 +184,12 @@ class Vehicle3DView(context: Context, private val session: Session) : FrameLayou
 
     private fun key(suffix: String) = "${model.bodyName}_$suffix"
     private fun updateStatusColor() {
-        status.setTextColor(if (prefs.getBoolean(LIGHT_STAGE, false)) Color.rgb(69, 83, 101)
+        status.setTextColor(if (prefs.getBoolean(LIGHT_STAGE, true)) Color.rgb(69, 83, 101)
             else Color.rgb(190, 207, 227))
     }
     private fun appearance() = JSONObject().apply {
         put("defaultAngle", defaultAngle)
-        put("lightStage", prefs.getBoolean(LIGHT_STAGE, false))
+        put("lightStage", prefs.getBoolean(LIGHT_STAGE, true))
         put("model", model.bodyName.lowercase(Locale.ROOT))
         put("color", prefs.getString(key("color"), "#155dcc"))
         put("finish", prefs.getString(key("finish"), "gloss"))

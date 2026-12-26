@@ -17,7 +17,11 @@ class LedgerNotifications {
     catch (_) { workScheduler.startWork(this.work()); }
   }
   async permission(context: common.UIAbilityContext): Promise<void> {
-    await notificationManager.openNotificationSettings(context);
+    if (canIUse('SystemCapability.Notification.NotificationSettings')) {
+      await notificationManager.openNotificationSettings(context);
+    } else {
+      await notificationManager.requestEnableNotification(context);
+    }
     await this.schedule();await this.check(context);
   }
   async options(context: common.Context): Promise<NotificationOptions> {

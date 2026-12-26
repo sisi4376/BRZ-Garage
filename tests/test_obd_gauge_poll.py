@@ -4,15 +4,56 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from obd_gauge_poll import Zd8Poll, GaugePoll, split_group
 from obd_telemetry import TripMetrics
+from obd_recorder import ElmConnection
+from unittest.mock import AsyncMock, call
+
+
+class GaugeTpmsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_select_filter_and_return_to_engine(self):
+        for filter_reply in (b'OK\r>', b'?\r>'):
+            elm = AsyncMock()
+            replies = [b'OK\r>', filter_reply]
+            calls = [call('ATSH753', 'module'), call('ATCRA75B', 'module')]
+            if filter_reply.startswith(b'OK'):
+                replies += [b'OK\r>', b'NO DATA\r>', b'OK\r>', b'OK\r>']
+                calls += [call('ATST64', 'module'), call('221022', 'poll'),
+                          call('ATST0A', 'module'), call('ATCRA', 'module')]
+            elm.query.side_effect = replies + [b'OK\r>']
+            await ElmConnection.query_gauge_tpms(elm, '221022')
+            self.assertEqual(elm.query.await_args_list, calls + [call('ATSH7E0', 'module')])
+
+
+    async def test_extended_temperature_restores_flow_control(self):
+        elm = AsyncMock()
+        elm.query.return_value = b'OK\r>'
+        await ElmConnection.query_gauge_tpms(elm, '2116')
+        self.assertEqual([c.args[0] for c in elm.query.await_args_list],
+            'ATSH750 ATCRA758 ATST96 ATFCSH750 ATFCSD2A300000 ATFCSM1 ATCEA2A ATCER2A '
+            '2116 ATCERF1 ATCEA ATFCSM0 ATST0A ATCRA ATSH7E0'.split())
 
 
 class GaugePollTests(unittest.TestCase):
+    def test_pressure_fallback_is_only_on_next_pressure_turn(self):
+        for mode, expected in [('zc6-at', ['2115', '2130', '2130']), ('zd8-mt',['221022','2115','2115'])]:
+            poll = GaugePoll(mode)
+            for i, cmd in enumerate(expected):
+                for _ in range(15):
+                    poll.commands(0)
+                self.assertEqual(poll.commands(0)[-1], cmd)
+                poll.observe(cmd, b'NO DATA\r>' if i == 0 else ('61' + cmd[2:] + 'A8A9AAAB00>').encode())
+                poll.commands(0)
+                self.assertEqual(poll.commands(0)[-1], '2116')
+
     def test_two_groups_and_full_rotation(self):
         for mode in ('zd8-mt', 'zd8-at', 'zc6-mt', 'zc6-at'):
             poll = GaugePoll(mode)
-            for slow in ('0F','05','5C','42','2F','5E','40') * 2:
+            items = ('0F','05','5C','42','2F','5E','40')
+            items += ('221022' if mode.startswith('zd8') else '2115', '2116')
+            for slow in items * 2:
                 self.assertEqual(poll.commands(0), ['010C0D10110403'])
-                if slow == '40':
+                if slow in ('221022', '2115', '2116'):
+                    expected = ['010C0D10440E',slow]
+                elif slow == '40':
                     expected = ['010C0D10440E','0140']
                 elif slow == '5C' and mode.startswith('zc6'):
                     expected = ['010C0D10440E','2101']

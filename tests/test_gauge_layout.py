@@ -248,6 +248,15 @@ static int save_blob(const char *ns, const char *key, const void *data, size_t n
 ''' + host.function(source, "nvs_gauge_layout_set") + r'''
 int main(void) {
     gauge_layout_t layout = {.pages = GAUGE_DEFAULT_ORDER}, parsed;
+    assert(GAUGE_PAGE_TPMS == 105 && gauge_page_count(layout.pages) == 10);
+    assert(gauge_page_step(layout.pages, 1, true) == GAUGE_PAGE_TPMS);
+    assert(gauge_page_step(layout.pages, GAUGE_PAGE_TPMS, true) == 3);
+    assert(gauge_page_step(layout.pages, GAUGE_PAGE_TPMS, false) == 1);
+    assert(gauge_startup_page(layout.pages, GAUGE_PAGE_TPMS) == GAUGE_PAGE_TPMS);
+    assert(gauge_page_type(GAUGE_PAGE_TPMS) == GAUGE_TYPE_TPMS && !gauge_page_is_copy(GAUGE_PAGE_TPMS));
+    layout.pages[10] = GAUGE_PAGE_TPMS;
+    assert(gauge_page_count(layout.pages) < 0);
+    layout.pages[10] = GAUGE_PAGE_UNUSED;
     memset(layout.pages, 255, sizeof(layout.pages));
     layout.pages[0] = 10; layout.pages[1] = 5; layout.pages[2] = 9;
     for (int i = 0; i < GAUGE_ITEM_SLOTS; ++i) layout.items[i] = i % 13;

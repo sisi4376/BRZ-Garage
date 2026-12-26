@@ -16,7 +16,7 @@
 
 static const char *const page_names[] = {
     "3-SLOT", "5-SLOT", "CHART", "NEEDLE", "GEAR+RPM",
-    "SPEED", "FUEL", "TRIP LOG", "TRIP TOTAL", "4-SLOT"
+    "SPEED", "FUEL", "TRIP LOG", "TRIP TOTAL", "4-SLOT", "TPMS"
 };
 static uint8_t s_boot_page_ids[GAUGE_PAGE_COUNT + 1];
 static const char *vehicle_names = "ZC6 6MT\nZD8 6MT\nZC6 6AT\nZD8 6AT";

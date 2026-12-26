@@ -1,4 +1,15 @@
 import { CalendarWeek } from './AndroidPresentation';
+export function ledgerSwipeTarget(current: number, dx: number, dy: number, velocityX: number): number {
+  if (Math.abs(dx) < 80 || Math.abs(dx) < Math.abs(dy) * 1.25 || Math.abs(velocityX) < 250) return current;
+  return Math.max(0, Math.min(3, current + (dx < 0 ? 1 : -1)));
+}
+
+export function sampleTimeText(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number): string => n.toString().padStart(2, '0');
+  return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+    pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
 // Preserve decorative Android accents, but use a darker tone for small text and filled controls.
 function channels(color: string): number[] {
   const value = parseInt(color.substring(1), 16);
@@ -27,7 +38,7 @@ export function preciseDuration(seconds: number): string {
 }
 export function isLowFuel(percent:number|null):boolean {return percent!==null&&Number.isFinite(percent)&&percent<25;}
 export function calendarHit(weeks: CalendarWeek[], x: number, y: number): string {
-  if (x < 24 || y < 20) return '';
-  const week = Math.floor((x - 24) / 15), day = Math.floor((y - 20) / 15);
+  if (x < 2 || y < 20) return '';
+  const week = Math.floor((x - 2) / 15), day = Math.floor((y - 20) / 15);
   return week >= 0 && week < weeks.length && day >= 0 && day < 7 ? weeks[week].cells[day].date : '';
 }

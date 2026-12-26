@@ -124,6 +124,9 @@ export class Firmware extends GaugeWifi {
         await new Promise<void>((resolve) => setTimeout(resolve, 600));
         const info = JSON.parse(utf8Decode(await bluetooth.readOta()).replace(/\0+$/, '')) as WifiInfo;
         need(token === this.generation, '准备已取消');
+        if (info.state.includes('error') && info.message === 'trip checkpoint failed') {
+          throw new Error('仪表未确认行程保存，已取消更新。请保持供电，待同步完成后重试。');
+        }
         if (info.state === 'wifi-ready') { this.acceptWifi(info); return '请到系统 Wi-Fi 连接 ' + info.ssid + '，密码 ' + info.password + '。返回后点击上传。'; }
       } throw new Error('热点尚未就绪；若已出现 OBD-Gauge-OTA 热点，可连接后恢复会话');
     });

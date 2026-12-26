@@ -12,16 +12,17 @@ class GaugePhone {
   failure: string = '';
   isAutomatic(): boolean { return this.automatic; }
   initial(): string {
-    const stored = repository.displayValue(this.device,4) || repository.cachedLayout(this.device);
-    const saved = GaugeLayout.decode(stored);
+    const saved = GaugeLayout.decode(repository.displayValue(this.device,4) ?? '') ??
+      GaugeLayout.decode(repository.cachedLayout(this.device));
     if (saved) return saved.encode();
     const settings = this.settings();
     if (settings) {
       const v = settings.values;
       const fields = [v['温度页显示项目'],v['信息页显示项目'],v['指针项目'],v['图表项目']].join(',').replace(/ /g,'');
       const fallback = GaugeLayout.decode(FACTORY_LAYOUT)!;
+      if (!(settings.flags & 64)) fallback.pages.splice(fallback.pages.indexOf(GaugeLayout.TPMS_PAGE), 1);
       const layout = GaugeLayout.decode(fallback.pages.join(',')+'/'+fields+','+fallback.items.slice(10).join(','));
-      if (layout) return layout.encode();
+      return (layout ?? fallback).encode();
     }
     return GaugeLayout.decode(FACTORY_LAYOUT)!.encode();
   }
@@ -30,6 +31,7 @@ class GaugePhone {
     const pending = repository.displayValue(this.device,4);
     if (pending) {
       const layout = GaugeLayout.decode(pending), settings = this.settings();
+      if (layout?.tpms && settings && !(settings.flags & 64)) return '已保存在手机 · 胎压胎温需新版固件';
       if (layout?.threeGps && settings && !(settings.flags & 32)) return '已保存在手机 · 三槽位 GPS 需新版固件';
       if (layout?.fourSlots && settings && !(settings.flags & 8)) return '已保存在手机 · 四槽位需新版固件';
       return '已保存在手机 · 待支持页面编排的仪表回读';
@@ -43,6 +45,7 @@ class GaugePhone {
   }
   bootStatus(): string {
     const page = repository.displayValue(this.device,2), settings = this.settings();
+    if (Number(page) === GaugeLayout.TPMS_PAGE && settings && !(settings.flags & 64)) return '已保存在手机 · 胎压胎温启动页需新版固件。';
     if (Number(page)>8 && settings && !(settings.flags & 16)) return '已保存在手机 · 此启动页需新版仪表固件。';
     if (settings && settings.defaultOrientation === null) return '请升级仪表固件以同步启动页和朝向。';
     return page !== undefined || repository.displayValue(this.device,3) !== undefined ? '已保存在手机 · 待仪表回读确认，下次上电生效。' : '';

@@ -3,7 +3,8 @@ package com.brz.gauge.trips
 internal data class GaugeLayout(val pages: List<Int>, val items: List<Int>) {
     private fun copySlot(page: Int) = if (page >= 86) page - 86 else (page - 9) % 19
 
-    val usesFourSlots get() = pages.any { it >= 86 }
+    val usesTpms get() = TPMS_PAGE in pages
+    val usesFourSlots get() = pages.any { it in 86 until TPMS_PAGE }
     val usesThreeSlotGps get() = items.indices.any { items[it] == 13 &&
         (it < 3 || (it >= 10 && (it - 10) % 5 < 3)) }
 
@@ -13,11 +14,11 @@ internal data class GaugeLayout(val pages: List<Int>, val items: List<Int>) {
         if (field == 3) return false
         val slot = (index - 10) / 5
         val allowedPages = if (field == 4) 28..46 else 9..27
-        return pages.none { it >= 9 && copySlot(it) == slot && it !in allowedPages }
+        return pages.none { it in 9 until TPMS_PAGE && copySlot(it) == slot && it !in allowedPages }
     }
 
-    val valid get() = pages.size <= 20 && pages.all { it in 0..104 && it != 85 } &&
-        pages.distinctBy { if (it < 9) it else 9 + copySlot(it) }.size == pages.size &&
+    val valid get() = pages.size <= 20 && pages.all { isPageId(it) && it != SYSTEM_PAGE } &&
+        pages.distinctBy { if (it < 9 || it == TPMS_PAGE) it else 9 + copySlot(it) }.size == pages.size &&
         items.size == 105 && items.indices.all { i ->
             items[i] in 0..12 || (items[i] == 13 && gpsFieldAllowed(i))
         }
@@ -56,7 +57,8 @@ internal data class GaugeLayout(val pages: List<Int>, val items: List<Int>) {
 
     companion object {
         const val SYSTEM_PAGE = 85
-        fun isPageId(id: Int) = id in 0..104
+        const val TPMS_PAGE = 105
+        fun isPageId(id: Int) = id in 0..TPMS_PAGE
 
         private fun withCrc(bytes: ByteArray): ByteArray {
             val end = bytes.size - 2
@@ -74,7 +76,7 @@ internal data class GaugeLayout(val pages: List<Int>, val items: List<Int>) {
                 if (slot < 3 && field < 3) old[10 + slot * 3 + field] else 0
             }
         }
-        val default = GaugeLayout(listOf(4,5,0,1,3,2,6,8,7), expand(listOf(0,1,2,0,2,3,4,1,0,8,0,2,8,5,6,4,7,10,11)))
+        val default = GaugeLayout(listOf(4,5,0,1,TPMS_PAGE,3,2,6,8,7), expand(listOf(0,1,2,0,2,3,4,1,0,8,0,2,8,5,6,4,7,10,11)))
 
         fun decode(value: String?): GaugeLayout? = runCatching {
             val parts = requireNotNull(value).split("/")

@@ -39,6 +39,10 @@ android_app/app/src/main/assets/firmware/obd_brz_gauge.bin
 
 ## 4. 第三方内容
 
+胎压胎温的候选地址、轮位及换算参考 [OBDb / Subaru-BRZ 的信号定义](https://github.com/OBDb/Subaru-BRZ/blob/main/signalsets/v3/default.json)，测试使用该项目的 [2013 款](https://github.com/OBDb/Subaru-BRZ/tree/main/tests/test_cases/2013/commands)和 [2024 款回包样本](https://github.com/OBDb/Subaru-BRZ/tree/main/tests/test_cases/2024/commands)。衍生信号定义转换为四轮显示顺序、kPa 和 °C，按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 许可使用。
+
+仪表胎压胎温页的俯视车身由 [GT Cars: Hyperspeed](https://sketchfab.com/Car2022) 的 [Subaru BRZ (ZD8)](https://sketchfab.com/3d-models/subaru-brz-zd8-2e8aca0407ae44d2802bc34761054a69) 模型重新着色、正交渲染并转换为索引色，沿用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。
+
 本仓库所含第三方库、组件、字体、图片或其他素材，其版权仍归各自权利人所有，并按各自许可证使用。目录中存在单独 `LICENSE`、`NOTICE` 或 `SOURCE` 文件时，以这些文件中的声明为准。
 
 此前试用版本内置的 `BRZ UI Sans` 是 Noto Sans SC Variable 的裁剪版本，自 App 3.12.3 起不再包含在安装包中。历史字体的版权归 Adobe 等 Noto CJK 贡献者所有，按 SIL Open Font License 1.1 使用；来源、版本、校验值和许可证说明保留于 `android_app/third_party/fonts/brz_ui_sans/README.md`。

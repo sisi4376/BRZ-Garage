@@ -10,10 +10,12 @@
 #define GAUGE_PAGE_SYSTEM (9 + 4 * GAUGE_COPY_SLOTS)
 #define GAUGE_TYPE_QUAD 9
 #define GAUGE_QUAD_FIRST (GAUGE_PAGE_SYSTEM + 1)
-#define GAUGE_PAGE_ID_LIMIT (GAUGE_QUAD_FIRST + GAUGE_COPY_SLOTS)
+#define GAUGE_PAGE_TPMS (GAUGE_QUAD_FIRST + GAUGE_COPY_SLOTS)
+#define GAUGE_TYPE_TPMS 10
+#define GAUGE_PAGE_ID_LIMIT (GAUGE_PAGE_TPMS + 1)
 #define GAUGE_ITEM_GPS 13
 #define GAUGE_PAGE_UNUSED 255
-#define GAUGE_DEFAULT_ORDER {4, 5, 0, 1, 3, 2, 6, 8, 7, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255}
+#define GAUGE_DEFAULT_ORDER {4, 5, 0, 1, GAUGE_PAGE_TPMS, 3, 2, 6, 8, 7, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255}
 
 typedef struct {
     uint8_t pages[GAUGE_PAGE_COUNT];
@@ -23,6 +25,7 @@ typedef struct {
 /* Built-ins have fixed IDs. Extra instances encode template and storage slot. */
 static inline int gauge_page_type(int id)
 {
+    if (id == GAUGE_PAGE_TPMS) return GAUGE_TYPE_TPMS;
     if (id < 9 || id == GAUGE_PAGE_SYSTEM) return id;
     return id >= GAUGE_QUAD_FIRST ? GAUGE_TYPE_QUAD : (id - 9) / GAUGE_COPY_SLOTS;
 }
@@ -34,7 +37,7 @@ static inline int gauge_copy_slot(int id)
 
 static inline bool gauge_page_is_copy(int id)
 {
-    return id >= 9 && id < GAUGE_PAGE_ID_LIMIT && id != GAUGE_PAGE_SYSTEM;
+    return id >= 9 && id < GAUGE_PAGE_TPMS && id != GAUGE_PAGE_SYSTEM;
 }
 
 static inline int gauge_page_count(const uint8_t *pages)
@@ -45,7 +48,8 @@ static inline int gauge_page_count(const uint8_t *pages)
         unsigned id = pages[i];
         if (id == GAUGE_PAGE_UNUSED) continue;
         if (id == GAUGE_PAGE_SYSTEM || id >= GAUGE_PAGE_ID_LIMIT || i != count) return -1;
-        unsigned slot = id < 9 ? id : 9 + gauge_copy_slot(id);
+        unsigned slot = id == GAUGE_PAGE_TPMS ? 9 + GAUGE_COPY_SLOTS :
+                        id < 9 ? id : 9U + gauge_copy_slot(id);
         if (seen & (1U << slot)) return -1;
         seen |= 1U << slot;
         ++count;

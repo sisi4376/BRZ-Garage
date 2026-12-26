@@ -137,9 +137,11 @@ test('Android split accepts independent non-overlapping times, repairs unknown t
  assert.ok(s.tables.trips.every(t=>t.flags&1));assert.equal(s.tables.trips.reduce((n,t)=>n+t.duration_s,0),r.duration_s);
 });
 
-test('archive-only home shows scoped historical totals without inventing current, refuel or custom readings',()=>{
+test('imported phone records remain available in history without replacing gauge totals on the home screen',()=>{
  const H=require(root+'/Home'),s=M.emptySnapshot(gauge);s.tables.trips=[trip(),{...trip(),device_id:'AA:BB:CC:DD:EE:02',distance_m:999999}];const before=JSON.stringify(s);
- assert.deepEqual(H.homeMetrics(s,gauge,null,'total'),[30000,3000,4000]);
+ assert.deepEqual(H.homeMetrics(s,gauge,null,'total'),[]);
+ const P=require(root+'/AndroidPresentation');
+ assert.equal(P.summary(P.vehicleRows(s,'trips',gauge)).distance,30000);
  for(const kind of ['current','refuel','custom'])assert.deepEqual(H.homeMetrics(s,gauge,null,kind),[]);
  assert.equal(JSON.stringify(s),before);assert.deepEqual(H.homeMetrics(M.emptySnapshot(gauge),gauge,null,'total'),[]);
 });
@@ -170,4 +172,26 @@ test('home vehicle name normalization and explicit plate opt-in match Android',(
  assert.equal(G.savedPlate(s),'粤B12A34');assert.equal(G.homePlate(s),'');
  G.putPref(s,'show_custom_license_plate',true);assert.equal(G.homePlate(s),'粤B12A34');
  G.putPref(s,'custom_license_plate','invalid');assert.equal(G.homePlate(s),'');
+});
+
+test('trip editor enforces Android limits before replacing the original row',()=>{
+ const s=M.emptySnapshot(gauge),r={...trip(),duration_s:120};s.tables.trips=[r];
+ const revise=(patch,kind='data')=>E.applyEdit(s,'trips',r,edited('trips',r,patch),'x',gauge,kind);
+ for(const patch of [{duration:'0'},{duration:'604801'},{distance:'10000.1'},{fuel:'1000.01'},{speed:'0.1'},
+   {rpm:'20001'},{accel:'30.01'},{decel:'-30.01'},{average:'',distance:'1',fuel:'1.01'}]){
+   assert.throws(()=>revise(patch));assert.equal(s.tables.trips[0],r);
+ }
+ assert.throws(()=>revise({start:'2026-10-01T12:00:00',end:'2026-10-01T12:01:00'},'time'),/跨度/);
+ revise({start:'2026-10-01T12:00:00',end:'2026-10-01T12:01:01'},'time');
+ assert.equal(s.tables.trips[0].duration_s,120);
+ revise({distance:'10,5',fuel:'1,05',average:'',accel:'1,5',decel:'-1,2'});
+ const t=s.tables.trips[0];assert.equal(t.max_accel_x100,150);assert.equal(t.max_decel_x100,-120);assert.equal(t.avg_l100_x100,1000);
+});
+
+test('refuel duration edits are in minutes and do not lose existing seconds',()=>{
+ const s=M.emptySnapshot(gauge),r={device_id:gauge,interval_id:42,start_epoch_s:100,end_epoch_s:900,duration_s:601,distance_m:900,fuel_ml:1,odometer_x10_km:1000,detected_added_ml:10000,flags:1,data_revised:0};
+ s.tables.refuel=[r];
+ const revise=patch=>E.applyEdit(s,'refuel',r,edited('refuel',r,patch),'x',gauge,'data');
+ revise({distance:'2'});assert.equal(s.tables.refuel[0].duration_s,601);
+ revise({duration:'10,5'});assert.equal(s.tables.refuel[0].duration_s,630);
 });

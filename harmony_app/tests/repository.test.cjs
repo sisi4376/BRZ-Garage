@@ -535,3 +535,77 @@ test('settings and pending writes are atomic and imports cancel only superseded 
  assert.equal(opened.pendingDisplay(),null);assert.equal(opened.pendingMileage(),1000);
  await opened.bind('AA:BB:CC:DD:EE:02');await assert.rejects(opened.queueSetting('mileage',1000,gauge),/切换/);
 });
+
+test('an explicit binding after consent starts automatic sync, but reopening keeps a manual opt-out',async()=>{
+ const h=harness('binding-policy'), repo=new h.Repository();
+ await repo.open(h.context);await repo.agree();await repo.bind(gauge);
+ assert.equal(repo.automatic(),true);
+ await repo.setAutomatic(false);const restored=new h.Repository();await restored.open(h.context);
+ assert.equal(restored.automatic(),false);
+ await restored.bind(gauge);assert.equal(restored.automatic(),true);
+ await restored.unbind();assert.equal(restored.automatic(),false);
+});
+
+test('unchanged 20-node window takes one read after reopen, updates live values and retains phone edits',async()=>{
+ const h=harness('window-load'),repo=new h.Repository();await repo.open(h.context);await repo.bind(gauge);
+ let w=fuelWindow(Array.from({length:20},(_,i)=>fuelRow(i+1)),4), cursor=0, calls=[],live=100;
+ const link={
+  read:async id=>{
+   calls.push('r'+id);
+   if(id===11){const packet=metaBytes(w),d=new DataView(packet.buffer);d.setUint32(24,live,true);d.setUint16(34,P.crc16(packet,34),true);return packet;}
+   assert.equal(id,13);return rowBytes(w.rows[cursor]);
+  },
+  write:async(id,packet)=>{calls.push('w'+id);assert.equal(id,12);cursor=new DataView(packet.buffer).getUint32(4,true);}
+ };
+ await I.syncRefuel(gauge,link,repo,repo);assert.equal(calls.length,42);
+ await repo.edit(s=>{s.tables.refuel[1].distance_m=1999;s.tables.refuel[1].data_revised=1;});
+ const reopened=new h.Repository();await reopened.open(h.context);
+ calls=[];live=122;await I.syncRefuel(gauge,link,reopened,reopened);
+ assert.deepEqual(calls,['r11']);assert.equal(reopened.refuelLive().distance,122);
+ assert.equal(reopened.refuelRows(gauge).find(r=>r.interval_id===2).distance_m,1999);
+ calls=[];w.meta.revision++;await I.syncRefuel(gauge,link,reopened,reopened);assert.equal(calls.length,42);
+ calls=[];await reopened.queueRefuel(gauge,{id:2,discard:false,revision:-1,issued:false});
+ await I.syncRefuel(gauge,link,reopened,reopened);assert.equal(calls.length,42);
+ assert.equal(reopened.pendingRefuel(gauge).id,2);
+});
+
+test('Quick Start resumes after consent and queues the chosen vehicle for its first binding only',async()=>{
+ const h=harness('quick-start'),repo=new h.Repository();await repo.open(h.context);
+ assert.equal(repo.quickStartStep(),0);
+ await repo.agree();assert.equal(repo.quickStartStep(),1);
+ await repo.queueSetting('profile',16);await repo.setQuickStartStep(2);
+ const next=new h.Repository();await next.open(h.context);
+ assert.equal(next.quickStartStep(),2);
+ assert.equal(next.snapshot().preferences.selected_vehicle_profile.value,16);
+ assert.equal(Object.keys(next.snapshot().preferences).some(name=>/quick/i.test(name)),false);
+ await next.setQuickStartStep(0);await next.revoke();await next.agree();
+ assert.equal(next.quickStartStep(),0);
+ await next.bind(gauge);assert.equal(next.pendingProfile(),16);
+ await next.bind('AA:BB:CC:DD:EE:02');assert.equal(next.pendingProfile(),null);
+});
+
+test('fresh databases start in refined mode, older installations and an explicit compact choice survive startup',async()=>{
+ const h=harness('new-mode'),repo=new h.Repository();await repo.open(h.context);
+ await repo.agree();assert.equal(repo.refinedAccounting(),true);
+ await repo.setRefinedAccounting(false);
+ const next=new h.Repository();await next.open(h.context);assert.equal(next.refinedAccounting(),false);
+ const old=harness('compact-upgrade');await new old.Repository().open(old.context);
+ old.seedMeta({consent:true,revision:4,binding:'',cursors:{}});
+ const upgrade=new old.Repository();await upgrade.open(old.context);await upgrade.agree();
+ assert.equal(upgrade.quickStartStep(),0);
+ assert.equal(upgrade.refinedAccounting(),false);
+});
+
+test('a delayed reset receipt never repeats a destructive write, even across reconnects',async()=>{
+ const h=harness('delayed-reset'),repo=new h.Repository();await repo.open(h.context);await repo.bind(gauge);
+ await repo.queueRefuel(gauge,{id:0,discard:false,revision:-1,issued:false});
+ let w=fuelWindow([]),writes=0;
+ const t={write:async(id,b)=>{if(b[1]===1)return;writes++;throw Error('lost response');},
+ read:async(id)=>id===11?metaBytes(w):rowBytes(w.rows[0])};
+ await assert.rejects(I.mutateRefuel(gauge,t,repo,2,0),/lost response/);
+ const next=new h.Repository();await next.open(h.context);
+ await assert.rejects(I.mutateRefuel(gauge,t,next,2,0),/未重复执行/);
+ assert.equal(writes,1);assert.equal(next.pendingRefuel(gauge).issued,true);
+ w=fuelWindow([{...fuelRow(1),flags:2}]);await I.mutateRefuel(gauge,t,next,2,0);
+ assert.equal(writes,1);assert.equal(next.pendingRefuel(gauge),null);
+});

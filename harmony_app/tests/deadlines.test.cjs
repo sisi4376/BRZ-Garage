@@ -32,7 +32,14 @@ test('reminder urgency bands catch up once per band and include inspection windo
 test('mode switches follow page meaning and never modify financial rows',()=>{
  assert.deepEqual(L.switchLedgerMode(2,'',false,false),{section:3,page:'',income:false});
  assert.deepEqual(L.switchLedgerMode(3,'',false,true),{section:2,page:'',income:false});
- assert.equal(L.switchLedgerMode(2,'',false,true).page,'assets');
+ assert.deepEqual(L.ledgerTabs(true),['资产','固定开销','加油','日常']);
+ assert.deepEqual([0,1,2,3].map(i=>L.ledgerTabColorIndex(i,true)),[3,1,0,2]);
+ assert.deepEqual(L.switchLedgerMode(0,'',false,true),{section:2,page:'assets',income:false});
+ assert.equal(L.switchLedgerMode(2,'assets',false,false).section,0);
+ assert.equal(L.switchLedgerMode(2,'',false,true).section,0);
+ assert.equal(L.switchLedgerMode(0,'',false,false).section,2);
+ assert.equal(L.switchLedgerMode(3,'',true,true).page,'income');
+ assert.equal(L.switchLedgerMode(0,'statistics',false,true).section,3);
  assert.equal(L.switchLedgerMode(2,'income',true,false).section,3);
  assert.equal(L.switchLedgerMode(1,'insurance',false,true).section,2);
  assert.equal(L.switchLedgerMode(1,'maintenance',false,true).section,1);

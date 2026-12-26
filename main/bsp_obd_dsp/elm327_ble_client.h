@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
+#include "app_obd_dsp/tpms.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -47,6 +48,9 @@ typedef struct {
 // Initialize the BLE client and start scanning/connecting.
 // target_name may be NULL to use the default "OBDII".
 void elm327_ble_init_and_start(const char *target_name, const elm327_ble_callbacks_t *cbs);
+
+// Read the cached BRZ pressure and temperature without changing the schedule.
+tpms_view_t elm327_ble_get_tpms(void);
 
 // Only initialize the BT controller + Bluedroid + GAP/GATTC callbacks (idempotent, safe to call
 // repeatedly); does not start any ELM327 scan/connection. For cases that have no OBD device yet

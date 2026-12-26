@@ -32,13 +32,17 @@ static void elm327_ble_send_ascii_blocking(const char *cmd) {
     for (; *cmd; ++cmd) if (*cmd != '\r') putchar(*cmd);
     putchar('|');
 }
+static bool poll_tpms(bool zd8, bool temperature) {
+    elm327_ble_send_ascii_blocking(temperature ? "2116\r" : zd8 ? "221022\r" : "2115\r");
+    return true;
+}
 ''' + function(source, 'poll_pid_group') + r'''
 int main(int argc, char **argv) {
     if (argc != 2) return 1;
     for (int pass = 0; pass < 2; ++pass) {
         s_slow_poll_index = 0;
         for (int n = 0; n < (pass ? 6 : 1000); ++n) {
-            poll_pid_group(n % 2, argv[1][1] == 'c');
+            poll_pid_group(n % 2, argv[1][1] == 'c', argv[1][1] == 'd');
             putchar('\n');
         }
     }

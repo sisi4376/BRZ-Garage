@@ -1560,6 +1560,7 @@ class TripSyncService : Service() {
             val value = state.pendingDisplay(command, address) ?: continue
             if (command == 4) {
                 val layout = GaugeLayout.decode(value) ?: continue
+                if (layout.usesTpms && settings?.tpmsPageSupported != true) continue
                 if (layout.usesFourSlots && settings?.fourSlotLayoutSupported != true) continue
                 if (layout.usesThreeSlotGps && settings?.threeSlotGpsSupported != true) continue
                 val layoutId = layoutCharacteristic() ?: continue
@@ -1576,6 +1577,7 @@ class TripSyncService : Service() {
                     (command != 1 && settings?.bootSettingsSupported != true)) continue
                 if (command == 2 && setting.value > 8) {
                     if (settings?.anyStartupPageSupported != true) continue
+                    if (setting.value == GaugeLayout.TPMS_PAGE && !settings.tpmsPageSupported) continue
                     if (setting.value != GaugeLayout.SYSTEM_PAGE && state.pendingDisplay(4, address) != null) continue
                 }
                 brightnessWriteValue = setting

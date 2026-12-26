@@ -2,7 +2,7 @@ import { monthEnd } from './Registration';
 import { assetEvent } from './Models';
 import { LEDGER_DEFAULTS } from './Transfer';
 import { Row, Snapshot } from './Models';
-import { need, numeric, parseDay, dayText, today, upsert, reviseTrip, splitTrip } from './Garage';
+import { need, numeric, parseDay, dayText, today, upsert, splitTrip } from './Garage';
 export interface Field { key: string; label: string; value: string; }
 export function localTime(epoch: number): string { const d = new Date(epoch * 1000); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().substring(0, 19); }
 export function epoch(text: string): number { const n = Date.parse(text); need(Number.isFinite(n), '日期时间无效'); return Math.floor(n / 1000); }
@@ -30,21 +30,25 @@ export function fields(table: string, row: Row | null): Field[] {
       add('secondStart','第二段开始',localTime(middle)); add('secondEnd','第二段结束',localTime(end));
     }
     add('distance', (table === 'split' ? '第一段' : '') + '距离 km', String(Number(r.distance_m || 0) / (table === 'split' ? 2000 : 1000)));
-    add('duration', (table === 'split' ? '第一段' : '') + '驾驶时长 秒', String(Math.floor(Number(r.duration_s || 0) / (table === 'split' ? 2 : 1))));
+    if (table === 'refuel') {
+      // Keep enough precision to recover whole seconds when the user only edits mileage.
+      add('duration', '驾驶时长（分钟）', String(Number((Number(r.duration_s || 0) / 60).toFixed(4))));
+    } else add('duration', (table === 'split' ? '第一段' : '') + '驾驶时长（秒）', String(Math.floor(Number(r.duration_s || 0) / (table === 'split' ? 2 : 1))));
     add('fuel', (table === 'split' ? '第一段' : '') + '耗油 L', String(Number(r.fuel_ml || 0) / (table === 'split' ? 2000 : 1000)));
     if (table === 'trips') {
-      add('average', '平均油耗 L/100km（留空自动计算）', String(Number(r.avg_l100_x100 || 0) / 100));
-      add('speed', '最高车速 km/h（可留空）', r.max_speed_kmh === null ? '' : String(r.max_speed_kmh ?? ''));
-      add('rpm', '最高转速 rpm（可留空）', r.max_rpm === null ? '' : String(r.max_rpm ?? ''));
-      add('accel', '最大加速度 m/s²（可留空）', r.max_accel_x100 === null ? '' : String(Number(r.max_accel_x100 || 0) / 100));
-      add('decel', '最大减速度 m/s²（负数，可留空）', r.max_decel_x100 === null ? '' : String(Number(r.max_decel_x100 || 0) / 100));
+      const average = Number(r.avg_l100_x100);
+      add('average', '平均油耗（L/100km，留空则自动计算）', average >= 0 && average <= 10000 ? (average / 100).toFixed(2) : '');
+      add('speed', '最高速度（km/h，旧记录可留空）', String(r.max_speed_kmh ?? ''));
+      add('rpm', '最高转速（rpm，旧记录可留空）', String(r.max_rpm ?? ''));
+      add('accel', '最大加速（m/s²，旧记录可留空）', r.max_accel_x100 == null ? '' : (Number(r.max_accel_x100) / 100).toFixed(2));
+      add('decel', '最大减速（m/s²，旧记录可留空）', r.max_decel_x100 == null ? '' : (Number(r.max_decel_x100) / 100).toFixed(2));
     }
   } return out;
 }
 export function applyEdit(s: Snapshot, table: string, old: Row | null, values: Field[], id: string, gauge: string, mode: string = 'all'): void {
   need(!(table==='expenses' && old!==null && assetEvent(old)), '资产历史不可覆盖，请查看原记录或撤销并删除');
   const v: Record<string, string> = {}; values.forEach((f: Field) => v[f.key] = f.value.trim());
-  const number = (key: string, label: string, max: number = 1e12): number => numeric(v[key], label, max);
+  const number = (key: string, label: string, max: number = 1e12): number => numeric(v[key].replace(',', '.'), label, max);
   let row: Row;
   if (table === 'fuel') {
     need(['0', '1'].includes(v.full) && ['0', '1'].includes(v.draft), '加满和草稿请填 0 或 1');
@@ -65,21 +69,41 @@ export function applyEdit(s: Snapshot, table: string, old: Row | null, values: F
     if(row.ledger_kind === 'insurance' && !old) need(String(row.item_name).length > 0, '请填写险种');
 
   } else {
-    const distance = Math.round(number('distance', '距离', 50000) * 1000), duration = number('duration', '时长', 31536000), fuel = Math.round(number('fuel', '耗油', 5000) * 1000);
+    if (table === 'trips' && mode === 'time') {
+      need(old !== null, '未选择行程');
+      const start = epoch(v.start), end = epoch(v.end);
+      need(start >= 1704067200 && end >= start && end <= 4102444800, '起止时间无效');
+      need(end - start + 59 >= Number(old!.duration_s), '起止时间跨度不能短于驾驶时长');
+      upsert(s, 'trips', { ...old!, start_epoch_s: start, end_epoch_s: end, time_revised: 1, flags: Number(old!.flags) | 1 });
+      return;
+    }
+    const trip = table === 'trips';
+    const km = number('distance', '距离', trip ? 10000 : 50000), litres = number('fuel', '耗油', trip ? 1000 : 5000);
+    const distance = Math.round(km * 1000), fuel = Math.round(litres * 1000);
+    const duration = table === 'refuel' ? Math.round(number('duration', '驾驶时长', 525600) * 60) :
+      number('duration', '驾驶时长', trip ? 604800 : 31536000);
     need(Number.isInteger(duration), '驾驶时长请填整数秒');
     if (table === 'split') { need(old !== null, '未选择行程'); splitTrip(s, old!, epoch(v.firstEnd), distance, duration, fuel, [epoch(v.firstStart),epoch(v.firstEnd),epoch(v.secondStart),epoch(v.secondEnd)]); return; }
     if (table === 'trips') { need(old !== null, '未选择行程');
-      if(mode==='time'){const start=epoch(v.start),end=epoch(v.end);need(start>=1704067200&&end>=start&&end<=4102444800,'起止时间无效');upsert(s,'trips',{...old!,start_epoch_s:start,end_epoch_s:end,time_revised:1,flags:Number(old!.flags)|1});return;}
-      if(mode==='data')upsert(s,'trips',{...old!,distance_m:distance,duration_s:duration,fuel_ml:fuel,data_revised:1,avg_l100_x100:distance>0?Math.round(fuel/distance*10000):0});
-      else reviseTrip(s, old!, distance, duration, fuel, epoch(v.start), epoch(v.end));
-      const result = s.tables.trips.find((r: Row) => r.device_id === old!.device_id && r.trip_id === old!.trip_id)!;
-      if (v.average) result.avg_l100_x100 = Math.round(number('average', '平均油耗', 100) * 100);
-      result.max_speed_kmh = v.speed ? number('speed', '最高速度', 500) : null;
-      result.max_rpm = v.rpm ? number('rpm', '最高转速', 20000) : null;
-      result.max_accel_x100 = v.accel ? Math.round(number('accel', '最大加速度', 30) * 100) : null;
-      const decel = v.decel ? Number(v.decel) : null;
+      need(duration > 0, '驾驶时长应为 1 至 604800 秒');
+      const average = v.average ? number('average', '平均油耗', 100) : km > 0 ? litres / km * 100 : 0;
+      need(average <= 100, '平均油耗应为 0 至 100 L/100km');
+      const speed = v.speed ? number('speed', '最高速度', 500) : null;
+      const rpm = v.rpm ? number('rpm', '最高转速', 20000) : null;
+      need((speed === null || Number.isInteger(speed)) && (rpm === null || Number.isInteger(rpm)), '最高速度与最高转速请填整数');
+      const accel = v.accel ? Math.round(number('accel', '最大加速', 30) * 100) : null;
+      const decel = v.decel ? Number(v.decel.replace(',', '.')) : null;
       need(decel === null || Number.isFinite(decel) && decel >= -30 && decel <= 0, '减速度应为 -30 至 0');
-      result.max_decel_x100 = decel === null ? null : Math.round(decel * 100); upsert(s, 'trips', result); return; }
+      const result: Row = { ...old!, distance_m: distance, duration_s: duration, fuel_ml: fuel,
+        data_revised: 1, avg_l100_x100: Math.round(average * 100), max_speed_kmh: speed, max_rpm: rpm,
+        max_accel_x100: accel, max_decel_x100: decel === null ? null : Math.round(decel * 100) };
+      if (mode !== 'data') {
+        const start = epoch(v.start), end = epoch(v.end);
+        need(start > 0 && end >= start && duration <= end - start, '起止时间或驾驶时长无效');
+        if (start !== old!.start_epoch_s || end !== old!.end_epoch_s) result.time_revised = 1;
+        result.start_epoch_s = start; result.end_epoch_s = end; result.flags = Number(old!.flags) | 1;
+      }
+      upsert(s, 'trips', result); return; }
     if (table === 'refuel') { need(old !== null, '未选择区间'); row = { ...old!, distance_m: distance, duration_s: duration, fuel_ml: fuel, data_revised: 1 }; }
     else { const start = epoch(v.start), end = epoch(v.end); need(end >= start && duration <= end - start, '起止时间或驾驶时长无效');
       row = { ...old, transfer_id: old?.transfer_id ?? id, device_id: old?.device_id ?? gauge, name: Array.from(v.name).slice(0, 8).join(''), start_epoch_s: start, end_epoch_s: end, distance_m: distance, duration_s: duration, fuel_ml: fuel }; }

@@ -42,7 +42,7 @@ def generate():
             ("gear", "page-4"), ("rpm-at", "page-4-at"), ("speed", "page-5"), ("fuel", "page-6"),
             ("trip-history", "page-7"), ("trip-overview", "page-8"),
             ("trip-intervals", "trip-intervals"), ("trip-history-2", "trip-history-2"),
-            ("device", "page-12"),
+            ("device", "page-12"), ("tpms", "page-105"),
         ]
         for source, target in fixed_frames:
             with Image.open(frames / f"{source}.bmp") as bmp:

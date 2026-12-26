@@ -259,6 +259,28 @@ class ElmConnection:
         self.recording.emit('rx', hex=data.hex())
         self.queue.put_nowait(data)
 
+    async def query_gauge_tpms(self, command):
+        # Mirror firmware slow slots. No more commands after a missing prompt.
+        ext = command != '221022'
+        steps = [('ATSH750' if ext else 'ATSH753', 'ATSH7E0'),
+                 ('ATCRA758' if ext else 'ATCRA75B', 'ATCRA'),
+                 ('ATST96' if ext else 'ATST64', 'ATST0A')]
+        if ext:
+            steps += [('ATFCSH750', None), ('ATFCSD2A300000', None), ('ATFCSM1', 'ATFCSM0'),
+                      ('ATCEA2A', 'ATCEA'), ('ATCER2A', 'ATCERF1')]
+        restore = []
+        response = b''
+        for setup, undo in steps:
+            if not await setting(self, setup, optional=True):
+                break
+            if undo:
+                restore.append(undo)
+        else:
+            response = await self.query(command, 'poll')
+        for undo in reversed(restore):
+            await setting(self, undo)
+        return response
+
     async def query(self, command, phase='poll'):
         command = normalize(command)
         if not self.queue.empty():

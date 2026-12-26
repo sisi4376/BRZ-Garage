@@ -29,18 +29,17 @@ export struct CalendarHeatmap {
       // Paint month labels across columns rather than clipping them to a 12 vp cell.
 
       week.cells.forEach((cell: CalendarCell,day: number)=>{
-        if(!cell.date)return;const x=24+index*15,y=20+day*15;this.rounded(x,y,12,2.5);c.fillStyle=cell.color;c.fill();
+        if(!cell.date)return;const x=2+index*15,y=20+day*15;this.rounded(x,y,12,2.5);c.fillStyle=cell.color;c.fill();
         if(cell.date===this.selected){this.rounded(x-1,y-1,14,3);c.lineWidth=2;c.strokeStyle='#DC3156';c.stroke();}
       });
     });
   }
   build(){
     Stack({alignContent:Alignment.TopStart}){
-    Canvas(this.canvas).width(24+this.weeks.length*15+8).height(133).onReady(()=>this.draw()).onAreaChange(()=>this.draw())
+    Canvas(this.canvas).width(2+this.weeks.length*15+8).height(133).onReady(()=>this.draw()).onAreaChange(()=>this.draw())
       .accessibilityText('每日驾驶里程日历；'+(this.selected||'点击日期查看当天统计'))
       .onClick((event: ClickEvent)=>{const date=calendarHit(this.weeks,event.x,event.y);if(date){this.selected=date;for(const week of this.weeks){const cell=week.cells.find((c: CalendarCell)=>c.date===date);if(cell){this.onSelect(cell.detail);break;}}this.draw();}})
-    ForEach(['一','','三','','五','','日'],(name:string,day:number)=>{if(name){Text(name).fontFamily('GarageSans').fontSize(10).fontColor('#616B79').position({x:2,y:20+day*15}).hitTestBehavior(HitTestMode.None)}})
-    ForEach(this.weeks,(week:CalendarWeek,index:number)=>{if(week.label){Text(week.label).fontFamily('GarageSans').fontSize(10).fontColor('#616B79').position({x:24+index*15,y:0}).hitTestBehavior(HitTestMode.None)}},(week:CalendarWeek)=>week.id+'|'+week.label)
-    }.width(24+this.weeks.length*15+8).height(133)
+    ForEach(this.weeks,(week:CalendarWeek,index:number)=>{if(week.label){Text(week.label).fontFamily('GarageSans').fontSize(10).fontColor('#6D7784').position({x:2+index*15,y:0}).hitTestBehavior(HitTestMode.None)}},(week:CalendarWeek)=>week.id+'|'+week.label)
+    }.width(2+this.weeks.length*15+8).height(133)
   }
 }

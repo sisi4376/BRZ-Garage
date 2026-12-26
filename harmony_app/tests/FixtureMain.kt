@@ -58,7 +58,8 @@ fun main(args: Array<String>) {
   }
   val gauge = "AA:BB:CC:DD:EE:01"
   File(root,"android-layout.bin").writeBytes(GaugeLayout.default.packet())
-  File(root,"android-legacy-layout.bin").writeBytes(checkNotNull(GaugeLayout.default.legacyPacket()))
+  val legacy = GaugeLayout.default.copy(pages = listOf(4,5,0,1,3,2,6,8,7))
+  File(root,"android-legacy-layout.bin").writeBytes(checkNotNull(legacy.legacyPacket()))
   var uid = 1
   val tables = TransferSchema.tables.associate { table ->
     val row = table.columns.mapValues { (name, column) ->

@@ -108,7 +108,8 @@ class MainActivity : Activity() {
     private var showingFirstRunNotice = false
     private enum class SettingsPage(val scrollKey: Int) {
         VEHICLE(8), GAUGE(4), TRIPS(14), APP(15), FEEDBACK(9), LEGAL(11),
-        VEHICLE_3D(17), FIRMWARE(10), UPDATE(13), NOTIFICATIONS(16), BACKGROUND(18)
+        VEHICLE_3D(17), FIRMWARE(10), UPDATE(13), NOTIFICATIONS(16), BACKGROUND(18),
+        QUICK_VEHICLE(28), QUICK_PERMISSIONS(29)
     }
     private var settingsPage: SettingsPage? = null
     private var refreshSettingsVehicle: ((details: Boolean) -> Unit)? = null
@@ -167,6 +168,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         configureSystemBars()
         state = AppState(this)
+        state.initializeQuickStart()
         state.initializeAccountingMode {
             packageManager.getPackageInfo(packageName, 0).run { firstInstallTime == lastUpdateTime }
         }
@@ -197,7 +199,8 @@ class MainActivity : Activity() {
             userNoticePage(firstRun = true)
             return
         }
-        initializeApp(savedInstanceState)
+        if (state.quickStartStep != 0) quickStartPage(savedInstanceState)
+        else initializeApp(savedInstanceState)
     }
     private fun vehicleMaintenanceKinds(): List<MaintenanceServiceKind> = MaintenanceServiceKind.entries.filter {
         if (state.selectedVehicleModel.isAutomatic) it != MaintenanceServiceKind.MANUAL_TRANSMISSION_OIL
@@ -238,10 +241,10 @@ class MainActivity : Activity() {
             SettingsPage.UPDATE -> appUpdatePage()
             SettingsPage.NOTIFICATIONS -> ledgerNotificationSettings()
             SettingsPage.BACKGROUND -> backgroundSettingsPage()
+            SettingsPage.QUICK_VEHICLE, SettingsPage.QUICK_PERMISSIONS -> quickStartPage(savedInstanceState)
             null -> if (savedInstanceState?.getBoolean("custom_trip_detail") == true) showCustomTripDetails()
                 else showTab(tab)
         }
-        permissions(false)
         loadTrips()
         loadFuelRecords()
         loadExpenseRecords()
@@ -269,6 +272,7 @@ class MainActivity : Activity() {
         outState.putInt("accounting_statistics_return",ledgerStatisticsReturn)
         outState.putInt("calendar_year", calendarYear)
         outState.putString("settings_page", settingsPage?.name)
+        if (settingsPage == SettingsPage.QUICK_VEHICLE) outState.putInt("quick_profile", quickModel.profileIndex)
         outState.putBoolean("custom_trip_detail", showingCustomTripDetail)
         super.onSaveInstanceState(outState)
     }
@@ -277,6 +281,8 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         when {
             showingFirstRunNotice -> confirmDeclineUserNotice()
+            settingsPage == SettingsPage.QUICK_PERMISSIONS -> quickVehiclePage()
+            settingsPage == SettingsPage.QUICK_VEHICLE && !appInitialized -> super.onBackPressed()
             settingsPage != null -> leaveSettingsPage()
             showingTripDetail -> showTab(tripDetailReturnTab)
             showingRefuelDetail -> showTab(0)
@@ -326,6 +332,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         homeVehicleHero?.resumePresentation()
+        if (settingsPage == SettingsPage.QUICK_PERMISSIONS) quickPermissionsPage()
         if (!appInitialized || !state.hasAcceptedCurrentUserNotice) return
         refreshSettingsVehicle?.invoke(true)
         LedgerReminderJob.refresh(this)
@@ -706,7 +713,7 @@ class MainActivity : Activity() {
 
     private val lightVehicleStage: Boolean
         get() = state.show3DVehicle && getSharedPreferences("vehicle_appearance", MODE_PRIVATE)
-            .getBoolean(Vehicle3DView.LIGHT_STAGE, false)
+            .getBoolean(Vehicle3DView.LIGHT_STAGE, true)
 
     // Keep native text above the extended image. Only the non-overlapping
     // part of the WebView contributes to the page's measured height.
@@ -870,15 +877,8 @@ class MainActivity : Activity() {
     }
 
     /** Decode the large source artwork at half resolution for the 190 dp card. */
-    private fun loadVehicleHero(
-        view: Vehicle3DView,
-        model: SupportedVehicleModel,
-    ) {
-        val resourceId = when (model.body) {
-            BrzBody.ZD8 -> R.drawable.brz_zd8_hero
-            BrzBody.ZC6 -> R.drawable.brz_zc6_hero
-        }
-        val decoded = vehicleHeroBitmaps[resourceId] ?: try {
+    private fun vehicleArtwork(resourceId: Int): Bitmap? =
+        vehicleHeroBitmaps[resourceId] ?: try {
             BitmapFactory.decodeResource(resources, resourceId, BitmapFactory.Options().apply {
                 inSampleSize = 2
                 inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -889,6 +889,12 @@ class MainActivity : Activity() {
             vehicleHeroBitmaps.clear()
             null
         }
+    private fun loadVehicleHero(view: Vehicle3DView, model: SupportedVehicleModel) {
+        val resourceId = when (model.body) {
+            BrzBody.ZD8 -> R.drawable.brz_zd8_hero
+            BrzBody.ZC6 -> R.drawable.brz_zc6_hero
+        }
+        val decoded = vehicleArtwork(resourceId)
         try {
             view.setVehicleArtwork(decoded, model)
         } catch (error: RuntimeException) {
@@ -3872,7 +3878,7 @@ class MainActivity : Activity() {
         when (settingsPage) {
             SettingsPage.VEHICLE_3D -> vehicleSettingsPage()
             SettingsPage.FIRMWARE -> gaugeSettingsPage()
-            SettingsPage.UPDATE, SettingsPage.NOTIFICATIONS, SettingsPage.BACKGROUND -> appSettingsPage()
+            SettingsPage.UPDATE, SettingsPage.NOTIFICATIONS, SettingsPage.BACKGROUND, SettingsPage.QUICK_VEHICLE -> appSettingsPage()
             else -> showTab(3)
         }
     }
@@ -3954,7 +3960,7 @@ class MainActivity : Activity() {
         val text = when (settingsPage) {
             SettingsPage.VEHICLE_3D -> "返回车辆设置"
             SettingsPage.FIRMWARE -> "返回仪表设置"
-            SettingsPage.UPDATE, SettingsPage.NOTIFICATIONS, SettingsPage.BACKGROUND -> "返回APP设置"
+            SettingsPage.UPDATE, SettingsPage.NOTIFICATIONS, SettingsPage.BACKGROUND, SettingsPage.QUICK_VEHICLE -> "返回APP设置"
             else -> "返回设置"
         }
         val back = label("‹  $text", 12f, bookkeepingStats, true).apply {
@@ -4466,6 +4472,8 @@ class MainActivity : Activity() {
                 }, bookkeepingFuel, action = { requestSystemBlePrivilege(); appSettingsPage() }),
         ))
         settingsListGroup(body, listOf(
+            settingsListRow(SettingsIconView.Icon.VEHICLE, "快速开始", "Quick Start · 选择车型与检查权限",
+                bookkeepingFuel, action = { quickVehiclePage() }),
             settingsListRow(SettingsIconView.Icon.UPDATE, "APP更新", appDetail, bookkeepingStats,
                 action = { appUpdatePage() }),
             settingsListRow(SettingsIconView.Icon.ACCOUNTING, "通知管理", "系统通知设置与年审、保险、保养提醒",
@@ -4514,6 +4522,180 @@ class MainActivity : Activity() {
             bookkeepingMaintenance,
         )
         firmwareUpdateCard(body)
+    }
+
+    private var quickModel = SupportedVehicleModel.ZD8
+
+    private fun quickStartPage(saved: Bundle? = null) {
+        if (state.quickStartStep == 2 || saved?.getString("settings_page") == SettingsPage.QUICK_PERMISSIONS.name) {
+            quickPermissionsPage()
+        } else {
+            quickVehiclePage(SupportedVehicleModel.fromProfileIndex(saved?.getInt("quick_profile"))
+                ?: state.selectedVehicleModel)
+        }
+    }
+
+    private fun quickVehiclePage(initial: SupportedVehicleModel = state.selectedVehicleModel) {
+        enterSettingsPage(SettingsPage.QUICK_VEHICLE)
+        if (!appInitialized && state.quickStartStep != 1) state.quickStartStep = 1
+        quickModel = initial
+        val body = page("选择你的 BRZ", "QUICK START    1 / 2    ·    车型设置")
+        if (appInitialized) settingsBackPill(body)
+        val choices = mutableListOf<() -> Unit>()
+        val save = primaryBookkeepingAction("", bookkeepingStats) {
+            if (quickModel != state.selectedVehicleModel || !state.prefs.contains("selected_vehicle_profile")) {
+                TripSyncService.setVehicleModel(this, quickModel)
+            }
+            quickPermissionsPage()
+        }
+        fun choose(chassis: BrzBody, automatic: Boolean) {
+            quickModel = SupportedVehicleModel.entries.first { it.body == chassis && it.isAutomatic == automatic }
+            choices.forEach { it() }
+            save.text = "保存 ${quickModel.bodyName} ${quickModel.transmission} 并继续"
+        }
+        fun pair(title: String, build: (LinearLayout) -> Unit) {
+            add(body, label(title, 14f, ink, true), 22)
+            val row = LinearLayout(this).apply { isBaselineAligned = false }
+            build(row)
+            add(body, row, 10)
+        }
+        fun option(row: LinearLayout, title: String, image: Int? = null,
+                   selected: () -> Boolean, action: () -> Unit) {
+            val item = column().apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(12), dp(6), dp(12))
+                minimumHeight = dp(54)
+                isFocusable = true
+                contentDescription = title
+                setOnClickListener { action() }
+            }
+            if (image != null) item.addView(ImageView(this).apply {
+                setImageBitmap(vehicleArtwork(image))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LinearLayout.LayoutParams(-1, dp(102)))
+            val caption = label(title, 14f, ink, true).apply { gravity = Gravity.CENTER }
+            add(item, caption)
+            choices.add {
+                item.isSelected = selected()
+                item.background = rounded(if (item.isSelected) soften(bookkeepingStats) else Color.WHITE, 18).apply {
+                    if (item.isSelected) setStroke(dp(2), bookkeepingStats)
+                }
+                caption.setTextColor(if (item.isSelected) bookkeepingStats else ink)
+                caption.text = if (item.isSelected) "✓  $title" else title
+            }
+            row.addView(item, LinearLayout.LayoutParams(0, -1, 1f).apply {
+                if (row.childCount > 0) marginStart = dp(10)
+            })
+        }
+        pair("车身代际") { row ->
+            option(row, "第二代 ZD8", R.drawable.brz_zd8_hero, { quickModel.body == BrzBody.ZD8 }) {
+                choose(BrzBody.ZD8, quickModel.isAutomatic)
+            }
+            option(row, "第一代 ZC6", R.drawable.brz_zc6_hero, { quickModel.body == BrzBody.ZC6 }) {
+                choose(BrzBody.ZC6, quickModel.isAutomatic)
+            }
+        }
+        pair("变速箱") { row ->
+            option(row, "手动挡 6MT", selected = { !quickModel.isAutomatic }) { choose(quickModel.body, false) }
+            option(row, "自动挡 6AT", selected = { quickModel.isAutomatic }) { choose(quickModel.body, true) }
+        }
+        choose(initial.body, initial.isAutomatic)
+        add(body, label("车型会影响首页车辆和保养项目。保存后，连接仪表时会同步车型。自动挡需仪表固件 4.1.0 或更新版本。", 13f, muted), 18)
+        add(body, save, 22)
+        add(body, homeDetailAction("暂不更改车型，先设置权限", bookkeepingStats) { quickPermissionsPage() }, 10)
+    }
+
+    private fun openSystemSettings(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (_: RuntimeException) {
+            try {
+                startActivity(appDetailsIntent())
+            } catch (_: RuntimeException) {
+                toast("请在系统设置中找到 BRZ Garage 并检查应用权限")
+            }
+        }
+    }
+    private fun appDetailsIntent() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        android.net.Uri.parse("package:$packageName"))
+
+    private fun requestQuickPermissions(vararg permissions: String) {
+        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) return
+        if (missing.any { state.prefs.getBoolean("asked_$it", false) && !shouldShowRequestPermissionRationale(it) }) {
+            openSystemSettings(appDetailsIntent())
+            return
+        }
+        state.prefs.edit().apply { missing.forEach { putBoolean("asked_$it", true) } }.apply()
+        // Android 12 expects coarse and precise location in the same request, even on upgrade.
+        requestPermissions(permissions, 105)
+    }
+
+    private fun quickPermissionsPage() {
+        enterSettingsPage(SettingsPage.QUICK_PERMISSIONS)
+        if (!appInitialized && state.quickStartStep != 2) state.quickStartStep = 2
+        val body = page("开启应用权限", "QUICK START    2 / 2    ·    ${state.selectedVehicleModel.title}")
+        val sdk = Build.VERSION.SDK_INT
+        val packageUri = android.net.Uri.parse("package:$packageName")
+        val ble = TripSyncService.hasPermissions(this)
+        val rows = mutableListOf<View>()
+        var grantedCount = 0
+        fun permission(icon: SettingsIconView.Icon, name: String, reason: String, granted: Boolean, open: () -> Unit) {
+            if (granted) grantedCount++
+            rows.add(settingsListRow(icon, name, reason, if (granted) Color.rgb(29, 126, 95) else bookkeepingStats,
+                if (granted) "已开启" else "去开启", if (granted) null else open))
+        }
+        permission(SettingsIconView.Icon.BLUETOOTH, if (sdk >= 31) "附近设备" else "定位权限",
+            if (sdk >= 31) "通过蓝牙发现并连接仪表" else "此版本需定位权限才能扫描蓝牙仪表", ble) {
+            requestQuickPermissions(*bluetoothPermissions())
+        }
+        if (sdk in 29..30) {
+            permission(SettingsIconView.Icon.AUTOSTART, "后台定位", "先允许定位，再选「始终允许」以便后台扫描",
+                checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                if (!ble) requestQuickPermissions(*bluetoothPermissions())
+                else if (sdk == 29) requestQuickPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                else openSystemSettings(appDetailsIntent())
+            }
+        }
+        permission(SettingsIconView.Icon.ACCOUNTING, "通知", "显示连接状态、停车和用车提醒",
+            getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+            if (sdk >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                requestQuickPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            else openSystemSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        }
+        permission(SettingsIconView.Icon.HEALTH, "忽略电池优化", "减少锁屏后自动连接和同步中断",
+            getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) {
+            openSystemSettings(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri))
+        }
+        if (sdk >= 31) {
+            permission(SettingsIconView.Icon.AUTOSTART, "闹钟和提醒", "后台连接被系统拦截时，定时重试",
+                ServiceWatchdogReceiver.canScheduleExactRecovery(this)) {
+                openSystemSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri))
+            }
+            permission(SettingsIconView.Icon.FIRMWARE, if (sdk >= 33) "附近 Wi-Fi 设备" else "精确定位",
+                "仅连接仪表热点更新固件时需要", firmwarePermissions().all {
+                    checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+                }) { requestQuickPermissions(*firmwarePermissions()) }
+        }
+        settingsSubpageHero(body, SettingsIconView.Icon.HEALTH, "已开启 $grantedCount / ${rows.size} 项",
+            if (grantedCount == rows.size) "权限已开启，请再检查后台设置。" else "点击未开启的项目，按系统提示允许。",
+            if (ble) "蓝牙权限已就绪" else "连接仪表需要蓝牙权限", bookkeepingStats)
+        settingsListGroup(body, rows)
+        val huawei = Build.MANUFACTURER.lowercase(Locale.ROOT) in listOf("huawei", "honor")
+        settingsListGroup(body, listOf(settingsListRow(SettingsIconView.Icon.SETTINGS, "应用权限与后台设置",
+            if (huawei) "请允许自启动、关联启动和后台活动" else "如系统限制自启动或后台活动，请手动允许",
+            bookkeepingFuel, "去检查") { if (huawei) openAutostartSettings() else openSystemSettings(appDetailsIntent()) }))
+        add(body, label("打开手机蓝牙后，在「仪表设置 → 我的仪表」绑定设备。未开启的权限可在「APP设置 → 快速开始」补开。", 12f, muted), 14)
+        add(body, primaryBookkeepingAction(if (appInitialized) "完成并返回设置" else "完成并进入车库", bookkeepingStats) {
+            if (appInitialized) appSettingsPage()
+            else {
+                state.quickStartStep = 0
+                tab = 0
+                initializeApp()
+                startAcceptedRuntime()
+            }
+        }, 18)
+        add(body, homeDetailAction("上一步 · 车型设置", bookkeepingStats) { quickVehiclePage() }, 10)
     }
 
     private fun backgroundSettingsPage() {
@@ -4711,9 +4893,13 @@ class MainActivity : Activity() {
 
             val accept = primaryBookkeepingAction("同意并继续", bookkeepingStats) {
                 state.acceptCurrentUserNotice()
+                rememberCurrentScroll()
                 showingFirstRunNotice = false
-                initializeApp()
-                startAcceptedRuntime()
+                if (state.quickStartStep != 0) quickStartPage()
+                else {
+                    initializeApp()
+                    startAcceptedRuntime()
+                }
             }.apply {
                 isEnabled = false
                 alpha = .45f
@@ -5363,12 +5549,13 @@ class MainActivity : Activity() {
             .setNegativeButton("取消", null)
             .show()
     }
+    private fun firmwarePermissions() = if (Build.VERSION.SDK_INT >= 33)
+        arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
+        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+
     private fun requestFirmwareWifiPermissionAndStart(packageId: String) {
         firmwarePackagePendingPermission = packageId
-        val wifiPermissions = if (Build.VERSION.SDK_INT >= 33)
-            arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
-        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        val missing = wifiPermissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        val missing = firmwarePermissions().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) {
             updateAfterWifiPermission = true
             requestPermissions(missing.toTypedArray(), 103)
@@ -5605,12 +5792,13 @@ class MainActivity : Activity() {
         }
     }
     private fun obdProtocolNames() = listOf("自动", "SAE J1850 PWM", "SAE J1850 VPW", "ISO 9141-2", "ISO 14230-4 KWP（慢）", "ISO 14230-4 KWP（快）", "CAN 11bit / 500k", "CAN 29bit / 500k", "CAN 11bit / 250k", "CAN 29bit / 250k")
+    private fun bluetoothPermissions() = if (Build.VERSION.SDK_INT >= 31)
+        arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+
     private fun permissions(bind: Boolean) {
         bindAfterPermission = bind
-        val required = if (Build.VERSION.SDK_INT >= 31)
-            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-            else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-        val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }.toMutableList()
+        val missing = bluetoothPermissions().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }.toMutableList()
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             missing += Manifest.permission.POST_NOTIFICATIONS
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 100)
@@ -5618,6 +5806,10 @@ class MainActivity : Activity() {
     }
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
+        if (code == 105) {
+            if (settingsPage == SettingsPage.QUICK_PERMISSIONS) quickPermissionsPage()
+            return
+        }
         if (code == 104) { LedgerReminderJob.refresh(this); if (settingsPage == SettingsPage.NOTIFICATIONS) ledgerNotificationSettings() else if (tab == 2) showTab(2); return }
         if (code == 103) {
             val wifiPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES
@@ -5809,9 +6001,9 @@ class MainActivity : Activity() {
             try {
                 startActivity(Intent().setComponent(component))
                 return
-            } catch (_: ActivityNotFoundException) { }
+            } catch (_: ActivityNotFoundException) { } catch (_: SecurityException) { }
         }
-        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
+        openSystemSettings(appDetailsIntent())
     }
     private fun toast(text: String) { Toast.makeText(this, text, Toast.LENGTH_LONG).show() }
     private fun fmt(format: String, vararg args: Any) = String.format(Locale.getDefault(), format, *args)

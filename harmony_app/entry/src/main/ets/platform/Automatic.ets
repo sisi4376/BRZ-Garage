@@ -3,7 +3,12 @@ import { common, wantAgent } from '@kit.AbilityKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { bluetooth } from './Bluetooth';
 import { repository } from './Repository';
-import { parseVehicle } from '../core/Protocol';
+
+interface ConnectedAction {
+  address: string;
+  run: () => Promise<void>;
+  reject: (reason: Error) => void;
+}
 
 export class Automatic {
   running: boolean = false;
@@ -13,6 +18,32 @@ export class Automatic {
   status: string = '';
   private job: Promise<void> | null = null;
   private wake: (() => void) | null = null;
+  private pending: ConnectedAction | null = null;
+  // The loop owns GATT. A UI request can wake it but never preempt another read
+  // or follow the connection onto a new gauge after a disconnect.
+  onLink(address: string, action: () => Promise<void>): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      if (!this.running || this.suspended || !bluetooth.isConnected() || repository.binding() !== address || this.pending) {
+        reject(new Error('仪表未连接或操作正在进行，请稍后重试'));
+        return;
+      }
+      this.pending = {
+        address, reject,
+        run: async () => {
+          try { await action(); resolve(); } catch (error) { reject(error as Error); }
+        }
+      };
+      if (this.wake) this.wake();
+    });
+  }
+  syncNow(context: common.UIAbilityContext): void {
+    if (this.running) {
+      if (this.wake) {
+        if (bluetooth.isConnected()) bluetooth.requestHistory();
+        this.wake();
+      }
+    } else this.start(context);
+  }
   private async pause(ms: number): Promise<void> {
     await new Promise<void>((resolve) => { const timer = setTimeout(() => { this.wake = null; resolve(); }, ms);
       this.wake = () => { clearTimeout(timer); this.wake = null; resolve(); }; });
@@ -37,21 +68,30 @@ export class Automatic {
             await backgroundTaskManager.startBackgroundRunning(context, backgroundTaskManager.BackgroundMode.BLUETOOTH_INTERACTION, agent);
             this.backgroundHeld = true;
           } catch (_) { this.status = '系统未允许后台运行，保持前台可继续同步'; }
-          let tick = 0;
           while (this.running) {
             if (!bluetooth.isConnected()) throw new Error('仪表已断开');
-            if (tick % 10 === 0) {
+            const pending = this.pending;
+            if (pending) {
+              if (pending.address !== repository.binding()) throw new Error('已切换仪表');
+              this.pending = null;
+              await pending.run();
+            } else {
               const result = await bluetooth.syncConnected(repository.binding(), (s: string) => this.status = s);
-              failures = 0; this.status = result.warning || '自动连接中 · 行程已保存';
-            } else if (bluetooth.has(6)) await repository.cacheVehicle(parseVehicle(await bluetooth.read(6)));
+              failures = 0;
+              this.status = result.warning || '已连接 · 自动授时与行程同步正常';
+            }
             if (!this.running) break;
             if (!bluetooth.isConnected()) throw new Error('仪表已断开');
             await drivingNotifications.update(context,true);
-            tick++; if (this.running) await this.pause(3000);
+            if (this.running && !this.pending) await this.pause(this.foreground ? 15000 : 30000);
           }
         });
       } catch (error) { this.status = '连接中断：' + (error as Error).message; failures++; }
       finally {
+        if (this.pending) {
+          this.pending.reject(new Error('仪表已断开，未执行操作'));
+          this.pending = null;
+        }
         if (this.backgroundHeld) { try { await backgroundTaskManager.stopBackgroundRunning(context); } catch (_) {} this.backgroundHeld = false; }
       }
       if (this.running) await drivingNotifications.update(context,false);

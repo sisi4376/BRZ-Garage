@@ -21,12 +21,20 @@ function harness({wrongHardware=false,badHash=false,failChunk=false,cancelAtChun
  const exports={};const js=ts.transpileModule(fs.readFileSync(path.join(__dirname,'../entry/src/main/ets/platform/Firmware.ets'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
  const gauge='AA:BB:CC:DD:EE:01',verify={};
  const prefs={getPreferences:async()=>({get:async(k,d)=>store.get(k)??d,put:async(k,v)=>store.set(k,v),flush:async()=>{}})};
- const mock=id=>id==='@kit.NetworkKit'?{http}:id==='@kit.ArkData'?{preferences:prefs}:id==='./FirmwareVerification'?verify:id==='./Repository'?{repository:{binding:()=>gauge,archive:{sha256:async b=>badHash?'bad':crypto.createHash('sha256').update(b).digest('hex')}}}:id.startsWith('../core/')?require(root+'/'+id.split('/').pop()):{};
+ const bluetooth={session:async(_ctx,_addr,_progress,run)=>run(),read:async()=>Buffer.from(JSON.stringify(remote)),
+  startOta:async()=>{},readOta:async()=>Buffer.from(JSON.stringify({state:'error',message:'trip checkpoint failed'}))};
+ const mock=id=>id==='./Bluetooth'?{bluetooth}:id==='@kit.NetworkKit'?{http}:id==='@kit.ArkData'?{preferences:prefs}:id==='./FirmwareVerification'?verify:id==='./Repository'?{repository:{binding:()=>gauge,archive:{sha256:async b=>badHash?'bad':crypto.createHash('sha256').update(b).digest('hex')}}}:id.startsWith('../core/')?require(root+'/'+id.split('/').pop()):{};
  const verificationJs=ts.transpileModule(fs.readFileSync(path.join(__dirname,'../entry/src/main/ets/platform/FirmwareVerification.ets'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
  vm.runInNewContext(verificationJs,{exports:verify,require:mock});
  vm.runInNewContext(js,{exports,require:mock,Uint8Array,ArrayBuffer,JSON,Error,Number,setTimeout:f=>setTimeout(f,0)});firmware=new exports.Firmware();
  return {firmware,calls,gauge,verify:verify.firmwareVerification,context:{resourceManager:{getRawFileContent:async p=>new Uint8Array(fs.readFileSync(raw+'/'+p))}},received:()=>received};
 }
+test('a rejected trip checkpoint cancels OTA before connecting to Wi-Fi',async()=>{
+ const h=harness();
+ await h.firmware.select(h.context,(await h.firmware.catalog(h.context))[0]);
+ await assert.rejects(h.firmware.prepare(h.context,h.gauge,()=>{}),/仪表未确认行程保存/);
+ assert.equal(h.calls.length,0);
+});
 test('OTA validates bundled bytes and hardware before any flash request',async()=>{
  for(const options of [{badHash:true},{wrongHardware:true}]){const h=harness(options),entry=(await h.firmware.catalog(h.context))[0];
   if(options.badHash)await assert.rejects(h.firmware.select(h.context,entry));else{await h.firmware.select(h.context,entry);await h.firmware.recover();await assert.rejects(h.firmware.upload(()=>{}));}

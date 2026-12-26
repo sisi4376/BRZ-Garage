@@ -98,11 +98,23 @@ def main():
         tap(boxes[index])
         boxes, agree = verify(expected)
     tap(agree)
+    nodes = wait_for("选择你的 BRZ")
+    tap(find(nodes, "第一代 ZC6"))
+    nodes = wait_for("保存 ZC6 6MT 并继续")
+    tap(find(nodes, "自动挡 6AT"))
+    save = "保存 ZC6 6AT 并继续"
+    tap(find(wait_for(save), save))
+    wait_for("开启应用权限")
+    shell("aa", "force-stop", BUNDLE)
+    start()
+    nodes = wait_for("完成并进入车库")
+    assert any("ZC6 6AT" in n.get("text", "") for n in nodes)
+    tap(find(nodes, "完成并进入车库"))
     wait_for("我的BRZ STI")
     shell("aa", "force-stop", BUNDLE)
     start()
     wait_for("我的BRZ STI")
-    print("PASS first-use consent, button state, home scroll position, and cold restart")
+    print("PASS consent, vehicle selection, Quick Start resume, home and cold restart")
 
 
 if __name__ == "__main__":

@@ -204,6 +204,23 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
         check(ok || optional){"ELM 拒绝模块配置 $command，已保存录制"}
         return ok
     }
+    private fun queryGaugeTpms(command: String): String {
+        val ext = command != "221022"
+        val steps = mutableListOf(
+            (if (ext) "ATSH750" else "ATSH753") to "ATSH7E0",
+            (if (ext) "ATCRA758" else "ATCRA75B") to "ATCRA",
+            (if (ext) "ATST96" else "ATST64") to "ATST0A"
+        )
+        if (ext) steps.addAll(listOf("ATFCSH750" to "", "ATFCSD2A300000" to "",
+            "ATFCSM1" to "ATFCSM0", "ATCEA2A" to "ATCEA", "ATCER2A" to "ATCERF1"))
+        val restore = mutableListOf<String>()
+        val ready = steps.all { (setup, undo) ->
+            setting(setup, optional = true).also { if (it && undo.isNotEmpty()) restore.add(undo) }
+        }
+        val response = if (ready) query(command) else ""
+        for (undo in restore.asReversed()) setting(undo)
+        return response
+    }
     private fun selectModule(request:DiagnosticRequest, optional:Boolean=false):Boolean {
         val target=request.header to request.responseHeader
         if(configuredModule==target)return true
@@ -300,7 +317,16 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
             StudioState.message("正在录制 · $mode 仪表轮询")
             onPollingStarted();val started=journal.time()
             while(duration==0.0||journal.time()-started<duration){check();val slot=poll.slot;val commands=poll.commands(journal.time());journal.emit("poll_slot",mapOf("slot" to slot,"commands" to org.json.JSONArray(commands)))
-                for(c in commands){if(duration>0&&journal.time()-started>=duration)return;poll.observe(c,query(c,if(c=="0140")"discovery" else "poll"))};Thread.sleep(1)}
+                for(c in commands){
+                    if(duration>0&&journal.time()-started>=duration)return
+                    val response = when (c) {
+                        "221022", "2115", "2130", "2116" -> queryGaugeTpms(c)
+                        else -> query(c, if (c=="0140") "discovery" else "poll")
+                    }
+                    poll.observe(c, response)
+                }
+                Thread.sleep(1)
+            }
         } else {
             val requests = if (full) {
                 setting("ATCAF1");setting("ATCFC1")

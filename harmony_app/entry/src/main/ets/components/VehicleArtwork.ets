@@ -5,6 +5,7 @@ interface GlyphLayer { path:string; cutout:boolean; }
 interface GlyphTable { glyphs:Record<string,GlyphLayer[]>; }
 @Component
 export struct VehicleArtwork {
+ @Prop stageHeight: number = 228;
  @Prop @Watch('paint') model:string = 'ZD8';
  @Prop @Watch('paint') plate:string = '';
  private canvas:CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
@@ -27,5 +28,5 @@ export struct VehicleArtwork {
   for(const x of [115,325])for(const y of [12.5,127.5]){this.roundRect(x-7.5,y-4,15,8,4);c.fillStyle='#CAD3DD';c.fill();}
   chars.forEach((char:string,i:number)=>this.glyph(char,plateGlyphLeft(i)));c.beginPath();for(let i=0;i<=16;i++){const a=i*Math.PI/8;if(i===0)this.move(PLATE_DOT_X+5*Math.cos(a),70+5*Math.sin(a));else this.line(PLATE_DOT_X+5*Math.cos(a),70+5*Math.sin(a));}c.closePath();c.fillStyle='#FFFFFF';c.fill();
  }
- build(){Stack(){Image(this.model==='ZC6'?$r('app.media.brz_zc6_hero'):$r('app.media.brz_zd8_hero')).width('100%').height('100%').objectFit(ImageFit.Contain);Canvas(this.canvas).width('100%').height('100%').onReady(()=>this.paint()).onAreaChange(()=>this.paint())}.width('100%').height(228)}
+ build(){Stack(){Image(this.model==='ZC6'?$r('app.media.brz_zc6_hero'):$r('app.media.brz_zd8_hero')).width('100%').height('100%').objectFit(ImageFit.Contain);Canvas(this.canvas).width('100%').height('100%').onReady(()=>this.paint()).onAreaChange(()=>this.paint())}.width('100%').height(this.stageHeight)}
 }

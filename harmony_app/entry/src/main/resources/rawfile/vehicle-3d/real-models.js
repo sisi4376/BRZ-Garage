@@ -3,7 +3,7 @@ import * as T from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { finishModel } from './vehicle-finish.mjs';
 import { installTrim, trimOptions } from './vehicle-trim.mjs';
-import { VehicleCamera, pinchDirection, stageBuffer, detailFrame, detailProjection } from './vehicle-camera.mjs';
+import { VehicleCamera, DoubleTap, pinchDirection, stageBuffer, detailFrame, detailProjection } from './vehicle-camera.mjs';
 import { createPlates, plateMount } from './vehicle-plate.mjs';
 (() => {
   'use strict';
@@ -12,6 +12,12 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   const loading = $('loading');
   const embedded=document.documentElement.dataset.embedded==='true';
   const host=embedded?window.BrzHost:null;
+  // Start reading the selected local GLB while WebGL builds the studio.
+  const initialModel=new URLSearchParams(location.search).get('model');
+  let pendingModel=host && ['zd8','zc6'].includes(initialModel)
+    ? fetch('models/'+initialModel+'/vehicle.glb').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null) : null;
+  let defaultAngle='front',initialAngle='front',previewKey='',capturedKey='';
+  const taps=new DoubleTap();
   let nativePlateUrl='',previewGlyphs=null,active=true;
   const fail=()=>host?.failed();
   let frameDirty=true;
@@ -210,7 +216,9 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     frameDirty=true;
     selectView(orbit.mode);
     if(!state.visible && orbit.plateActive)zoom(-1);
-    plateDisplay.update(state,nativePlateUrl,previewGlyphs);
+    // Android encodes the vector plate on a worker while the car starts loading.
+    const waitForPlate=host && !nativePlateUrl && !previewGlyphs && state.visible;
+    plateDisplay.update(waitForPlate?{...state,visible:false}:state,nativePlateUrl,previewGlyphs);
     save();
   }
   for(const [name,color] of palette){const b=document.createElement('button');b.className='swatch';b.dataset.color=color;b.style.setProperty('--paint',color);b.setAttribute('aria-label',name);b.innerHTML=`<i aria-hidden="true"></i>${name}`;b.onclick=()=>{state.color=color;state.name=currentName=name;updatePaint();};$('swatches').appendChild(b);}
@@ -237,9 +245,21 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
       (orbit.detailActive?'双指捏合还原':'滑动切换视角，双指张开看细节'));
     viewport.classList.toggle('closeup',orbit.detailActive);
   }
+  function angleChanged(){
+    frameDirty=true;
+    selectView(orbit.mode);
+    host?.angleChanged?.(state.model,orbit.angle);
+  }
+  function chooseAngle(angle){
+    initialAngle=angle;
+    taps.cancel();
+    if(!activeModel || loadingModel)return;
+    orbit.goToAngle(angle,performance.now(),reducedMotion.matches,state.visible);
+    angleChanged();
+  }
   function view(name,heading){
     orbit.transitionTo(name,performance.now(),reducedMotion.matches,heading);
-    frameDirty=true;selectView(orbit.mode);
+    angleChanged();
   }
   function zoom(direction,x){
     const next=orbit.zoomStop(direction,state.visible,x);
@@ -255,10 +275,10 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     viewport.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pointers.size===1){
-      swipe={x:e.clientX,y:e.clientY,time:e.timeStamp};
+      swipe={x:e.clientX,y:e.clientY,time:e.timeStamp,travel:0};
     }else if(pointers.size===2 && swipe){
       // Once a second finger lands the remaining finger cannot issue a swipe.
-      swipe=null;
+      taps.cancel();swipe=null;
       const [a,b]=pointers.values();
       pinch={span:span(a,b),x:relativeX((a.x+b.x)/2),done:false};
     }else pinch=null;
@@ -267,6 +287,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     const point=pointers.get(e.pointerId);if(!point)return;
     // Track coordinates for a possible pinch without moving or redrawing the car.
     point.x=e.clientX;point.y=e.clientY;
+    if(swipe)swipe.travel=Math.max(swipe.travel,span(point,swipe));
     if(pinch && !pinch.done){
       const direction=pinchDirection(pinch.span,span(...pointers.values()));
       if(direction){
@@ -278,14 +299,17 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   function endPointer(e){
     if(!pointers.delete(e.pointerId))return;
     if(swipe && e.type==='pointerup'){
-      const next=orbit.swipeStop(e.clientX-swipe.x,e.clientY-swipe.y,e.timeStamp-swipe.time,state.visible);
+      const dx=e.clientX-swipe.x,dy=e.clientY-swipe.y,ms=e.timeStamp-swipe.time;
+      const next=orbit.swipeStop(dx,dy,ms,state.visible);
       if(next)view(next.name,next.heading);
-    }
+      if(taps.release(e.clientX,e.clientY,e.timeStamp,ms,Math.max(swipe.travel,Math.hypot(dx,dy))))chooseAngle(defaultAngle);
+    }else taps.cancel();
     swipe=pinch=null;
   }
   viewport.addEventListener('pointerup',endPointer);viewport.addEventListener('pointercancel',endPointer);viewport.addEventListener('lostpointercapture',endPointer);
   viewport.addEventListener('wheel',e=>{
     e.preventDefault();
+    taps.cancel();
     if(pointers.size || !active)return;
     const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?viewport.clientHeight:1);
     if(e.timeStamp-wheelTime>160 || wheelSum*delta<0)wheelSum=0;
@@ -343,8 +367,27 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   }
   const observer=new ResizeObserver(resize);observer.observe(viewport);resize();sync();
   renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();loading.hidden=false;loading.textContent='3D 显示已中断，请刷新页面恢复。';fail();});
+  // Capture only a settled default view. Encode off the animation path and
+  // leave WebGL's preserveDrawingBuffer disabled for the interactive frames.
+  function cachePreview(pageHeight){
+    if(!previewKey || capturedKey===previewKey || orbit.flight || orbit.angle!==defaultAngle ||
+       !activeModel || loadingModel || (state.visible && !plateDisplay.group.visible))return;
+    const key=previewKey;
+    capturedKey=key;
+    const canvas=document.createElement('canvas'),source=renderer.domElement;
+    canvas.width=Math.min(1080,source.width);
+    canvas.height=Math.round(canvas.width*pageHeight/width);
+    const scale=source.height/bufferHeight;
+    canvas.getContext('2d').drawImage(source,0,header*scale,source.width,pageHeight*scale,0,0,canvas.width,canvas.height);
+    canvas.toBlob(blob=>{
+      if(!blob || key!==previewKey)return;
+      const reader=new FileReader();
+      reader.onload=()=>{if(key===previewKey)host?.preview?.(key,reader.result.split(',')[1]);};
+      reader.readAsDataURL(blob);
+    });
+  }
   function render(time){
-    if(document.hidden || !active || !width)return;
+    if(document.hidden || !active || !width || !activeModel)return;
     if(!frameDirty&&!orbit.flight)return;
     orbit.advance(time);
     if(plateDisplay.group.visible)plateDisplay.setView(orbit);
@@ -375,6 +418,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
       loading.hidden=true;
       host?.loaded();
     }
+    cachePreview(pageHeight);
   }
   renderer.setAnimationLoop(render);
   window.addEventListener('pagehide',()=>setActive(false));
@@ -383,16 +427,16 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   function setActive(value){
     if(active===!!value)return;
     active=!!value;orbit.setActive(active);pointers.clear();pinch=swipe=null;wheelSum=0;
-    if(!active){expand(0);detailMask({height:0,rise:0,pad:0},0);selectView('front');}
+    if(!active){taps.cancel();expand(0);}
     frameDirty=true;renderer.setAnimationLoop(active?render:null);
   }
 
   const models={
     // Visual calibration against Subaru's 2021-11 TechTIPS p.7 bumper landmarks.
     // These are model-space plate centers, not factory mounting-height measurements.
-    zd8:{length:4.265,paint:'2022_Subaru_BRZ_WR_Blue_Pearl',frontY:.45,rearY:.51,hubs:{height:.320,front:1.249,rear:-1.288},triangles:836008,id:'2e8aca0407ae44d2802bc34761054a69'},
+    zd8:{length:4.265,paint:'2022_Subaru_BRZ_WR_Blue_Pearl',frontY:.45,rearY:.51,frontZ:2.123272,rearZ:-2.109902,hubs:{height:.320,front:1.249,rear:-1.288},triangles:836008,id:'2e8aca0407ae44d2802bc34761054a69'},
     // ZC6 visual adjustment: lower the front plate 40 mm to clear the badge.
-    zc6:{length:4.24,paint:'body',frontY:.44,rearY:.75,hubs:{height:.312,front:1.272,rear:-1.301},triangles:148158,id:'321a9ece66bb4616872892c01d279542'}
+    zc6:{length:4.24,paint:'body',frontY:.44,rearY:.75,frontZ:2.118694,rearZ:-2.034003,hubs:{height:.312,front:1.272,rear:-1.301},triangles:148158,id:'321a9ece66bb4616872892c01d279542'}
   };
   const loader=new GLTFLoader();
   let loadSerial=0,loadingModel=null,firstFramePending=false;
@@ -403,18 +447,11 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
     geometries.forEach(g=>g.dispose());textures.forEach(t=>t.dispose());
   }
   function installPlates(config){
-    activeModel.updateMatrixWorld(true);
-    const targets=[];activeModel.traverse(o=>{if(o.isMesh && !o.material.transparent)targets.push(o);});
-    const ray=new T.Raycaster();
+    // The licensed GLBs are fixed. Recheck the 3x3 footprint against each
+    // bumper in the geometry tests instead of raycasting on every cold start.
     plates.forEach((mount,index)=>{
       const sign=index===0?1:-1,y=index===0?config.frontY:config.rearY;
-      const points=[];
-      // Sample the entire backing footprint so its corners cannot sink into the bumper.
-      for(const x of [-plateMount.width/2,0,plateMount.width/2])for(const dy of [-plateMount.height/2,0,plateMount.height/2]){
-        ray.set(new T.Vector3(x,y+dy,sign*4),new T.Vector3(0,0,-sign));
-        const hit=ray.intersectObjects(targets,false)[0];if(hit)points.push(hit.point.z);
-      }
-      const z=points.length?(sign===1?Math.max(...points):Math.min(...points)):sign*config.length/2;
+      const z=index===0?config.frontZ:config.rearZ;
       mount.position.set(0,y,z+sign*(plateMount.depth/2+plateMount.clearance));mount.rotation.set(0,index===0?0:Math.PI,0);
       if(index===0)orbit.frontPlateZ=mount.position.z;
       else orbit.rearPlateZ=mount.position.z;
@@ -424,14 +461,18 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   }
   async function loadModel(key){
     const serial=++loadSerial,config=models[key];
-    pointers.clear();pinch=swipe=null;
+    taps.cancel();pointers.clear();pinch=swipe=null;
     loadingModel=key;
     firstFramePending=false;
     loading.hidden=false;loading.textContent=`正在加载 BRZ ${key.toUpperCase()}…`;
     $('model-status').textContent='正在读取本地模型';
     $('vehicle-model').value=key;
     try{
-      const result=await loader.loadAsync(`models/${key}/vehicle.glb`,event=>{
+      const preload=pendingModel;
+      pendingModel=null;
+      const bytes=preload && initialModel===key?await preload:null;
+      if(serial!==loadSerial)return;
+      const result=bytes?await loader.parseAsync(bytes,`models/${key}/`):await loader.loadAsync(`models/${key}/vehicle.glb`,event=>{
         if(serial!==loadSerial)return;
         loading.textContent=`正在加载 BRZ ${key.toUpperCase()} · ${event.total?Math.round(event.loaded/event.total*100)+'%':Math.round(event.loaded/1048576)+' MB'}`;
       });
@@ -494,7 +535,9 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
       $('model-status').textContent=`${key.toUpperCase()} · ${(config.triangles/10000).toFixed(1)} 万三角面（原始模型）`;
       $('model-source').textContent=`Subaru BRZ (${key.toUpperCase()})`;
       $('model-source').href=`https://sketchfab.com/3d-models/subaru-brz-${key}-${config.id}`;
-      loadingModel=null;firstFramePending=true;view('front');
+      loadingModel=null;firstFramePending=true;
+      orbit.goToAngle(initialAngle,performance.now(),true,state.visible);
+      angleChanged();
     }catch(error){
       if(serial!==loadSerial)return;
       loadingModel=null;
@@ -523,6 +566,9 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
         }
         resize();
         const key=value.model==='zc6'?'zc6':'zd8';
+        defaultAngle=value.defaultAngle||'front';
+        initialAngle=value.initialAngle||defaultAngle;
+        previewKey=value.previewKey||'';
         trims[key]=trimOptions(key,value.trim);
         if(/^#[0-9a-f]{6}$/i.test(value.color))state.color=value.color;
         state.finish=value.finish==='satin'?'satin':'gloss';
@@ -530,7 +576,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
         nativePlateUrl=typeof value.plateUrl==='string'?value.plateUrl:'';
         sync();if((!activeModel && !loadingModel) || (loadingModel || state.model)!==key)loadModel(key);
       },
-      setActive
+      setActive,chooseAngle
     };
     if(host)host.ready();else loadModel(state.model);
   }else loadModel(state.model);

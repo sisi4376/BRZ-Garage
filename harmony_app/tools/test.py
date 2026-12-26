@@ -4,7 +4,7 @@ Only writes inside harmony_app/test-output. Requires local DevEco and Android te
 import os, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = Path(os.environ.get('BRZ_ANDROID_REFERENCE_ROOT', 'C:/Users/18739/Documents/ChatGPT/BRZ_OBD'))
+SOURCE = Path(os.environ.get('BRZ_ANDROID_REFERENCE_ROOT', ROOT.parent))
 DEVECO = Path(os.environ.get('DEVECO_HOME', 'C:/Program Files/Huawei/DevEco Studio'))
 OUT=ROOT/'test-output'
 OUT.mkdir(exist_ok=True)

@@ -5,6 +5,7 @@ This mirrors the request policy, not ESP32 task/radio timing or recovery logic.
 
 
 from dataclasses import dataclass
+from obd_enhanced import ENHANCED_REQUESTS, has_enhanced_data
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,11 @@ class GaugePoll:
     def __init__(self, profile='zd8-mt'):
         self.profile = GAUGE_PROFILES[profile]
         self.COMMANDS = tuple(self.profile.oil_command if cmd == '015C' else cmd for cmd in self.COMMANDS)
+        self.slow = ('010F', '0105', self.profile.oil_command, '0142', '012F', '015E', '0140')
+        candidates = ('221022', '2115', '2130') if profile.startswith('zd8') else ('2115', '2130')
+        self.pressure = [next(r for r in ENHANCED_REQUESTS if r.command == cmd) for cmd in candidates]
+        self.slow += (self.pressure[0].command, '2116')
+        self.COMMANDS += candidates + ('2116',)
         self.slot = 0
         self.status_supported = None
         self.slow_index = 0
@@ -94,14 +100,19 @@ class GaugePoll:
             pids.extend(('0111', '0104', '0144' if self.status_supported is False else '0103'))
         else:
             pids.extend(('0144', '010E'))
-            slow = ('010F', '0105', self.profile.oil_command, '0142', '012F', '015E', '0140')[self.slow_index]
-            self.slow_index = (self.slow_index + 1) % 7
-            (extra if slow in ('2101', '0140') else pids).append(slow)
+            slow = self.slow[self.slow_index]
+            self.slow_index = (self.slow_index + 1) % len(self.slow)
+            (pids if slow.startswith('01') and slow != '0140' else extra).append(slow)
         requests = pids if self.failures[group] >= 2 else ['01' + ''.join(c[2:] for c in pids)]
         return requests + extra
 
     def observe(self, command, response):
-        if len(command) > 4:
+        if command == self.pressure[0].command:
+            if not has_enhanced_data(self.pressure[0], response):
+                self.pressure.append(self.pressure.pop(0))
+                self.slow = self.slow[:-2] + (self.pressure[0].command, '2116')
+            return
+        if command.startswith('01') and len(command) > 4:
             group = int(command[8:10] == '44')
             parts = split_group(command, response.decode('ascii', errors='replace'))
             ok = len(parts) > 3 and all(c in parts for c in ('010C', '010D', '0110'))
@@ -144,6 +155,9 @@ async def capture_gauge(elm, args, recording):
         for command in commands:
             if args.duration and time.monotonic() - start >= args.duration:
                 return
+            if command in ('221022', '2115', '2130', '2116'):
+                poll.observe(command, await elm.query_gauge_tpms(command))
+                continue
             response = await elm.query(command, 'discovery' if command == '0140' else 'poll')
             poll.observe(command, response)
         await asyncio.sleep(.001)

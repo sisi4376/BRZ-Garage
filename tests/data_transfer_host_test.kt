@@ -46,6 +46,28 @@ private fun rewrite(bytes: ByteArray, alter: (String, ByteArray) -> ByteArray): 
 
 fun main(args: Array<String>) {
     val root = File(args[0], "devices")
+    val newPhone = Context(File(root, "quick-start"))
+    val onboarding = AppState(newPhone)
+    onboarding.initializeQuickStart()
+    check(onboarding.quickStartStep == 1 && onboarding.show3DVehicle)
+    onboarding.acceptCurrentUserNotice()
+    onboarding.requestVehicleModel(SupportedVehicleModel.ZC6_AT)
+    onboarding.quickStartStep = 2
+    val resumed = AppState(newPhone)
+    resumed.initializeQuickStart()
+    check(resumed.quickStartStep == 2 && resumed.selectedVehicleModel == SupportedVehicleModel.ZC6_AT)
+    check(resumed.pendingVehicleProfile == SupportedVehicleModel.ZC6_AT.profileIndex)
+    check(TransferStore(newPhone).snapshot().preferences.keys.none { it.contains("quick_start") })
+    resumed.quickStartStep = 0
+    resumed.withdrawUserNotice()
+    resumed.initializeQuickStart()
+    check(resumed.quickStartStep == 0)
+    val upgrade = AppState(Context(File(root, "before-quick-start")))
+    upgrade.acceptCurrentUserNotice()
+    upgrade.show3DVehicle = false
+    upgrade.initializeQuickStart()
+    check(upgrade.quickStartStep == 0 && !upgrade.show3DVehicle)
+    passed("Quick Start resumes once, stays local, preserves explicit 2D and skips upgrades")
     for (fresh in listOf(false, true)) {
         val phone = Context(File(root, "accounting-mode-$fresh"))
         val state = AppState(phone)

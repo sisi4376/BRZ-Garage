@@ -499,6 +499,13 @@ static void update_ui(uint32_t fuel_dt_ms)
     };
     nvs_fuel_update(&fuel_sample, fuel_dt_ms);
     ui_fuel_page_refresh();
+    if (sim_ui_current_page() == SIM_PAGE_TPMS) {
+        tpms_view_t view = {.status = TPMS_WAITING};
+        if (!g_elm_online) {
+            view = (tpms_view_t){TPMS_FRESH, {{240, 241, 236, 237}, {31, 34, 33, 31}, 15}, TPMS_FRESH};
+        }
+        ui_tpms_refresh(view);
+    }
     ui_trip_overview_refresh();
     ui_trip_history_refresh();
     if (sim_ui_current_page() == SIM_PAGE_DEVICE)
@@ -661,6 +668,67 @@ static bool check_gear_readout(void)
     return true;
 }
 
+static bool export_tpms_frames(void)
+{
+    sim_ui_show_page(SIM_PAGE_INFO);
+    sim_ui_handle_gesture("left");
+    if (sim_ui_current_page() != SIM_PAGE_TPMS) return false;
+    const struct { const char *name; tpms_view_t view; } samples[] = {
+        {"tpms.bmp", {TPMS_FRESH, {{240, 241, 236, 237}, {31, 34, 33, 31}, 15}, TPMS_FRESH}},
+        {"tpms-partial.bmp", {TPMS_FRESH, {{240, 0, 236, 237}, {21, 24, 0, 21}, 11}, TPMS_FRESH}},
+        {"tpms-wide.bmp", {TPMS_FRESH, {{288, 200, 240, 288}, {0, 214, -38, 208}, 15}, TPMS_FRESH}},
+        {"tpms-wait.bmp", {.status = TPMS_WAITING}},
+        {"tpms-stale.bmp", {TPMS_STALE, {{240, 241, 236, 237}, {21, 24, 22, 21}, 15}, TPMS_STALE}},
+        {"tpms-no-data.bmp", {.status = TPMS_NO_DATA, .temp_status = TPMS_NO_DATA}},
+        {"tpms-temp.bmp", {TPMS_NO_DATA, {{0}, {21, 24, 22, 21}, 15}, TPMS_FRESH}},
+        {"tpms-unsupported.bmp", {.status = TPMS_UNSUPPORTED}},
+        {"tpms-offline.bmp", {.status = TPMS_OFFLINE}},
+    };
+    for (unsigned i = 0; i < sizeof(samples) / sizeof(samples[0]); ++i) {
+        lv_obj_t *obd = lv_obj_get_child(ui_ScreenPageTpms, -2);
+        lv_obj_t *time = lv_obj_get_child(ui_ScreenPageTpms, -1);
+        bool online = samples[i].view.status != TPMS_OFFLINE;
+        lv_obj_set_style_text_color(obd, lv_color_hex(online ? 0x45D66F : 0xFF4D4D), 0);
+        lv_obj_set_style_text_color(time, lv_color_hex(0x45D66F), 0);
+        ui_tpms_refresh(samples[i].view);
+        lv_refr_now(NULL);
+        unsigned readings = 0, temps = 0;
+        for (unsigned j = 0; j < lv_obj_get_child_cnt(ui_ScreenPageTpms); ++j) {
+            lv_obj_t *obj = lv_obj_get_child(ui_ScreenPageTpms, j);
+            if (!lv_obj_check_type(obj, &lv_label_class)) continue;
+            if (lv_obj_get_y(obj) > SIM_H * 4 / 5) return false; // No diagnostic footer.
+            if (!inside_round_display(obj)) {
+                fprintf(stderr, "TPMS label outside bezel: %s %d,%d %dx%d\n", lv_label_get_text(obj), lv_obj_get_x(obj), lv_obj_get_y(obj), lv_obj_get_width(obj), lv_obj_get_height(obj));
+                return false;
+            }
+            if (lv_obj_get_style_text_font(obj, 0) == &ui_font_FontTypoderSize28) {
+                if (temps >= 4) return false;
+                char expected[16] = "--°C";
+                tpms_view_t view = samples[i].view;
+                if (view.temp_status == TPMS_FRESH && (view.wheels.temp_mask & (1U << temps)))
+                    snprintf(expected, sizeof(expected), "%d°C", view.wheels.temp_c[temps]);
+                if (strcmp(lv_label_get_text(obj), expected)) return false;
+                ++temps;
+            }
+            if (lv_obj_get_style_text_font(obj, 0) != &ui_font_FontTypoderSize40) continue;
+            if (readings >= 4) return false;
+            unsigned value = samples[i].view.wheels.kpa[readings++];
+            char expected[8] = "--";
+            if (samples[i].view.status == TPMS_FRESH && value)
+                snprintf(expected, sizeof(expected), "%u", value);
+            if (strcmp(lv_label_get_text(obj), expected)) return false;
+        }
+        if (readings != 4 || temps != 4) return false;
+        if (!write_framebuffer(samples[i].name)) return false;
+    }
+    sim_ui_handle_gesture("left");
+    if (sim_ui_current_page() != SIM_PAGE_NEEDLE) return false;
+    sim_ui_handle_gesture("right");
+    if (sim_ui_current_page() != SIM_PAGE_TPMS) return false;
+    sim_ui_handle_gesture("right");
+    return sim_ui_current_page() == SIM_PAGE_INFO;
+}
+
 static bool export_fixed_editor_frames(void)
 {
     // Derive the displayed RPM and the lower-gear marks from the same drivetrain.
@@ -794,7 +862,7 @@ static int export_editor_frames(void)
     update_ui(0);
     return check_three_slot_readouts() && check_five_slot_readouts() &&
            check_single_signal_readouts() && check_speed_and_rpm_readouts() && check_gear_readout() &&
-           export_fixed_editor_frames() && check_fuel_readout_layout() ? 0 : 1;
+           export_fixed_editor_frames() && check_fuel_readout_layout() && export_tpms_frames() ? 0 : 1;
 }
 
 int main(int argc, char **argv)

@@ -64,7 +64,9 @@ class AndroidHomeDisplayTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("get() = state.show3DVehicle &&", source)
-        self.assertIn("getBoolean(Vehicle3DView.LIGHT_STAGE, false)", source)
+        self.assertIn("getBoolean(Vehicle3DView.LIGHT_STAGE, true)", source)
+        view = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/Vehicle3DView.kt").read_text(encoding="utf-8")
+        self.assertIn('put("lightStage", prefs.getBoolean(LIGHT_STAGE, true))', view)
         self.assertIn("val pageInset = if (light) body.paddingLeft else 0", source)
         self.assertIn("leftMargin = if (light) -contentInset else 0", source)
         self.assertIn("layoutVehicleStage(body, hero, heroView, light, if (light) 0 else 18)", source)
@@ -383,6 +385,16 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         self.assertIn("运行本软件本身不以接受 GPL 为前提", notice)
         self.assertIn("SettingsIconView.Icon.LEGAL", source)
 
+    def test_quick_start_is_after_consent_and_does_not_prompt_again_on_home(self):
+        source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(encoding="utf-8")
+        start = source.split("override fun onCreate", 1)[1].split("private fun vehicleMaintenanceKinds", 1)[0]
+        self.assertLess(start.index("userNoticePage(firstRun = true)"), start.index("quickStartPage(savedInstanceState)"))
+        init = source.split("private fun initializeApp", 1)[1].split("private fun configureSystemBars", 1)[0]
+        self.assertNotIn("permissions(false)", init)
+        self.assertIn("TripSyncService.setVehicleModel(this, quickModel)", source)
+        self.assertIn("if (settingsPage == SettingsPage.QUICK_PERMISSIONS) quickPermissionsPage()", source)
+        self.assertIn('SettingsIconView.Icon.VEHICLE, "快速开始"', source)
+
     def test_bottom_navigation_uses_unified_vector_icons(self):
         source = (ROOT / "android_app/app/src/main/java/com/brz/gauge/trips/MainActivity.kt").read_text(
             encoding="utf-8"
@@ -434,7 +446,7 @@ class AndroidHomeDisplayTests(unittest.TestCase):
         for title in ("开机自启 / 自动连接", "系统级 BLE 唤醒", "APP更新", "通知管理", "数据迁移", "后台运行检查"):
             self.assertIn(f'"{title}"', app)
         self.assertIn("SettingsPage.FIRMWARE -> gaugeSettingsPage()", source)
-        self.assertIn("SettingsPage.UPDATE, SettingsPage.NOTIFICATIONS, SettingsPage.BACKGROUND -> appSettingsPage()", source)
+        self.assertIn("SettingsPage.UPDATE, SettingsPage.NOTIFICATIONS, SettingsPage.BACKGROUND, SettingsPage.QUICK_VEHICLE -> appSettingsPage()", source)
         self.assertIn("SettingsPage.VEHICLE_3D -> vehicleSettingsPage()", source)
         self.assertIn("if (tab == 3) tripSettingsPage() else showTab(0)", source)
         self.assertIn("打开应用权限与后台设置", source)

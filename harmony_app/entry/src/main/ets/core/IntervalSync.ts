@@ -1,6 +1,6 @@
 import { GaugeTransport } from './Sync';
 import { Row } from './Models';
-import { parseRefuel, parseRefuelMeta, refuelPacket, customPacket, parseSettings } from './Gauge';
+import { RefuelMeta, parseRefuel, parseRefuelMeta, refuelPacket, customPacket, parseSettings } from './Gauge';
 import { RefuelWindow, RefuelMutation, sameWindow, validateWindow, resetConfirmed } from './RefuelHistory';
 import { CustomRequest, CustomReceipt, customConfirmedPacket, parseCustomReceipt } from './CustomTrip';
 import { need } from './Garage';
@@ -16,8 +16,8 @@ export interface IntervalStore {
   updateCustom(gauge: string, request: CustomRequest, receipt: CustomReceipt | null, status: string): Promise<void>;
 }
 const delay = (ms: number): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, ms));
-export async function readRefuelWindow(gauge: string, transport: GaugeTransport): Promise<RefuelWindow> {
-  const before = parseRefuelMeta(await transport.read(11)), rows: Row[] = []; let cursor = 0;
+export async function readRefuelWindow(gauge: string, transport: GaugeTransport, initial: RefuelMeta | null = null): Promise<RefuelWindow> {
+  const before = initial ?? parseRefuelMeta(await transport.read(11)), rows: Row[] = []; let cursor = 0;
   for (let i = 0; i < before.count; i++) {
     await transport.write(12, refuelPacket(1, cursor));
     const row = parseRefuel(gauge, await transport.read(13));
@@ -28,13 +28,32 @@ export async function readRefuelWindow(gauge: string, transport: GaugeTransport)
   need(sameWindow(before, after), '加油历史读取期间发生变化，已保留原记录，请重试');
   const window: RefuelWindow = { meta: after, rows }; validateWindow(gauge, window); return window;
 }
-export async function syncRefuel(gauge: string, transport: GaugeTransport, store: IntervalStore): Promise<RefuelWindow> {
-  const window = await readRefuelWindow(gauge, transport);
+export interface RefuelCache {
+  verifiedWindow(gauge: string): RefuelWindow | null;
+  cacheRefuelLive(value: RefuelMeta): Promise<void>;
+}
+export async function syncRefuel(gauge: string, transport: GaugeTransport, store: IntervalStore,
+  cache: RefuelCache | null = null): Promise<RefuelWindow> {
+  const initial = parseRefuelMeta(await transport.read(11));
+  // Reuse only a committed raw gauge window, never the user's edited rows.
+  // Mutations and their readbacks always use the full, twice-checked path.
+  const cached = cache && !store.pendingRefuel(gauge) ? cache.verifiedWindow(gauge) : null;
+  if (cache && cached && sameWindow(initial, cached.meta)) {
+    await cache.cacheRefuelLive(initial);
+    return { meta: initial, rows: cached.rows };
+  }
+  const window = await readRefuelWindow(gauge, transport, initial);
   await store.commitRefuel(gauge, window.rows, window); return window;
 }
 export async function mutateRefuel(gauge: string, transport: GaugeTransport, store: IntervalStore, command: number, id: number): Promise<void> {
   const queued = store.pendingRefuel(gauge);
   const before = await syncRefuel(gauge, transport, store);
+  // A missing write response is ambiguous. A reset can create another node
+  // even with the same payload. Reconcile durable history, never replay it.
+  if (queued?.issued && queued.id === id && queued.discard === (command === 5)) {
+    if (!store.pendingRefuel(gauge)) return;
+    throw new Error('已发送，尚未核实结果，未重复执行。请同步后核对加油记录');
+  }
   const reset: RefuelMutation = {id:0,discard:false,revision:before.meta.revision,issued:true,resetAfter:before.meta.newest};
   if (command === 2) {
     need(id === 0 && (!queued || queued.id === 0), '另一个加油节点操作等待确认，请先同步');

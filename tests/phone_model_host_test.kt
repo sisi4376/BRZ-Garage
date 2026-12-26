@@ -270,9 +270,10 @@ fun main() {
     val badSettings = settingsWire.clone(); badSettings[20] = (badSettings[20].toInt() xor 1).toByte()
     check(TripBleProtocol.parseGaugeSettings(badSettings) == null)
     check(!gauge.bootSettingsSupported && gauge.defaultOrientation == null)
-    fun bootSnapshot(page: Int, orientation: Int, exact: Boolean = false, gps: Boolean = false): ByteArray = settingsWire.copyOf(108).apply {
+    fun bootSnapshot(page: Int, orientation: Int, exact: Boolean = false, gps: Boolean = false, tpms: Boolean = false): ByteArray = settingsWire.copyOf(108).apply {
         this[0] = 3; this[2] = 108; this[6] = page.toByte()
         if (exact) this[1] = (this[1].toInt() or 0x10).toByte()
+        if (tpms) this[1] = (this[1].toInt() or 0x40).toByte()
         if (gps) this[1] = (this[1].toInt() or 0x20).toByte()
         this[104] = orientation.toByte(); this[105] = 0
         val crc = TripBleProtocol.crc16(this, 106)
@@ -300,11 +301,19 @@ fun main() {
         check(TripBleProtocol.DisplaySetting(2, page).packet()[2].toInt() == page)
     }
     check(TripBleProtocol.parseGaugeSettings(bootSnapshot(105, 0, exact = true)) == null)
-    check(runCatching { TripBleProtocol.DisplaySetting(2, 105).packet() }.isFailure)
+    val tpms = checkNotNull(TripBleProtocol.parseGaugeSettings(bootSnapshot(105, 0, exact = true, tpms = true)))
+    check(tpms.tpmsPageSupported && TripBleProtocol.DisplaySetting(2, 105).matches(tpms))
+    check(runCatching { TripBleProtocol.DisplaySetting(2, 106).packet() }.isFailure)
     check(runCatching { TripBleProtocol.DisplaySetting(3, -1).packet() }.isFailure)
     check(TripBleProtocol.parseGaugeSettings(bootSnapshot(0, 0, gps = true))?.threeSlotGpsSupported == true)
     check(TripBleProtocol.parseGaugeSettings(bootSnapshot(0, 0))?.threeSlotGpsSupported == false)
     val base = GaugeLayout.default
+    check(base.pages == listOf(4,5,0,1,105,3,2,6,8,7) && base.usesTpms && !base.usesFourSlots)
+    check(GaugeLayout.parse(base.packet()) == base && base.legacyPacket() == null)
+    val custom = base.copy(pages = listOf(10, 1, 104))
+    check(GaugeLayout.parse(custom.packet()) == custom && !custom.usesTpms)
+    check(custom.copy(pages = custom.pages + 105).valid)
+    check(!base.copy(pages = base.pages + 105).valid)
     fun withGps(index: Int, pageIds: List<Int> = base.pages): GaugeLayout =
         GaugeLayout(pageIds, base.items.toMutableList().apply { this[index] = 13 })
     for (row in 0..2) {

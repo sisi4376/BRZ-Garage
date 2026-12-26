@@ -490,7 +490,7 @@ static uint32_t ui_refresh_period_ms_for_screen(lv_obj_t *scr,
         scr == ui_ScreenPageNeedleConfig || scr == ui_ScreenPageChartConfig ||
         scr == ui_ScreenPageChartAlarm || scr == ui_ScreenPageOilWarn ||
         scr == ui_ScreenPageRpmWarn || scr == ui_ScreenPageEasterEgg ||
-        scr == ui_ScreenPageTripHistory) {
+        scr == ui_ScreenPageTripHistory || scr == ui_ScreenPageTpms) {
         return 200;
     }
     return 50;
@@ -502,7 +502,8 @@ static bool ui_screen_updates_live_data(lv_obj_t *scr)
            scr == ui_ScreenPageSpeed || scr == ui_ScreenPageNeedle ||
            scr == ui_ScreenPageTemp || scr == ui_ScreenPageOilPressure ||
            scr == ui_ScreenPageInfo || scr == ui_ScreenPageQuad || scr == ui_ScreenPageFuel ||
-           scr == ui_ScreenPageTripOverview || scr == ui_ScreenPageTripIntervals;
+           scr == ui_ScreenPageTripOverview || scr == ui_ScreenPageTripIntervals ||
+           scr == ui_ScreenPageTpms;
 }
 
 static void my_timerMain_impl(lv_timer_t * timer)
@@ -777,6 +778,8 @@ static void my_timerMain_impl(lv_timer_t * timer)
 
     if (scr == ui_ScreenPageFuel) {
         ui_fuel_page_refresh();
+    } else if (scr == ui_ScreenPageTpms) {
+        ui_tpms_refresh(elm327_ble_get_tpms());
     } else if (scr == ui_ScreenPageTripOverview) {
         ui_trip_overview_refresh();
     } else if (scr == ui_ScreenPageTripIntervals) {
@@ -1063,6 +1066,7 @@ static const struct {
     {&ui_ScreenPageTripHistory, ui_ScreenPageTripHistory_screen_init},
     {&ui_ScreenPageTripOverview, ui_ScreenPageTripOverview_screen_init},
     {&ui_ScreenPageQuad, ui_ScreenPageQuad_screen_init},
+    {&ui_ScreenPageTpms, ui_ScreenPageTpms_screen_init},
     {&ui_ScreenPageEasterEgg, ui_ScreenPageEasterEgg_screen_init},
 };
 
@@ -1070,7 +1074,8 @@ static void gauge_show_page(int page)
 {
     int previous_page = s_active_page;
     ui_select_gauge_page(page);
-    int screen = page == GAUGE_PAGE_SYSTEM ? GAUGE_TYPE_QUAD + 1 : gauge_page_type(page);
+    int screen = page == GAUGE_PAGE_SYSTEM ? GAUGE_TYPE_TPMS + 1 : gauge_page_type(page);
+    if (page == GAUGE_PAGE_TPMS) ui_tpms_refresh(elm327_ble_get_tpms());
     bool screen_changed = *gauge_screens[screen].screen != lv_scr_act();
     if (screen_changed)
         _ui_screen_change(gauge_screens[screen].screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, gauge_screens[screen].init);
@@ -1134,9 +1139,16 @@ void ui_event_speed_background(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
     if(event_code == LV_EVENT_GESTURE) {
         lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_get_act());
-        if (gauge_swipe(5, dir)) return;
+        gauge_swipe(5, dir);
     }
 }
+
+void ui_event_tpms_background(lv_event_t *e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_GESTURE)
+        gauge_swipe(GAUGE_TYPE_TPMS, lv_indev_get_gesture_dir(lv_indev_get_act()));
+}
+
 // Carousel order: Gear → RPM → Speed → Temp → Info → Needle → OilPressure → BrakeTemp → version page → back to Gear
 // Swipe left = next page, swipe right = previous page
 void ui_event_temp_background(lv_event_t * e)

@@ -55,13 +55,23 @@ export function ledgerTotal(fuel: Row[], expenses: Row[], period: string, refine
 }
 
 export interface LedgerRoute { section: number; page: string; income: boolean; }
+export function ledgerTabs(refined: boolean): string[] {
+ return refined ? ['资产', '固定开销', '加油', '日常'] : ['加油', '保养/维修', '日常', '统计'];
+}
+export function ledgerTabColorIndex(section: number, refined: boolean): number {
+ return refined ? [3, 1, 0, 2][section] : section;
+}
 export function switchLedgerMode(section: number,page: string,income: boolean,fromRefined: boolean): LedgerRoute {
- if(page==='income')return {section:fromRefined?2:3,page:fromRefined?'income':'',income:true};
- if(page==='assets'||fromRefined&&section===2&&!page)return {section:2,page:fromRefined?'assets':'',income:false};
- if(page==='statistics'||!fromRefined&&section===3)return {section:fromRefined?3:0,page:fromRefined?'':'statistics',income:false};
- if(fromRefined&&page)return {section:page==='maintenance'?1:2,page:'',income:false};
- if(fromRefined&&section===3)return {section:2,page:income?'income':'',income};
- return {section:!fromRefined&&section===2?3:section,page:'',income};
+ if (!fromRefined) {
+  if (page === 'assets') return { section: 0, page: '', income: false };
+  if (section === 3) return { section: 0, page: 'statistics', income: false };
+  return { section: [2, 1, 3][section], page: '', income: page === 'income' };
+ }
+ if (page === 'statistics') return { section: 3, page: '', income: false };
+ if (section === 0) return { section: 2, page: 'assets', income: false };
+ if (section === 1) return { section: ['insurance','inspection','paperwork'].includes(page) ? 2 : 1, page: '', income: false };
+ if (section === 2) return { section: 0, page: '', income: false };
+ return { section: 2, page: income ? 'income' : '', income };
 }
 export function ledgerHeading(row: Row,history: Row[]): string {
  if(ledgerSection(row)==='asset')return (row.ledger_kind==='asset_cancel'?'撤销':row.ledger_kind==='asset_sale'?'出售':row.ledger_kind==='asset_retire'?'移除':'登记')+' · '+assetLabel(row)+(history.some((r:Row)=>r.ledger_kind==='asset_cancel'&&r.asset_ref===row.transfer_id)?'（已撤销）':'');

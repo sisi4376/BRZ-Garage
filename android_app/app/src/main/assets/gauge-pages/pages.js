@@ -1,25 +1,30 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const names = ["三槽位信息","五槽位信息","图表","指针","挡位 + 转速","车速","油量","行程历史","行程总览","四槽位信息"];
+const names = ["三槽位信息","五槽位信息","图表","指针","挡位 + 转速","车速","油量","行程历史","行程总览","四槽位信息","胎压胎温"];
 const systemPage = 85;
 const quadType = 9;
 const quadFirst = 86;
+const tpmsType = 10;
+const tpmsPage = 105;
+const pageId = type => type === tpmsType ? tpmsPage : type;
+const isCopy = id => id >= 9 && id !== systemPage && id < tpmsPage;
 const copySlotCount = 19;
 const maxPages = 20;
 const signals = ["CLT 水温","IAT 进气温度","OIL 机油温度","LOD 发动机负荷","TPS 节气门","RPM 转速","SPD 车速","BAT 电压","OIP 机油压力","BKT 刹车温度","BST 增压压力","AFR 空燃比","IGN 点火提前角","GPS 定位"];
 const defaults = [[0,1,2],[0,2,3,4,1],[8],[0],[],[],[],[],[],[0,2,5,8]];
 const baseSlots = [[0,1,2],[3,4,5,6,7],[9],[8],[],[],[],[],[]];
-const factory = "4,5,0,1,3,2,6,8,7/0,1,2,0,2,3,4,1,0,8,0,2,8,5,6,4,7,10,11";
+const factory = "4,5,0,1,105,3,2,6,8,7/0,1,2,0,2,3,4,1,0,8,0,2,8,5,6,4,7,10,11";
 
 function typeOf(id) {
+  if (id === tpmsPage) return tpmsType;
   if (id < 9 || id === systemPage) return id;
   return id >= quadFirst ? quadType : Math.floor((id - 9) / copySlotCount);
 }
 function storageSlot(id) {
-  return id < 9 ? id : 9 + (id >= quadFirst ? id - quadFirst : (id - 9) % copySlotCount);
+  return !isCopy(id) ? id : 9 + (id >= quadFirst ? id - quadFirst : (id - 9) % copySlotCount);
 }
 function fieldsOf(id) {
-  if (id === systemPage) return [];
+  if (id === systemPage || id === tpmsPage) return [];
   if (id < 9) return baseSlots[id];
   const start = 10 + (storageSlot(id) - 9) * 5;
   return defaults[typeOf(id)].map((_, i) => start + i);
@@ -32,7 +37,7 @@ function gpsFieldAllowed(order, index) {
   const field = (index - 10) % 5;
   if (field === 3) return false;
   const slot = 9 + Math.floor((index - 10) / 5);
-  const page = order.find(id => id >= 9 && storageSlot(id) === slot);
+  const page = order.find(id => isCopy(id) && storageSlot(id) === slot);
   return page === undefined || allowsGps(typeOf(page), field);
 }
 const phone = window.GaugePhone;
@@ -56,7 +61,7 @@ function parse(raw) {
       fields[10 + Math.floor(i / 3) * 5 + i % 3] = previous[10 + i];
   }
   if (order.length > maxPages || new Set(order.map(storageSlot)).size !== order.length ||
-      !order.every(id => Number.isInteger(id) && id >= 0 && id !== systemPage && id < quadFirst + copySlotCount) ||
+      !order.every(id => Number.isInteger(id) && id >= 0 && id !== systemPage && id <= tpmsPage) ||
       fields.length !== 105 || !fields.every((id, i) => Number.isInteger(id) && signals[id] &&
         (id !== 13 || gpsFieldAllowed(order, i))))
     throw Error("invalid layout");
@@ -139,7 +144,7 @@ function loadAtlas(page) {
 async function draw(id) {
   const request = ++drawRequest;
   $("previewError").hidden = true;
-  const fixed = (id >= 4 && id <= 8) || id === systemPage;
+  const fixed = (id >= 4 && id <= 8) || id === systemPage || id === tpmsPage;
   img.hidden = !fixed;
   canvas.hidden = fixed;
   if (fixed) {
@@ -264,8 +269,8 @@ function render() {
   const full = pages.length === maxPages;
   $("add").replaceChildren(option(full ? "已达 20 个可编辑页" : "＋ 添加页面", ""));
   names.forEach((name, type) => {
-    const canAddQuad = type === quadType && pages.filter(id => id >= 9).length < copySlotCount;
-    if (type === quadType ? canAddQuad : type < 4 || !pages.includes(type)) $("add").append(option(name, type));
+    const canAddQuad = type === quadType && pages.filter(isCopy).length < copySlotCount;
+    if (type === quadType ? canAddQuad : type < 4 || !pages.includes(pageId(type))) $("add").append(option(name, type));
   });
   $("add").disabled = full;
   $("up").disabled = fixed || selected === pages[0];
@@ -286,8 +291,8 @@ function step(delta) {
 }
 function addPage(type) {
   if (!Number.isInteger(type) || !names[type] || pages.length >= maxPages) return;
-  let id = type;
-  if (type === quadType || pages.includes(type)) {
+  let id = pageId(type);
+  if (type === quadType || pages.includes(id)) {
     if (type >= 4 && type !== quadType) return;
     const used = new Set(pages.map(storageSlot));
     let slot = 0;
@@ -295,8 +300,7 @@ function addPage(type) {
     if (slot === copySlotCount) return;
     id = (type === quadType ? quadFirst : 9 + type * copySlotCount) + slot;
   }
-  if (id >= 9) items.fill(0, fieldsOf(id)[0], fieldsOf(id)[0] + 5);
-  if (id >= 9) items.fill(0, 10 + (storageSlot(id) - 9) * 5, 15 + (storageSlot(id) - 9) * 5);
+  if (isCopy(id)) items.fill(0, 10 + (storageSlot(id) - 9) * 5, 15 + (storageSlot(id) - 9) * 5);
   fieldsOf(id).forEach((slot, i) => { items[slot] = defaults[type][i]; });
   // The fixed version page is outside the editable array. Insert at page 02
   // when it is selected, otherwise use the selected page's current position.
@@ -322,7 +326,7 @@ $("remove").onclick = () => {
   const i = pages.indexOf(selected);
   if (i < 0) return;
   const wasStartup = startupPage() === selected;
-  if (selected >= 9) {
+  if (isCopy(selected)) {
     const start = 10 + (storageSlot(selected) - 9) * 5;
     items.fill(0, start, start + 5);
   }

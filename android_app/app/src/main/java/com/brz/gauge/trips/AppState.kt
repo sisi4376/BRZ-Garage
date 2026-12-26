@@ -184,8 +184,19 @@ class AppState(context: Context) {
     var refinedAccounting: Boolean
         get() = compatibleBoolean("refined_accounting_ui", false)
         set(value) { prefs.edit().putBoolean("refined_accounting_ui", value).apply() }
+    // Local only. A completed setup must survive notice withdrawal and archive imports.
+    fun initializeQuickStart() {
+        if (!prefs.contains("quick_start_step")) {
+            val firstUse = acceptedUserNoticeVersion == 0 && !prefs.contains("refined_accounting_ui") &&
+                !prefs.contains("selected_vehicle_profile") && address.isEmpty()
+            quickStartStep = if (firstUse) 1 else 0
+        }
+    }
+    var quickStartStep: Int
+        get() = compatibleInt("quick_start_step", 0)
+        set(value) { prefs.edit().putInt("quick_start_step", value).apply() }
     var show3DVehicle: Boolean
-        get() = compatibleBoolean("show_3d_vehicle", false)
+        get() = compatibleBoolean("show_3d_vehicle", true)
         set(value) { prefs.edit().putBoolean("show_3d_vehicle", value).apply() }
     val selectedVehicleModel: SupportedVehicleModel
         get() = SupportedVehicleModel.fromProfileIndex(
@@ -502,12 +513,14 @@ class AppState(context: Context) {
 
     internal fun editorLayout(device: String): GaugeLayout {
         val settings = gaugeSettings()
-        val fallback = if (settings != null) GaugeLayout(GaugeLayout.default.pages,
-            settings.tempDisplayItems + settings.infoDisplayItems + listOf(settings.needleItem, settings.chartItem) + GaugeLayout.default.items.drop(10))
-            else GaugeLayout.default
-        return GaugeLayout.decode(pendingDisplay(4, device)) ?:
-            GaugeLayout.decode(prefs.getString(deviceKey("page_layout", device), null)) ?:
-            fallback.takeIf { it.valid } ?: GaugeLayout.default
+        GaugeLayout.decode(pendingDisplay(4, device))?.let { return it }
+        GaugeLayout.decode(prefs.getString(deviceKey("page_layout", device), null))?.let { return it }
+        val defaults = GaugeLayout.default
+        if (settings == null) return defaults
+        val pages = if (settings.tpmsPageSupported) defaults.pages else defaults.pages - GaugeLayout.TPMS_PAGE
+        val items = settings.tempDisplayItems + settings.infoDisplayItems +
+            listOf(settings.needleItem, settings.chartItem) + defaults.items.drop(10)
+        return GaugeLayout(pages, items).takeIf { it.valid } ?: defaults.copy(pages = pages)
     }
     internal fun cacheLayout(layout: GaugeLayout, device: String) {
         prefs.edit().putString(deviceKey("page_layout", device), layout.encode()).apply()

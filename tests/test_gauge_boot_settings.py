@@ -46,13 +46,13 @@ int main(void) {
         cfg.rc_enabled = rotation & 1; // Both saved states remain readable by phone clients.
         uint8_t *b = s_gauge_settings_value;
         assert(build_gauge_settings_wire(b, true) == 108);
-        assert(b[0] == 3 && b[1] == 63 && b[2] == 108 && b[3] == 0);
+        assert(b[0] == 3 && b[1] == 127 && b[2] == 108 && b[3] == 0);
         assert(b[6] == page && b[7] == 75 && b[104] == rotation && b[105] == 0);
         assert(b[14] == cfg.rc_enabled);
         assert((b[102] | b[103] << 8) == 10000);
         assert((b[106] | b[107] << 8) == trip_crc16(b, 106));
         assert(build_gauge_settings_wire(b, false) == 108);
-        assert(b[1] == 47 && b[6] <= 8 && (page > 8 || b[6] == page));
+        assert(b[1] == 111 && b[6] <= 8 && (page > 8 || b[6] == page));
         assert(b[14] == cfg.rc_enabled);
         assert((b[106] | b[107] << 8) == trip_crc16(b, 106));
     }

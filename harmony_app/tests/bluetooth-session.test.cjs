@@ -89,3 +89,52 @@ test('display and calibration are sent and acknowledged independently, with a re
  assert.deepEqual(confirmed,[['display',false],['mileage',123450]]);assert.deepEqual(observed,[false]);
  assert.equal(writes.length,3);
 });
+
+test('real sync coordinator reads only due characteristics and rechecks the cursor on a trip end',async()=>{
+ const h=harness(), b=h.bt, P=require('../test-output/core/Protocol');
+ const packet=(n,v)=>{
+   const p=new Uint8Array(n);p[0]=v;p[2]=n;return p;
+ };
+ const crc=p=>{new DataView(p.buffer).setUint16(p.length-2,P.crc16(p,p.length-2),true);return p;};
+ const meta=Uint8Array.of(4,64,0,0,1,0,0,0,64,0,0,0,0,0,0,0,64,0,56,0);
+ let cursor=0,asked=0,clock,vehicle=null,active=true,show=false,ops=[],timeSaves=0;
+ Object.assign(h.repo,{
+   cursor:()=>cursor,commitTrips:async(_,rows,c)=>{cursor=c;},
+   vehicle:()=>vehicle,cacheVehicle:async v=>{vehicle=v;},cacheDevice:async()=>timeSaves++,
+   customGeneration:()=>'',ensureCustom:async()=>{},pendingRefuel:()=>null,showSinceRefuel:()=>show,
+   pendingProfile:()=>null,displayValue:()=>undefined,pendingDisplay:()=>null,pendingMileage:()=>null,
+   verifiedWindow:()=>({meta:{version:2,oldest:0,newest:0,count:0,revision:0},rows:[]}),
+   cacheRefuelLive:async()=>{}
+ });
+ b.has=id=>[2,3,4,5,6,11,12,13].includes(id);b.readable=id=>id===2;
+ b.read=async id=>{
+   ops.push('r'+id);
+   if(id===2)return clock;
+   if(id===3)return meta;
+   if(id===5){const p=packet(56,3);p[4]=asked;return crc(p);}
+   if(id===6){const p=packet(84,2);p[20]=active?100:0;return crc(p);}
+   if(id===11)return crc(packet(36,2));
+   throw Error('unexpected read: '+id);
+ };
+ b.write=async(id,bytes)=>{
+   ops.push('w'+id);
+   if(id===2)clock=bytes;
+   else if(id===4&&bytes[0]===1)asked=bytes[1]+1;
+   else if(id===4&&bytes[0]===2){assert.equal(bytes[1],cursor);meta[12]=cursor;meta[1]=0;}
+   else throw Error('unexpected write');
+ };
+ b.cacheGaugeInfo=async()=>ops.push('settings');
+ const cycle=async()=>{ops=[];return b.syncConnected(gauge,()=>{});};
+ await h.session(async()=>{
+   assert.equal((await cycle()).saved,64);
+   assert.equal(ops.length,135);
+   assert.equal(ops.filter(op=>op==='r5').length,64);
+   assert.deepEqual(ops.slice(-4),['w4','r6','r11','settings']);
+   await cycle();assert.deepEqual(ops,['r6']);
+   b.schedule.historyAt-=60000;await cycle();assert.deepEqual(ops,['r3','r6']);
+   b.schedule.clockAt-=600000;await cycle();assert.deepEqual(ops,['w2','r2','r3','r6']);
+   active=false;await cycle();assert.deepEqual(ops,['r6','r3']);
+   show=true;await cycle();assert.deepEqual(ops,['r6','r11']);assert.equal(timeSaves,2);
+ });
+ await h.session(async()=>{await cycle();assert.deepEqual(ops,['w2','r2','r3','r6','r11','settings']);});
+});

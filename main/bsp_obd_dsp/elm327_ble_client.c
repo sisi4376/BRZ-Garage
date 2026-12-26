@@ -976,6 +976,87 @@ static void zc6_can_monitor_feed(const uint8_t *data, size_t len)
     }
 }
 
+// The poll task owns the command sequence. The BLE callback only stages a
+// reply. Publish all four wheels together after restoring the engine address.
+static tpms_cache_t s_tpms_cache;
+static bool s_tpms_suspended;
+static char s_engine_timeout[12];
+static unsigned s_pressure_candidate;
+static unsigned s_tpms_inflight;
+static tpms_reply_t s_tpms_reply;
+static tpms_wheels_t s_tpms_staged;
+
+tpms_view_t elm327_ble_get_tpms(void)
+{
+    const vehicle_profile_t *vp = vehicle_profile_get_active();
+    if (!vp || (vp->generation != BRZ_ZD8 && vp->generation != BRZ_ZC6))
+        return (tpms_view_t){.status = TPMS_UNSUPPORTED};
+    if (!s_connected || s_ota_paused) return (tpms_view_t){.status = TPMS_OFFLINE};
+    if (!elm327_ble_has_valid_data() || s_elm_profile != vp)
+        return (tpms_view_t){.status = TPMS_WAITING};
+    portENTER_CRITICAL(&s_signal_mux);
+    tpms_cache_t cache = s_tpms_cache;
+    bool suspended = s_tpms_suspended;
+    portEXIT_CRITICAL(&s_signal_mux);
+    if (suspended) return (tpms_view_t){.status = TPMS_NO_DATA, .temp_status = TPMS_NO_DATA};
+    return tpms_view(&cache, esp_timer_get_time());
+}
+
+static bool tpms_wait_prompt(void)
+{
+    int64_t until = esp_timer_get_time() + 1200000;
+    while (!s_elm_ready && s_connected && esp_timer_get_time() < until)
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10));
+    return s_elm_ready && s_connected && s_notify_ready && !s_ota_paused &&
+           s_accept_obd_responses && s_elm_profile == vehicle_profile_get_active();
+}
+
+static tpms_reply_t tpms_exchange(const char *command, tpms_wheels_t *out)
+{
+    portENTER_CRITICAL(&s_signal_mux);
+    s_tpms_reply = TPMS_IO_ERROR;
+    __atomic_store_n(&s_tpms_inflight, 1, __ATOMIC_RELEASE);
+    portEXIT_CRITICAL(&s_signal_mux);
+    esp_task_wdt_reset();
+    bool complete = elm327_ble_send_ascii_blocking(command) && tpms_wait_prompt();
+    portENTER_CRITICAL(&s_signal_mux);
+    __atomic_store_n(&s_tpms_inflight, 0, __ATOMIC_RELEASE);
+    tpms_reply_t reply = complete ? s_tpms_reply : TPMS_IO_ERROR;
+    if (reply >= TPMS_221022) *out = s_tpms_staged;
+    portEXIT_CRITICAL(&s_signal_mux);
+    return reply;
+}
+
+static bool poll_tpms(bool zd8, bool temperature)
+{
+    portENTER_CRITICAL(&s_signal_mux);
+    bool suspended = s_tpms_suspended;
+    portEXIT_CRITICAL(&s_signal_mux);
+    // Drain group B before installing the TPMS receive context. Skip a busy
+    // adapter instead of forcing a header change into an unfinished reply.
+    if (suspended || !tpms_wait_prompt()) return true;
+    tpms_wheels_t wheels;
+    // Retry a different pressure candidate only in the next pressure slot.
+    static const tpms_reply_t pressure[] = {TPMS_221022, TPMS_2115, TPMS_2130};
+    unsigned first = zd8 ? 0 : 1;
+    unsigned candidates = sizeof(pressure) / sizeof(pressure[0]) - first;
+    tpms_reply_t request = temperature ? TPMS_2116 : pressure[first + s_pressure_candidate % candidates];
+    tpms_reply_t reply = tpms_query(tpms_exchange, get_vehicle_fixed_header_cmd(),
+                                    s_engine_timeout, request, &wheels);
+    bool restored = reply != TPMS_IO_ERROR;
+    int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL(&s_signal_mux);
+    if (restored && s_connected) {
+        tpms_sample_t *sample = temperature ? &s_tpms_cache.temperature : &s_tpms_cache.pressure;
+        tpms_record(sample, now, wheels);
+        if (!temperature && reply == TPMS_REJECTED)
+            s_pressure_candidate = (s_pressure_candidate + 1) % candidates;
+    } else s_tpms_suspended = s_connected;
+    portEXIT_CRITICAL(&s_signal_mux);
+    if (!restored) ESP_LOGW(TAG, "TPMS exchange interrupted, reinitializing ELM");
+    return restored;
+}
+
 // ELM327 init sequence (protocol selection + AT config + bus warm-up + oil-temp strategy).
 // Called on every (re)connect and only after the notify subscription is ready, so handshake responses aren't lost before subscribing.
 static void do_elm_init(void) {
@@ -997,6 +1078,10 @@ static void do_elm_init(void) {
     s_fuel_status_pid_support = -1;
     s_fuel_status_probes = 0;
     s_slow_poll_index = 0;
+    s_pressure_candidate = 0;
+    portENTER_CRITICAL(&s_signal_mux);
+    s_tpms_cache = (tpms_cache_t){0};
+    portEXIT_CRITICAL(&s_signal_mux);
     s_group_failures[0] = s_group_failures[1] = 0;
     obd_data_reset_fuel_inputs();
     obd_data_reset_factory_odometer();
@@ -1034,12 +1119,11 @@ static void do_elm_init(void) {
     const char *fixed_header_cmd = get_vehicle_fixed_header_cmd();
     // Timeout command: prefer the override's obd_timeout first, then the profile's obd_timeout, default 0x19
     const vehicle_override_t *vp_ov = vehicle_profile_get_override();
-    char atst_cmd[12];
     uint8_t timeout_val = (vp_ov && vp_ov->obd_timeout) ? vp_ov->obd_timeout
                           : ((vp_proto && vp_proto->obd_timeout) ? vp_proto->obd_timeout : 0x19);
-    snprintf(atst_cmd, sizeof(atst_cmd), "ATST %02X\r", timeout_val);
+    snprintf(s_engine_timeout, sizeof(s_engine_timeout), "ATST %02X\r", timeout_val);
     const char *init_cmds[] = {
-        "ATZ\r", "ATE0\r", "ATL0\r", "ATS1\r", "ATH0\r", "ATAT1\r", atst_cmd,
+        "ATZ\r", "ATE0\r", "ATL0\r", "ATS1\r", "ATH0\r", "ATAT1\r", s_engine_timeout,
         atsp_cmd, fixed_header_cmd,
     };
     for (size_t i = 0; i < (sizeof(init_cmds) / sizeof(init_cmds[0])); ++i) {
@@ -1069,20 +1153,27 @@ static void do_elm_init(void) {
              (unsigned)s_accept_obd_responses);
 }
 
-static void poll_pid_group(bool group_b, bool toyota_oil)
+static bool poll_pid_group(bool group_b, bool toyota_oil, bool zd8)
 {
-    static const uint8_t slow_pids[] = {0x0F, 0x05, 0x5C, 0x42, 0x2F, 0x5E, 0x40};
+    // Module requests replace the sixth PID, one per B turn on both generations.
+    enum { SLOW_PRESSURE = 0x100, SLOW_TEMPERATURE };
+    static const unsigned slow_items[] = {0x0F, 0x05, 0x5C, 0x42, 0x2F, 0x5E, 0x40,
+                                          SLOW_PRESSURE, SLOW_TEMPERATURE};
     uint8_t pids[] = {0x0C, 0x0D, 0x10, 0x11, 0x04, 0x03};
     unsigned count = sizeof(pids);
     const char *extra = NULL;
+    unsigned tpms = 0;
     if (group_b) {
         pids[3] = 0x44;
         pids[4] = 0x0E;
-        pids[5] = slow_pids[s_slow_poll_index];
-        s_slow_poll_index = (s_slow_poll_index + 1) % sizeof(slow_pids);
-        if (pids[5] == 0x40) extra = "0140\r";
-        if (pids[5] == 0x5C && toyota_oil) extra = "2101\r";
-        if (extra) --count;
+        unsigned slots = sizeof(slow_items) / sizeof(slow_items[0]);
+        unsigned slow = slow_items[s_slow_poll_index];
+        s_slow_poll_index = (s_slow_poll_index + 1) % slots;
+        if (slow >= SLOW_PRESSURE) tpms = slow;
+        else if (slow == 0x40) extra = "0140\r";
+        else if (slow == 0x5C && toyota_oil) extra = "2101\r";
+        else pids[5] = (uint8_t)slow;
+        if (extra || tpms) --count;
     } else if (s_fuel_status_pid_support == 0) {
         pids[5] = 0x44;
     }
@@ -1100,6 +1191,7 @@ static void poll_pid_group(bool group_b, bool toyota_oil)
         elm327_ble_send_ascii_blocking(command);
     }
     if (extra) elm327_ble_send_ascii_blocking(extra);
+    return !tpms || poll_tpms(zd8, tpms == SLOW_TEMPERATURE);
 }
 
 static void obd_poll_task(void *arg) {
@@ -1240,7 +1332,12 @@ static void obd_poll_task(void *arg) {
             vp_poll->generation != BRZ_NONE;
         bool completed_obd_round = grouped ? tick_count == 1 : tick_count == 5;
         if (grouped) {
-            poll_pid_group(tick_count == 1, vehicle_profile_is_zc6_pid(vp_poll));
+            if (!poll_pid_group(tick_count == 1, vehicle_profile_is_zc6_pid(vp_poll),
+                                vp_poll->generation == BRZ_ZD8)) {
+                s_accept_obd_responses = false;
+                inited = false;
+                continue;
+            }
             tick_count ^= 1u;
         } else {
         switch(tick_count)
@@ -2109,6 +2206,15 @@ static void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_
         do {
 
         char *buf = s_accum_buf;
+        if (__atomic_load_n(&s_tpms_inflight, __ATOMIC_ACQUIRE)) {
+            tpms_wheels_t wheels = {0};
+            tpms_reply_t reply = tpms_parse_reply(buf, &wheels);
+            portENTER_CRITICAL(&s_signal_mux);
+            s_tpms_staged = wheels;
+            s_tpms_reply = reply;
+            portEXIT_CRITICAL(&s_signal_mux);
+            break;
+        }
         if (s_group_count) {
             obd_group_value_t values[6];
             unsigned received = group_decode(buf, s_group_pids, s_group_count, values);
@@ -2443,6 +2549,10 @@ static void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_
         }
         s_connected = false;
         reset_obd_signal();
+        portENTER_CRITICAL(&s_signal_mux);
+        s_tpms_suspended = false;
+        s_tpms_cache = (tpms_cache_t){0};
+        portEXIT_CRITICAL(&s_signal_mux);
         perf_emit(PERF_CANCEL, PERF_DISCONNECT, perf_now(), 0);
         s_accept_obd_responses = false;
         s_zc6_request = false;

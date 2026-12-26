@@ -18,6 +18,7 @@ extern "C" {
 #include "ui_theme.h"
 #include "esp_log.h"
 #include "app_obd_dsp/obd_data_cache.h"
+#include "app_obd_dsp/tpms.h"
 
 #define USE_GIF_LOGO        0
 #define USE_GIF_EASTER_EGG  0
@@ -158,6 +159,10 @@ void ui_chart_apply_source(void);            // apply title/color/unit/range per
 
 // SCREEN: fuel use (instant/current-trip/lifetime averages)
 void ui_ScreenPageFuel_screen_init(void);
+extern lv_obj_t *ui_ScreenPageTpms;
+void ui_ScreenPageTpms_screen_init(void);
+void ui_tpms_refresh(tpms_view_t view);
+void ui_event_tpms_background(lv_event_t *e);
 extern lv_obj_t *ui_ScreenPageFuel;
 extern lv_obj_t *ui_LabelFuelInstant;
 extern lv_obj_t *ui_LabelFuelInstantUnit;

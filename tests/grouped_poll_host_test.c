@@ -12,6 +12,12 @@ static void elm327_ble_send_ascii_blocking(const char *command)
     assert(strcmp(expected[sent++], command) == 0);
 }
 
+static bool poll_tpms(bool zd8, bool temperature)
+{
+    elm327_ble_send_ascii_blocking(temperature ? "2116\r" : zd8 ? "221022\r" : "2115\r");
+    return true;
+}
+
 #include "export_path/ui_rounding.h"
 typedef uint32_t lv_color_t;
 typedef struct { char text[32]; lv_color_t color; } lv_obj_t;
@@ -69,19 +75,19 @@ int main(void)
 
     const char *slow[] = {"0F", "05", "5C", "42", "2F", "5E", "40"};
     for (unsigned toyota = 0; toyota < 2; ++toyota) {
-        for (unsigned i = 0; i < 7; ++i) {
+        for (unsigned i = 0; i < 9u; ++i) {
             s_fuel_status_pid_support = 1;
             sent = 0;
             expected[0] = "010C0D10110403\r";
-            poll_pid_group(false, toyota);
+            assert(poll_pid_group(false, toyota, !toyota));
             assert(sent == 1);
             sent = 0;
-            const char *extra = i == 6 ? "0140\r" : (i == 2 && toyota ? "2101\r" : NULL);
+            const char *extra = i == 8 ? "2116\r" : i == 7 ? (toyota ? "2115\r" : "221022\r") : i == 6 ? "0140\r" : (i == 2 && toyota ? "2101\r" : NULL);
             char command[16];
             snprintf(command, sizeof(command), "010C0D10440E%s\r", extra ? "" : slow[i]);
             expected[0] = command;
             expected[1] = extra;
-            poll_pid_group(true, toyota);
+            assert(poll_pid_group(true, toyota, !toyota));
             assert(sent == (extra ? 2u : 1u));
         }
     }
@@ -90,6 +96,17 @@ int main(void)
     const char *singles[] = {"010C\r","010D\r","0110\r","0111\r","0104\r","0144\r"};
     memcpy(expected, singles, sizeof(singles));
     sent = 0;
-    poll_pid_group(false, false);
+    assert(poll_pid_group(false, false, true));
     assert(sent == 6);
+    s_group_failures[1] = 2;
+    s_slow_poll_index = 7;
+    const char *eighth[] = {"010C\r","010D\r","0110\r","0144\r","010E\r","221022\r"};
+    memcpy(expected, eighth, sizeof(eighth));
+    sent = 0;
+    assert(poll_pid_group(true, false, true));
+    assert(sent == 6 && s_slow_poll_index == 8);
+    expected[5] = "2116\r";
+    sent = 0;
+    assert(poll_pid_group(true, false, true));
+    assert(sent == 6 && s_slow_poll_index == 0);
 }

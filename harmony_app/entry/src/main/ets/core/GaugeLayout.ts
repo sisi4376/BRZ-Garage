@@ -1,16 +1,18 @@
 import { crc16 } from './Protocol';
 
 const FACTORY_ITEMS = [0,1,2,0,2,3,4,1,0,8,0,2,8,5,6,4,7,10,11];
-export const FACTORY_LAYOUT = '4,5,0,1,3,2,6,8,7/' + FACTORY_ITEMS.join(',');
+export const FACTORY_LAYOUT = '4,5,0,1,105,3,2,6,8,7/' + FACTORY_ITEMS.join(',');
 
 function slot(page: number): number {
-  return page < 9 ? page : 9 + (page >= 86 ? page - 86 : (page - 9) % 19);
+  return page < 9 || page === GaugeLayout.TPMS_PAGE ? page : 9 + (page >= 86 ? page - 86 : (page - 9) % 19);
 }
 
 export class GaugeLayout {
+  static readonly TPMS_PAGE = 105;
+  get tpms(): boolean { return this.pages.includes(GaugeLayout.TPMS_PAGE); }
   constructor(readonly pages: number[], readonly items: number[]) {}
   encode(): string { return this.pages.join(',') + '/' + this.items.join(','); }
-  get fourSlots(): boolean { return this.pages.some((p: number) => p >= 86); }
+  get fourSlots(): boolean { return this.pages.some((p: number) => p >= 86 && p < GaugeLayout.TPMS_PAGE); }
   get threeGps(): boolean {
     return this.items.some((v: number,i: number) => v === 13 && (i < 3 || i >= 10 && (i-10)%5 < 3));
   }
@@ -32,7 +34,7 @@ export class GaugeLayout {
       items = expanded;
     }
     const result = new GaugeLayout(pages, items);
-    if (pages.length > 20 || pages.some((p: number) => p > 104 || p === 85) ||
+    if (pages.length > 20 || pages.some((p: number) => p > GaugeLayout.TPMS_PAGE || p === 85) ||
         new Set(pages.map(slot)).size !== pages.length || items.length !== 105 ||
         !items.every((v: number,i: number) => v <= 12 || v === 13 && result.allowedGps(i))) return null;
     return result;
