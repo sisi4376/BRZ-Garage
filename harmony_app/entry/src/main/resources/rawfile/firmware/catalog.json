@@ -9,6 +9,12 @@
       "rollback": false
     },
     {
+      "id": "4.1.9-beta.2",
+      "label": "4.1.9-beta.2（胎压胎温通信调整前）",
+      "manifest": "firmware/history/4.1.9-beta.2/latest.json",
+      "rollback": true
+    },
+    {
       "id": "4.1.9-beta.1",
       "label": "4.1.9-beta.1（固定 ZD8 俯视图）",
       "manifest": "firmware/history/4.1.9-beta.1/latest.json",

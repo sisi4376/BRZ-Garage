@@ -1,10 +1,10 @@
 {
   "android": "4.7.3",
   "harmony": "0.6.26",
-  "firmware": "4.1.9-beta.2",
+  "firmware": "4.1.9-beta.3",
   "files": {
     "android_app/app/build.gradle.kts": "c4f77f8123f96161b979e38fe48bde3a64cd00d70047d14c866614f44d9e161e",
-    "android_app/app/src/main/assets/firmware/latest.json": "7630559ef1e4c164fa90fd0c863f932d9eca877ea847a23a39655c76f154146c",
+    "android_app/app/src/main/assets/firmware/latest.json": "528f516ad19634dd7fb6b9ed5233943f32d54925f71ff3776b24ebcc3ce14cc4",
     "android_app/app/src/main/assets/gauge-pages/index.html": "a879f055a75ccce0a5fbfcab8280168bbe0608f6ff9ebd7589ee250c51311306",
     "android_app/app/src/main/assets/gauge-pages/lvgl-0.png": "8c8c66bf52b15497128c3deb9010b30443e1cdb67c34f7388460a1a0d0b73515",
     "android_app/app/src/main/assets/gauge-pages/lvgl-1.png": "612b8d7034efa8a62c4a341a1b4319d8090875faa7191715593c2366f3f091b1",
