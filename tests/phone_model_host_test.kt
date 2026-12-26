@@ -308,12 +308,15 @@ fun main() {
     check(TripBleProtocol.parseGaugeSettings(bootSnapshot(0, 0, gps = true))?.threeSlotGpsSupported == true)
     check(TripBleProtocol.parseGaugeSettings(bootSnapshot(0, 0))?.threeSlotGpsSupported == false)
     val base = GaugeLayout.default
-    check(base.pages == listOf(4,5,0,1,105,3,2,6,8,7) && base.usesTpms && !base.usesFourSlots)
-    check(GaugeLayout.parse(base.packet()) == base && base.legacyPacket() == null)
+    check(base.pages == listOf(4,5,0,1,3,2,6,8,7) && !base.usesTpms && !base.usesFourSlots)
+    check(GaugeLayout.parse(base.packet()) == base && GaugeLayout.parse(checkNotNull(base.legacyPacket())) == base)
+    val withTpms = base.copy(pages = listOf(4,5,0,1,105,3,2,6,8,7))
+    check(withTpms.usesTpms && GaugeLayout.decode(withTpms.encode()) == withTpms)
+    check(GaugeLayout.parse(withTpms.packet()) == withTpms && withTpms.legacyPacket() == null)
     val custom = base.copy(pages = listOf(10, 1, 104))
     check(GaugeLayout.parse(custom.packet()) == custom && !custom.usesTpms)
     check(custom.copy(pages = custom.pages + 105).valid)
-    check(!base.copy(pages = base.pages + 105).valid)
+    check(!withTpms.copy(pages = withTpms.pages + 105).valid)
     fun withGps(index: Int, pageIds: List<Int> = base.pages): GaugeLayout =
         GaugeLayout(pageIds, base.items.toMutableList().apply { this[index] = 13 })
     for (row in 0..2) {

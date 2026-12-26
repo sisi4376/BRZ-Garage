@@ -1,7 +1,7 @@
 import { crc16 } from './Protocol';
 
 const FACTORY_ITEMS = [0,1,2,0,2,3,4,1,0,8,0,2,8,5,6,4,7,10,11];
-export const FACTORY_LAYOUT = '4,5,0,1,105,3,2,6,8,7/' + FACTORY_ITEMS.join(',');
+export const FACTORY_LAYOUT = '4,5,0,1,3,2,6,8,7/' + FACTORY_ITEMS.join(',');
 
 function slot(page: number): number {
   return page < 9 || page === GaugeLayout.TPMS_PAGE ? page : 9 + (page >= 86 ? page - 86 : (page - 9) % 19);

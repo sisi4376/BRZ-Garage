@@ -13,7 +13,7 @@ const maxPages = 20;
 const signals = ["CLT 水温","IAT 进气温度","OIL 机油温度","LOD 发动机负荷","TPS 节气门","RPM 转速","SPD 车速","BAT 电压","OIP 机油压力","BKT 刹车温度","BST 增压压力","AFR 空燃比","IGN 点火提前角","GPS 定位"];
 const defaults = [[0,1,2],[0,2,3,4,1],[8],[0],[],[],[],[],[],[0,2,5,8]];
 const baseSlots = [[0,1,2],[3,4,5,6,7],[9],[8],[],[],[],[],[]];
-const factory = "4,5,0,1,105,3,2,6,8,7/0,1,2,0,2,3,4,1,0,8,0,2,8,5,6,4,7,10,11";
+const factory = "4,5,0,1,3,2,6,8,7/0,1,2,0,2,3,4,1,0,8,0,2,8,5,6,4,7,10,11";
 
 function typeOf(id) {
   if (id === tpmsPage) return tpmsType;

@@ -70,8 +70,9 @@ fun main(args: Array<String>) {
     }
   }
   File(root,"android-layout.bin").writeBytes(GaugeLayout.default.packet())
-  val legacy = GaugeLayout.default.copy(pages = listOf(4,5,0,1,3,2,6,8,7))
-  File(root,"android-legacy-layout.bin").writeBytes(checkNotNull(legacy.legacyPacket()))
+  File(root,"android-legacy-layout.bin").writeBytes(checkNotNull(GaugeLayout.default.legacyPacket()))
+  val withTpms = GaugeLayout.default.copy(pages = listOf(4,5,0,1,105,3,2,6,8,7))
+  File(root,"android-tpms-layout.bin").writeBytes(withTpms.packet())
   var uid = 1
   val tables = TransferSchema.tables.associate { table ->
     val row = table.columns.mapValues { (name, column) ->

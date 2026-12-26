@@ -517,10 +517,9 @@ class AppState(context: Context) {
         GaugeLayout.decode(prefs.getString(deviceKey("page_layout", device), null))?.let { return it }
         val defaults = GaugeLayout.default
         if (settings == null) return defaults
-        val pages = if (settings.tpmsPageSupported) defaults.pages else defaults.pages - GaugeLayout.TPMS_PAGE
         val items = settings.tempDisplayItems + settings.infoDisplayItems +
             listOf(settings.needleItem, settings.chartItem) + defaults.items.drop(10)
-        return GaugeLayout(pages, items).takeIf { it.valid } ?: defaults.copy(pages = pages)
+        return defaults.copy(items = items).takeIf { it.valid } ?: defaults
     }
     internal fun cacheLayout(layout: GaugeLayout, device: String) {
         prefs.edit().putString(deviceKey("page_layout", device), layout.encode()).apply()

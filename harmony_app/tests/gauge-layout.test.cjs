@@ -5,7 +5,7 @@ const {GaugeLayout,FACTORY_LAYOUT} = require('../test-output/core/GaugeLayout');
 const {crc16} = require('../test-output/core/Protocol');
 const ts = require((process.env.DEVECO_HOME||'C:/Program Files/Huawei/DevEco Studio')+'/sdk/default/openharmony/ets/build-tools/ets-loader/node_modules/typescript');
 const defaults = GaugeLayout.decode(FACTORY_LAYOUT);
-const previous = GaugeLayout.decode('4,5,0,1,3,2,6,8,7/'+defaults.items.join(','));
+const withTpms = GaugeLayout.decode('4,5,0,1,105,3,2,6,8,7/'+defaults.items.join(','));
 const quad = GaugeLayout.decode('86,5/'+defaults.items.join(','));
 
 test('editor and every preview resource match the working Android application',()=>{
@@ -14,10 +14,10 @@ test('editor and every preview resource match the working Android application',(
   for (const name of fs.readdirSync(android)) assert.deepEqual(fs.readFileSync(path.join(native,name)),fs.readFileSync(path.join(android,name)),name);
 });
 test('layout codecs enforce canonical fields, CRC, page slot ownership and GPS positions',()=>{
-  for(const legacy of [true,false]) {
-    const layout=legacy?previous:defaults;
+  for(const [layout,legacy,name] of [[defaults,true,'android-legacy-layout.bin'],
+      [defaults,false,'android-layout.bin'],[withTpms,false,'android-tpms-layout.bin']]) {
     const b=layout.packet(legacy);
-    const fixture=path.resolve(__dirname,'../test-output',legacy?'android-legacy-layout.bin':'android-layout.bin');
+    const fixture=path.resolve(__dirname,'../test-output',name);
     assert.deepEqual(Buffer.from(b),fs.readFileSync(fixture));
     assert.equal(GaugeLayout.parse(b).encode(),layout.encode());
     b[b.length-1]^=1; assert.equal(GaugeLayout.parse(b),null);
@@ -28,6 +28,24 @@ test('layout codecs enforce canonical fields, CRC, page slot ownership and GPS p
   const items=defaults.items.slice();items[10]=13;
   assert.equal(GaugeLayout.decode('86/'+items.join(',')),null);
   assert.ok(GaugeLayout.decode('9/'+items.join(',')).threeGps);
+});
+test('first connection keeps all nine pages on old and new gauges and respects saved layouts',()=>{
+  const source=fs.readFileSync(path.resolve(__dirname,'../entry/src/main/ets/components/GaugePages.ets'),'utf8');
+  const host=source.slice(source.indexOf('class GaugePhone'),source.indexOf('@Component'));
+  const repository={displayValue:()=>undefined,cachedLayout:()=>''};
+  const js=ts.transpileModule(host,{compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText;
+  const phone=vm.runInNewContext(js+';new GaugePhone()', {GaugeLayout,FACTORY_LAYOUT,repository});
+  assert.equal(phone.initial(),defaults.encode());
+  for (const flags of [0,64]) {
+    phone.settings=()=>({flags,values:{'温度页显示项目':'1,0,2','信息页显示项目':'0,2,3,4,1','指针项目':'0','图表项目':'8'}});
+    const layout=GaugeLayout.decode(phone.initial());
+    assert.deepEqual(layout.pages,defaults.pages);
+    assert.deepEqual(layout.items.slice(0,3),[1,0,2]);
+  }
+  repository.cachedLayout=()=>withTpms.encode();
+  assert.equal(phone.initial(),withTpms.encode());
+  repository.displayValue=()=>defaults.encode();
+  assert.equal(phone.initial(),defaults.encode());
 });
 function mockLink(flags,id,layout,boot,corrupt=false) {
   const pending = {4:layout.encode(),2:String(boot)}, writes=[];
@@ -54,17 +72,17 @@ test('extended layouts finish all chunks and verify before the startup page is s
 });
 test('older devices defer unsupported layouts and accept supported legacy writes',async()=>{
   const limited=mockLink(1,16,quad,86);await limited.run();assert.equal(limited.writes.length,0);
-  const legacy=mockLink(1,16,previous,4);await legacy.run();assert.equal(legacy.writes[0].length,20);assert.deepEqual(legacy.pending,{});
+  const legacy=mockLink(1,16,defaults,4);await legacy.run();assert.equal(legacy.writes[0].length,20);assert.deepEqual(legacy.pending,{});
 });
 
-test('TPMS is a single fixed page and requires explicit device support',async()=>{
-  assert.deepEqual(defaults.pages,[4,5,0,1,105,3,2,6,8,7]);
-  assert.ok(defaults.tpms && !defaults.fourSlots && !previous.tpms);
-  assert.equal(defaults.packet(true),null);
+test('TPMS is opt-in, unique and requires explicit device support',async()=>{
+  assert.deepEqual(defaults.pages,[4,5,0,1,3,2,6,8,7]);
+  assert.ok(!defaults.tpms && !defaults.fourSlots && withTpms.tpms);
+  assert.equal(withTpms.packet(true),null);
   assert.equal(GaugeLayout.decode('105,105/'+defaults.items.join(',')),null);
   assert.ok(GaugeLayout.decode('10,104,105/'+defaults.items.join(',')));
-  const old=mockLink(57,17,defaults,105);await old.run();assert.equal(old.writes.length,0);
-  const now=mockLink(121,17,defaults,105);await now.run();assert.deepEqual(now.pending,{});
+  const old=mockLink(57,17,withTpms,105);await old.run();assert.equal(old.writes.length,0);
+  const now=mockLink(121,17,withTpms,105);await now.run();assert.deepEqual(now.pending,{});
   assert.equal(now.writes.at(-1)[3],105);
 });
 
@@ -80,10 +98,16 @@ test('page editor preserves custom slots, supports startup, moving and removing 
   const run=source=>vm.runInContext(source,ctx);
   run(script);
   assert.equal(run('pages.join(",")'),defaults.pages.join(','));
-  run('selected=105;render()');
-  assert.equal(get('#dial img').src,'page-105.png');
   const available=()=>get('add').children.some(o=>o.textContent==='胎压胎温');
+  assert.ok(available());
+  run('selected=3;render()');
+  get('add').onchange({target:{value:'10'}});
+  assert.equal(run('saved'),withTpms.encode());
+  assert.equal(get('#dial img').src,'page-105.png');
   assert.equal(available(),false);
+  get('remove').onclick();
+  assert.equal(run('saved'),defaults.encode());
+  assert.ok(available());
   // Page ID 10 is a three-slot copy, not the TPMS template (type 10).
   const custom='10,1,104/'+defaults.items.join(',');
   run('load("'+custom+'");selected=1;render()');

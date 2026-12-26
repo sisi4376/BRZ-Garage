@@ -46,6 +46,21 @@ private fun rewrite(bytes: ByteArray, alter: (String, ByteArray) -> ByteArray): 
 
 fun main(args: Array<String>) {
     val root = File(args[0], "devices")
+    run {
+        val phone = Context(File(root, "page-layout"))
+        val state = AppState(phone)
+        check(!state.editorLayout("").usesTpms && !state.editorLayout(GAUGE).usesTpms)
+        val saved = GaugeLayout.default.copy(pages = listOf(1, 105, 3))
+        state.cacheLayout(saved, GAUGE)
+        check(AppState(phone).editorLayout(GAUGE) == saved)
+        val hidden = saved.copy(pages = listOf(1, 3))
+        state.queueGaugeLayout(hidden, 1, GAUGE)
+        check(AppState(phone).editorLayout(GAUGE) == hidden)
+        state.queueGaugeLayout(saved, 105, GAUGE)
+        val reopened = AppState(phone)
+        check(reopened.editorLayout(GAUGE) == saved && reopened.pendingDisplay(2, GAUGE) == "105")
+        passed("TPMS is opt-in for fresh layouts and saved layouts and startup choices survive reopening")
+    }
     val newPhone = Context(File(root, "quick-start"))
     val onboarding = AppState(newPhone)
     onboarding.initializeQuickStart()

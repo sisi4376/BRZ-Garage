@@ -1,10 +1,10 @@
 {
   "android": "4.7.3",
   "harmony": "0.6.26",
-  "firmware": "4.1.9-beta.3",
+  "firmware": "4.1.9-beta.4",
   "files": {
     "android_app/app/build.gradle.kts": "c4f77f8123f96161b979e38fe48bde3a64cd00d70047d14c866614f44d9e161e",
-    "android_app/app/src/main/assets/firmware/latest.json": "528f516ad19634dd7fb6b9ed5233943f32d54925f71ff3776b24ebcc3ce14cc4",
+    "android_app/app/src/main/assets/firmware/latest.json": "8a3430f7a1c96b6d3333d399ac583c9b5fab82802ac94502c5bf0dc30e06d4eb",
     "android_app/app/src/main/assets/gauge-pages/index.html": "a879f055a75ccce0a5fbfcab8280168bbe0608f6ff9ebd7589ee250c51311306",
     "android_app/app/src/main/assets/gauge-pages/lvgl-0.png": "8c8c66bf52b15497128c3deb9010b30443e1cdb67c34f7388460a1a0d0b73515",
     "android_app/app/src/main/assets/gauge-pages/lvgl-1.png": "612b8d7034efa8a62c4a341a1b4319d8090875faa7191715593c2366f3f091b1",
@@ -21,12 +21,12 @@
     "android_app/app/src/main/assets/gauge-pages/page-7.png": "118b31d4deb44d67da938b5291a5f34ddce114d0859b1112c8119841ecdd8f53",
     "android_app/app/src/main/assets/gauge-pages/page-8.png": "79b59cbed76a018ea919982b359bfb2217711f35d3c970d2d92b6e5d45e9074a",
     "android_app/app/src/main/assets/gauge-pages/pages.css": "435d16a5f88773c3b6a954105a45d7812ae853d6ad86c6f451e4a182d95c116b",
-    "android_app/app/src/main/assets/gauge-pages/pages.js": "9c57eda6dcb1c185646cdf44a26b18323361aec326c02da63fbc9314dab10df8",
+    "android_app/app/src/main/assets/gauge-pages/pages.js": "d9a838aaaa9daa1690da35bdcf88639dc7c1a1a7030f4bd54e439c7617356210",
     "android_app/app/src/main/assets/gauge-pages/tpms-base.png": "59691666c2c56e784cb897eeb4aebfeab57c69a2ceb1668914bb7cd7ae9d86c5",
     "android_app/app/src/main/assets/gauge-pages/trip-history-2.png": "e40e51f31be07b8a02090c5f75e76cb796047b860f532502aec018add88ccc62",
     "android_app/app/src/main/assets/gauge-pages/trip-intervals.png": "f13dcd4f6f91fdf635ac6e258018acedae4b5d10b76643dc4870bcb3a8f2adf7",
     "android_app/app/src/main/java/com/brz/gauge/trips/AppCrashDiagnostics.kt": "f1f46fd0f0d5cae43e24e44beb70137ca04ad34c8aca20cc3a19141003a9af5a",
-    "android_app/app/src/main/java/com/brz/gauge/trips/AppState.kt": "12ca1efe3ba7996fbcf4abf548d9a93b8947a14e2e7bc1344d24ce1b62d5d03e",
+    "android_app/app/src/main/java/com/brz/gauge/trips/AppState.kt": "54b160ba0c4b17c3d3fd4437dd15ed739057a69bd8067360757bf659f92a128e",
     "android_app/app/src/main/java/com/brz/gauge/trips/AppUpdater.kt": "1c3c5ce4e6cd30ff51b65c794722512164c2234f7dca2ba8d6748ad71cdf6c09",
     "android_app/app/src/main/java/com/brz/gauge/trips/BackgroundBleWake.kt": "45b1800e4c1570ec0eaea00662055c8dff3bb844981e4e0d94e3e5c14483e7a3",
     "android_app/app/src/main/java/com/brz/gauge/trips/BookkeepingChartView.kt": "d2ff2cfb8388c93281777204d9d7e77afc7cfd0c0e18e4e63c6b859a6fb15b2f",
@@ -53,7 +53,7 @@
     "android_app/app/src/main/java/com/brz/gauge/trips/GaugeBindingLifecycle.kt": "b58e4bce9fae7693bf2fe3b811e3cbf1c0d0ee1cea89505e51b2c2a6f1a34a07",
     "android_app/app/src/main/java/com/brz/gauge/trips/GaugeBluetoothAddress.kt": "7aefc85b6f27a321a70de7675a57ac3157239130c822a9342be6870bc4dc9048",
     "android_app/app/src/main/java/com/brz/gauge/trips/GaugeBondManager.kt": "be08b75572d8b14f91caf9eea51d6c069f0315cb2a1b3252fd90e6a6b6001d85",
-    "android_app/app/src/main/java/com/brz/gauge/trips/GaugeLayout.kt": "ea0553edaa334a0e10e324e8e5839113a12aff6516680ade879b02fec4079201",
+    "android_app/app/src/main/java/com/brz/gauge/trips/GaugeLayout.kt": "0e55ca96ee983b8485b046bb9687a874c7f77bc47da1bd499c0396b1236d9224",
     "android_app/app/src/main/java/com/brz/gauge/trips/GaugePagesActivity.kt": "939c3d346d8094ed2b03c336db0d2b7593fb164c7c387907e1e396b13b396acc",
     "android_app/app/src/main/java/com/brz/gauge/trips/GaugePresenceObserver.kt": "fdd6473a712a0d01f3c3f48f2d12653c784404e885423591033dda9bb419e16c",
     "android_app/app/src/main/java/com/brz/gauge/trips/GaugePresenceService.kt": "585aa1f0102025917561aa299d12b6d9afc49c88c865c259d62ac86469b29c03",
@@ -260,6 +260,12 @@
       "3D and light background default to on. Explicit user selections are preserved.",
       "Both platforms expose Bluetooth, notifications and background settings. Android also lists applicable location, battery, exact alarm and firmware Wi-Fi permissions.",
       "The Android 4.7.3-test.2 settings vehicle card and FuelReadout layout remain Android-specific. HarmonyOS keeps its existing settings header and fuel text."
+    ]
+  },
+  "tpmsLayoutReview": {
+    "reviewed": [
+      "Both editors start with the same nine editable pages. Pending edits and existing layouts take precedence, including saved TPMS pages and startup selections.",
+      "Both editors offer TPMS through Add Page and keep the existing capability checks for synchronization."
     ]
   },
   "tpmsArtworkReview": {

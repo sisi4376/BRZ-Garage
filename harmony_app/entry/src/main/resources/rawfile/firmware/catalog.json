@@ -9,6 +9,12 @@
       "rollback": false
     },
     {
+      "id": "4.1.9-beta.3",
+      "label": "4.1.9-beta.3（新布局默认含胎压胎温页）",
+      "manifest": "firmware/history/4.1.9-beta.3/latest.json",
+      "rollback": true
+    },
+    {
       "id": "4.1.9-beta.2",
       "label": "4.1.9-beta.2（胎压胎温通信调整前）",
       "manifest": "firmware/history/4.1.9-beta.2/latest.json",

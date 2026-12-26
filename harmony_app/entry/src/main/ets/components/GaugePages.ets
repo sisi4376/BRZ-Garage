@@ -30,7 +30,6 @@ class GaugePhone {
       const v = settings.values;
       const fields = [v['温度页显示项目'],v['信息页显示项目'],v['指针项目'],v['图表项目']].join(',').replace(/ /g,'');
       const fallback = GaugeLayout.decode(FACTORY_LAYOUT)!;
-      if (!(settings.flags & 64)) fallback.pages.splice(fallback.pages.indexOf(GaugeLayout.TPMS_PAGE), 1);
       const layout = GaugeLayout.decode(fallback.pages.join(',')+'/'+fields+','+fallback.items.slice(10).join(','));
       return (layout ?? fallback).encode();
     }
