@@ -579,7 +579,7 @@ def render(themes):
         w("")
 
     for slot, theme in themes:
-        rel = Path(*theme["path"].parts[-4:])
+        rel = Path(*theme["path"].parts[-4:]).as_posix()
         w(f"// slot {slot} — {rel}")
         if theme["description"]:
             w(f"// {theme['description']}")

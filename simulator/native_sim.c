@@ -670,6 +670,16 @@ static bool check_gear_readout(void)
 
 static bool export_tpms_frames(void)
 {
+    /* TPMS is optional. Check the normal carousel before enabling the editor preview. */
+    sim_ui_show_page(SIM_PAGE_INFO);
+    sim_ui_handle_gesture("left");
+    if (sim_ui_current_page() != SIM_PAGE_NEEDLE) return false;
+
+    nvs_user_cfg_t cfg = *nvs_cfg_get();
+    const uint8_t editor_pages[] = {1, GAUGE_PAGE_TPMS, 3}; /* INFO, TPMS, NEEDLE */
+    memset(cfg.page_order, GAUGE_PAGE_UNUSED, sizeof(cfg.page_order));
+    memcpy(cfg.page_order, editor_pages, sizeof(editor_pages));
+    if (nvs_cfg_set(&cfg) != 0) return false;
     sim_ui_show_page(SIM_PAGE_INFO);
     sim_ui_handle_gesture("left");
     if (sim_ui_current_page() != SIM_PAGE_TPMS) return false;
