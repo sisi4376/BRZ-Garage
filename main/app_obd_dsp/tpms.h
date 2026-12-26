@@ -24,12 +24,22 @@ typedef struct {
 } tpms_sample_t;
 typedef struct { tpms_sample_t pressure, temperature; } tpms_cache_t;
 
-typedef enum { TPMS_IO_ERROR, TPMS_REJECTED, TPMS_OK, TPMS_221022, TPMS_2115, TPMS_2130, TPMS_2116 } tpms_reply_t;
-typedef tpms_reply_t (*tpms_exchange_fn)(const char *command, tpms_wheels_t *out);
+typedef enum { TPMS_IO_ERROR, TPMS_REJECTED, TPMS_OK, TPMS_FIRST,
+               TPMS_221022, TPMS_2115, TPMS_2130, TPMS_2116 } tpms_reply_t;
+// Only for an explicitly framed 750 transaction. Never cache a fragment
+// across queries, changes of ECU, connection, or adapter configuration.
+typedef struct {
+    uint8_t did;
+    uint8_t first[5];
+} tpms_raw_t;
+typedef tpms_reply_t (*tpms_exchange_fn)(const char *command, tpms_reply_t expected,
+                                         tpms_wheels_t *out, tpms_raw_t *raw);
 
 tpms_reply_t tpms_parse_reply(const char *reply, tpms_wheels_t *out);
+tpms_reply_t tpms_parse_raw(const char *reply, tpms_raw_t *raw, tpms_wheels_t *out);
+bool tpms_has_data(const tpms_wheels_t *wheels);
 // TPMS_IO_ERROR means ELM state is uncertain. Reinitialize before sending engine PIDs.
 tpms_reply_t tpms_query(tpms_exchange_fn exchange, const char *engine_header, const char *engine_timeout,
-                tpms_reply_t request, tpms_wheels_t *out);
+                        tpms_reply_t request, bool raw_mode, tpms_wheels_t *out);
 void tpms_record(tpms_sample_t *cache, int64_t now_us, tpms_wheels_t wheels);
 tpms_view_t tpms_view(const tpms_cache_t *cache, int64_t now_us);

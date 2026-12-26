@@ -115,6 +115,7 @@ static const vehicle_profile_t *volatile s_elm_profile;
 static uint8_t s_group_pids[6];
 static volatile unsigned s_group_count;
 static volatile bool s_group_session;
+static unsigned s_tpms_inflight;
 static volatile unsigned s_group_failures[2];
 static volatile bool s_accept_obd_responses;
 static volatile bool s_zc6_request; // tag outstanding request, independent of UI selection
@@ -154,6 +155,7 @@ bool elm327_ble_has_valid_data(void)
 static bool zc6_response_guarded(void)
 {
     return s_group_count || s_group_session || s_zc6_request || s_profile_transition ||
+           __atomic_load_n(&s_tpms_inflight, __ATOMIC_ACQUIRE) ||
            (s_elm_profile && s_elm_profile != vehicle_profile_get_active());
 }
 
@@ -982,8 +984,11 @@ static tpms_cache_t s_tpms_cache;
 static bool s_tpms_suspended;
 static char s_engine_timeout[12];
 static unsigned s_pressure_candidate;
-static unsigned s_tpms_inflight;
-static tpms_reply_t s_tpms_reply;
+static unsigned s_tpms_ticket;
+static tpms_reply_t s_tpms_reply, s_tpms_expected;
+static tpms_raw_t s_tpms_raw;
+static bool s_tpms_use_raw[TPMS_2116 + 1];
+static int64_t s_tpms_due_us[2];
 static tpms_wheels_t s_tpms_staged;
 
 tpms_view_t elm327_ble_get_tpms(void)
@@ -1011,18 +1016,66 @@ static bool tpms_wait_prompt(void)
            s_accept_obd_responses && s_elm_profile == vehicle_profile_get_active();
 }
 
-static tpms_reply_t tpms_exchange(const char *command, tpms_wheels_t *out)
+// Called only from the GATT task. A delayed response can arrive after an
+// early prompt. Stage only the active request's reply, never a later slot's.
+static void tpms_receive(const char *buf)
 {
     portENTER_CRITICAL(&s_signal_mux);
+    unsigned ticket = __atomic_load_n(&s_tpms_inflight, __ATOMIC_RELAXED);
+    tpms_raw_t raw = s_tpms_raw;
+    tpms_reply_t expected = s_tpms_expected;
+    portEXIT_CRITICAL(&s_signal_mux);
+    if (!ticket) return;
+
+    tpms_wheels_t wheels = {0};
+    tpms_reply_t reply = raw.did ? tpms_parse_raw(buf, &raw, &wheels)
+                                : tpms_parse_reply(buf, &wheels);
+    if (reply != expected && reply != TPMS_FIRST) {
+        // Only a definite rejection can be unwound as an unapplied AT
+        // setting. A stray data prompt leaves the adapter state unknown.
+        const char *p = buf + strspn(buf, " \t\r\n");
+        reply = expected == TPMS_OK && *p != '?' ? TPMS_IO_ERROR : TPMS_REJECTED;
+    }
+    portENTER_CRITICAL(&s_signal_mux);
+    if (__atomic_load_n(&s_tpms_inflight, __ATOMIC_RELAXED) == ticket &&
+        s_tpms_reply != expected && s_tpms_reply != TPMS_FIRST) {
+        s_tpms_staged = wheels;
+        s_tpms_raw = raw;
+        s_tpms_reply = reply;
+    }
+    portEXIT_CRITICAL(&s_signal_mux);
+}
+
+static tpms_reply_t tpms_exchange(const char *command, tpms_reply_t expected,
+                                  tpms_wheels_t *out, tpms_raw_t *raw)
+{
+    if (!tpms_wait_prompt()) return TPMS_IO_ERROR;
+    portENTER_CRITICAL(&s_signal_mux);
+    s_tpms_expected = expected;
     s_tpms_reply = TPMS_IO_ERROR;
-    __atomic_store_n(&s_tpms_inflight, 1, __ATOMIC_RELEASE);
+    s_tpms_raw = raw ? *raw : (tpms_raw_t){0};
+    if (!++s_tpms_ticket) ++s_tpms_ticket;
+    __atomic_store_n(&s_tpms_inflight, s_tpms_ticket, __ATOMIC_RELEASE);
     portEXIT_CRITICAL(&s_signal_mux);
     esp_task_wdt_reset();
+    // On the ZD8 capture 6116 and 6138 arrived ~436-440 ms after TX,
+    // despite earlier prompts. Keep the receive context installed through
+    // that window after an unmatched reply. Never delay a required FC.
+    const int64_t settle_until = esp_timer_get_time() + 700000;
     bool complete = elm327_ble_send_ascii_blocking(command) && tpms_wait_prompt();
+    while (complete && expected != TPMS_OK && esp_timer_get_time() < settle_until) {
+        portENTER_CRITICAL(&s_signal_mux);
+        bool rejected = s_tpms_reply == TPMS_REJECTED;
+        portEXIT_CRITICAL(&s_signal_mux);
+        if (!rejected) break;
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10));
+        complete = tpms_wait_prompt();
+    }
     portENTER_CRITICAL(&s_signal_mux);
     __atomic_store_n(&s_tpms_inflight, 0, __ATOMIC_RELEASE);
     tpms_reply_t reply = complete ? s_tpms_reply : TPMS_IO_ERROR;
-    if (reply >= TPMS_221022) *out = s_tpms_staged;
+    if (reply == TPMS_FIRST && raw) *raw = s_tpms_raw;
+    if (reply == expected && reply != TPMS_OK) *out = s_tpms_staged;
     portEXIT_CRITICAL(&s_signal_mux);
     return reply;
 }
@@ -1034,21 +1087,28 @@ static bool poll_tpms(bool zd8, bool temperature)
     portEXIT_CRITICAL(&s_signal_mux);
     // Drain group B before installing the TPMS receive context. Skip a busy
     // adapter instead of forcing a header change into an unfinished reply.
-    if (suspended || !tpms_wait_prompt()) return true;
+    if (suspended || esp_timer_get_time() < s_tpms_due_us[temperature] || !tpms_wait_prompt())
+        return true;
     tpms_wheels_t wheels;
     // Retry a different pressure candidate only in the next pressure slot.
     static const tpms_reply_t pressure[] = {TPMS_221022, TPMS_2115, TPMS_2130};
     unsigned first = zd8 ? 0 : 1;
     unsigned candidates = sizeof(pressure) / sizeof(pressure[0]) - first;
     tpms_reply_t request = temperature ? TPMS_2116 : pressure[first + s_pressure_candidate % candidates];
+    bool raw_mode = s_tpms_use_raw[request];
     tpms_reply_t reply = tpms_query(tpms_exchange, get_vehicle_fixed_header_cmd(),
-                                    s_engine_timeout, request, &wheels);
+                                    s_engine_timeout, request, raw_mode, &wheels);
     bool restored = reply != TPMS_IO_ERROR;
     int64_t now = esp_timer_get_time();
     portENTER_CRITICAL(&s_signal_mux);
     if (restored && s_connected) {
         tpms_sample_t *sample = temperature ? &s_tpms_cache.temperature : &s_tpms_cache.pressure;
         tpms_record(sample, now, wheels);
+        // Keep the fast engine groups running between probes. Each extended
+        // DID learns independently; a failed probe rotates only on a later turn.
+        s_tpms_due_us[temperature] = now + 8000000;
+        if (request != TPMS_221022 && reply == TPMS_REJECTED)
+            s_tpms_use_raw[request] = !raw_mode;
         if (!temperature && reply == TPMS_REJECTED)
             s_pressure_candidate = (s_pressure_candidate + 1) % candidates;
     } else s_tpms_suspended = s_connected;
@@ -1079,6 +1139,8 @@ static void do_elm_init(void) {
     s_fuel_status_probes = 0;
     s_slow_poll_index = 0;
     s_pressure_candidate = 0;
+    memset(s_tpms_use_raw, 0, sizeof(s_tpms_use_raw));
+    memset(s_tpms_due_us, 0, sizeof(s_tpms_due_us));
     portENTER_CRITICAL(&s_signal_mux);
     s_tpms_cache = (tpms_cache_t){0};
     portEXIT_CRITICAL(&s_signal_mux);
@@ -2207,12 +2269,7 @@ static void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_
 
         char *buf = s_accum_buf;
         if (__atomic_load_n(&s_tpms_inflight, __ATOMIC_ACQUIRE)) {
-            tpms_wheels_t wheels = {0};
-            tpms_reply_t reply = tpms_parse_reply(buf, &wheels);
-            portENTER_CRITICAL(&s_signal_mux);
-            s_tpms_staged = wheels;
-            s_tpms_reply = reply;
-            portEXIT_CRITICAL(&s_signal_mux);
+            tpms_receive(buf);
             break;
         }
         if (s_group_count) {
