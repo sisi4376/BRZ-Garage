@@ -31,6 +31,7 @@
 /android_app/app/build/
 /android_app/obd_studio/build/
 /android_app/local.properties
+/android_app/tmp/
 *.apk
 *.aab
 *.idsig
@@ -60,6 +61,13 @@
 /BRZ-OBD-Studio.exe
 /BRZ-OBD-Studio-v*.exe
 /tmp/
+/.tmp/
+/brz-phone-debug.png
+/preview/vehicle-3d/sketchfab-login-required.png
+# Local build sidecars. Published checksum manifests are tracked separately.
+/android_app/*.apk.sha256
+/BRZ-OBD-Studio*.apk.sha256
+/BRZ-OBD-Studio*.exe.sha256
 /.tmp-brz-*
 /nvs_*.bin
 *.core
