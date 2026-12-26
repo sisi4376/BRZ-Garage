@@ -1,0 +1,29 @@
+{
+  "vehicle_state": {
+    "version": 2,
+    "fields": [
+      [0, "u8", "version"], [1, "u8", "flags"], [2, "u16", "size"],
+      [4, "u64", "epoch_s"], [12, "u32", "uptime_s"],
+      [16, "u16", "fuel_percent_x100"], [18, "u16", "lifetime_avg_l100_x100"],
+      [20, "u32", "current_distance_m"], [24, "u32", "current_duration_s"],
+      [28, "u32", "current_fuel_ml"], [32, "u64", "lifetime_distance_m"],
+      [40, "u64", "lifetime_duration_s"], [48, "u64", "lifetime_fuel_ml"],
+      [56, "u16", "rpm"], [58, "u16", "speed_kmh"],
+      [60, "u16", "max_speed_kmh"], [62, "u16", "max_rpm"],
+      [64, "i16", "max_accel_x100"], [66, "i16", "max_decel_x100"],
+      [68, "u64", "current_start_epoch_s"], [76, "u32", "fuel_sample_sequence"],
+      [80, "u16", "reserved"], [82, "u16", "crc16"]
+    ]
+  },
+  "trip_data": {
+    "version": 3,
+    "fields": [
+      [0, "u8", "version"], [1, "u8", "flags"], [2, "u16", "size"],
+      [4, "u32", "trip_id"], [8, "u64", "start_epoch_s"], [16, "u64", "end_epoch_s"],
+      [24, "u32", "duration_s"], [28, "u32", "distance_m"], [32, "u32", "fuel_ml"],
+      [36, "u16", "avg_l100_x100"], [38, "u16", "max_speed_kmh"], [40, "u16", "max_rpm"],
+      [42, "i16", "max_accel_x100"], [44, "i16", "max_decel_x100"],
+      [46, "u32", "poll_requested"], [50, "u32", "poll_received"], [54, "u16", "crc16"]
+    ]
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "info": {
+    "service": "0x1FFA",
+    "characteristics": {
+      "MANIFEST": "0x0001",
+      "TIME_SYNC": "0x0002",
+      "TRIP_META": "0x0003",
+      "TRIP_CONTROL": "0x0004",
+      "TRIP_DATA": "0x0005",
+      "VEHICLE_STATE": "0x0006",
+      "GAUGE_SETTINGS": "0x0007",
+      "BRIGHTNESS_CONTROL": "0x0008",
+      "VEHICLE_PROFILE_CONTROL": "0x0009",
+      "ODOMETER_CONFIG": "0x000A",
+      "REFUEL_META": "0x000B",
+      "REFUEL_CONTROL": "0x000C",
+      "REFUEL_DATA": "0x000D",
+      "CUSTOM_TRIP_CONTROL": "0x000E",
+      "HARMONY_TIME_SYNC": "0x000F",
+      "PAGE_LAYOUT": "0x0011",
+      "GAUGE_SETTINGS_EXT": "0x0012",
+      "TPMS_ART": "0x0013"
+    }
+  },
+  "ota": {
+    "service": "0x1FFB",
+    "characteristics": {
+      "CONTROL": "0x0001",
+      "DATA": "0x0002",
+      "STATUS": "0x0003"
+    }
+  }
+}

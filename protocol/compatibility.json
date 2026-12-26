@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "firmware": "4.1.9-beta.4",
+  "byte_order": "little",
+  "trip_meta": {"version": 4, "bytes": 20},
+  "trip_data": {"version": 3, "bytes": 56},
+  "vehicle_state": {"version": 2, "bytes": 84},
+  "gauge_settings": {"version": 3, "bytes": 108},
+  "page_layout": {"version": 2, "bytes": 128, "chunk_bytes": 16}
+}

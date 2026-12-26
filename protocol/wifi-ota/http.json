@@ -1,0 +1,10 @@
+{
+  "GET": ["/ota/discover", "/ota/info", "/ota/status"],
+  "POST": [
+    "/ota/cancel",
+    "/ota/firmware",
+    "/ota/bootmedia/prepare",
+    "/ota/bootmedia",
+    "/ota/bootmedia/default"
+  ]
+}

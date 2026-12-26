@@ -1,0 +1,5 @@
+[
+  {"command": "cursor", "trip_id": 0, "hex": "0100000000"},
+  {"command": "cursor", "trip_id": 305419896, "hex": "0178563412"},
+  {"command": "ack", "trip_id": 305419896, "hex": "0278563412"}
+]
