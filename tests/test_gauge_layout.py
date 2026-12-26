@@ -248,7 +248,21 @@ static int save_blob(const char *ns, const char *key, const void *data, size_t n
 ''' + host.function(source, "nvs_gauge_layout_set") + r'''
 int main(void) {
     gauge_layout_t layout = {.pages = GAUGE_DEFAULT_ORDER}, parsed;
-    assert(GAUGE_PAGE_TPMS == 105 && gauge_page_count(layout.pages) == 10);
+    const uint8_t initial[] = {4, 5, 0, 1, 3, 2, 6, 8, 7};
+    assert(GAUGE_PAGE_TPMS == 105 && gauge_page_count(layout.pages) == 9);
+    assert(!memcmp(layout.pages, initial, sizeof(initial)));
+    assert(gauge_page_index(layout.pages, GAUGE_PAGE_TPMS) == -1);
+    assert(gauge_page_step(layout.pages, 1, true) == 3);
+    assert(gauge_startup_page(layout.pages, GAUGE_PAGE_TPMS) == 4);
+
+    // Saved layouts and manual additions retain the same page ID and boot behavior.
+    memmove(layout.pages + 5, layout.pages + 4, sizeof(initial) - 4);
+    layout.pages[4] = GAUGE_PAGE_TPMS;
+    assert(gauge_page_count(layout.pages) == 10);
+    uint8_t bytes[GAUGE_LAYOUT_WIRE_SIZE];
+    gauge_layout_pack(bytes, &layout);
+    assert(gauge_layout_unpack(bytes, &parsed));
+    assert(!memcmp(parsed.pages, layout.pages, sizeof(layout.pages)));
     assert(gauge_page_step(layout.pages, 1, true) == GAUGE_PAGE_TPMS);
     assert(gauge_page_step(layout.pages, GAUGE_PAGE_TPMS, true) == 3);
     assert(gauge_page_step(layout.pages, GAUGE_PAGE_TPMS, false) == 1);
@@ -260,7 +274,6 @@ int main(void) {
     memset(layout.pages, 255, sizeof(layout.pages));
     layout.pages[0] = 10; layout.pages[1] = 5; layout.pages[2] = 9;
     for (int i = 0; i < GAUGE_ITEM_SLOTS; ++i) layout.items[i] = i % 13;
-    uint8_t bytes[GAUGE_LAYOUT_WIRE_SIZE];
     gauge_layout_pack(bytes, &layout);
     assert(gauge_layout_unpack(bytes, &parsed));
     assert(!memcmp(&parsed, &layout, sizeof(parsed)));
