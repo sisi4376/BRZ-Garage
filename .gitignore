@@ -2,7 +2,7 @@
 /.toolchains/
 /.ccache/
 /.lfs/
-/managed_components/
+/firmware/managed_components/
 /tools/.cache/
 /.local/hvigor-home/
 /.local/npm-cache/
@@ -16,13 +16,15 @@
 /.local/license_plate_calibration.json
 
 # Firmware build output and generated release packages
+/firmware/build/
+/firmware/build_*/
 /build/
 /build_fix/
 /build_*/
 /simulator/build/
 /firmware/release/
 /firmware/local-*/
-/bootmedia.bin
+/firmware/bootmedia.bin
 
 # Android/Gradle generated files
 /android_app/.gradle/
@@ -84,8 +86,8 @@
 flash-before.bin
 
 # ESP-IDF machine-local configuration; sdkconfig.defaults remains tracked
-/sdkconfig
-/sdkconfig.old
+/firmware/sdkconfig
+/firmware/sdkconfig.old
 
 # IDE and operating-system metadata
 # Local assistant project memory
@@ -106,13 +108,13 @@ __pycache__/
 /venv/
 
 # Private hardware reference document
-/main/SAX0AC BC CC.pdf
+/firmware/main/SAX0AC BC CC.pdf
 
-# Generated PID probe artifacts (from tools/analyze_proble.py)
+# Generated PID probe artifacts (from tools/obd-studio/analyze_proble.py)
 /pid_can_summary.csv
-/tools/probe_log/
-/tools/elm_pids/
-/tools/pids_full.csv
+/tools/obd-studio/probe_log/
+/tools/obd-studio/elm_pids/
+/tools/obd-studio/*.csv
 
 # Generated live-preview transport files; checked-in preview source/assets stay
 /preview/lvgl_frame.bmp

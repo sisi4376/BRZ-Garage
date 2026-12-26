@@ -12,6 +12,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$firmwareRoot = Join-Path $projectRoot "firmware"
 $backupRoot = Join-Path $projectRoot "backups\manual"
 
 function Resolve-RequiredTool {
@@ -71,7 +72,7 @@ function Select-SerialPort {
 }
 
 function Get-ConfiguredBoard {
-    $sdkconfig = Join-Path $projectRoot "sdkconfig"
+    $sdkconfig = Join-Path $firmwareRoot "sdkconfig"
     if (-not (Test-Path -LiteralPath $sdkconfig)) { return $null }
     $text = Get-Content -LiteralPath $sdkconfig -Raw
     if ($text -match '(?m)^CONFIG_OBD_BOARD_AMOLED_175=y\r?$') { return "AMOLED_175" }
@@ -98,7 +99,7 @@ function Assert-ReleaseBoard {
     return $manifestBoard
 }
 
-Set-Location -LiteralPath $projectRoot
+Set-Location -LiteralPath $firmwareRoot
 $Port = Select-SerialPort $Port
 $idf = $null
 $esptool = Resolve-RequiredTool "esptool.py"
@@ -106,7 +107,7 @@ $targetDescription = $Board
 
 if ($Mode -eq "Source") {
     $idf = Resolve-RequiredTool "idf.py"
-    if (-not (Test-Path -LiteralPath (Join-Path $projectRoot "sdkconfig"))) {
+    if (-not (Test-Path -LiteralPath (Join-Path $firmwareRoot "sdkconfig"))) {
         Invoke-Checked $idf @("set-target", "esp32s3")
     }
     $configuredBoard = Get-ConfiguredBoard
@@ -176,5 +177,5 @@ if ($DryRun) {
     Write-Host "DryRun 完成：未连接或写入设备。" -ForegroundColor Yellow
 } else {
     Write-Host "烧录完成。请确认设备启动画面和串口日志正常。" -ForegroundColor Green
-    Write-Host "查看两分钟日志：.\monitor_serial.ps1 -Port $Port -DurationSeconds 120"
+    Write-Host "查看两分钟日志：..\tools\diagnostics\monitor_serial.ps1 -Port $Port -DurationSeconds 120"
 }

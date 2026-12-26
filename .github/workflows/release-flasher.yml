@@ -74,15 +74,27 @@ jobs:
           # Match the successfully tested local resolver. The image's older
           # resolver inspects LVGL 9-only optional Kconfig rules in an LVGL 8 build.
           python -m pip install 'Pillow==11.3.0' 'idf-component-manager==2.5.0'
-          defaults=sdkconfig.defaults
-          if [ -f firmware/sdkconfig.release ]; then defaults=firmware/sdkconfig.release; fi
-          idf.py -B build -D SDKCONFIG_DEFAULTS="$defaults" set-target esp32s3
-          idf.py -B build -D SDKCONFIG_DEFAULTS="$defaults" build
+          # Older release tags use a root project and keep defaults under firmware/.
+          project="$PWD"
+          defaults="$PWD/sdkconfig.defaults"
+          if [ -f firmware/CMakeLists.txt ]; then
+            project="$PWD/firmware"
+            defaults="$PWD/config/sdkconfig.release"
+          elif [ -f firmware/sdkconfig.release ]; then
+            defaults="$PWD/firmware/sdkconfig.release"
+          fi
+          test -f "$defaults"
+          idf.py -C "$project" -B "$PWD/build" -D SDKCONFIG_DEFAULTS="$defaults" set-target esp32s3
+          idf.py -C "$project" -B "$PWD/build" -D SDKCONFIG_DEFAULTS="$defaults" build
       - name: Package verified firmware and official esptool
         shell: bash
         run: |
           . "$IDF_PATH/export.sh"
-          python release-tools/tools/build_release_flasher.py --firmware-source firmware-source --build-dir firmware-source/build --output-dir release-assets
+          packer=release-tools/scripts/build_release_flasher.py
+          if [ ! -f "$packer" ]; then packer=release-tools/tools/build_release_flasher.py; fi
+          project=firmware-source
+          if [ -f "$project/firmware/CMakeLists.txt" ]; then project="$project/firmware"; fi
+          python "$packer" --firmware-source "$project" --build-dir firmware-source/build --output-dir release-assets
       - uses: actions/upload-artifact@v4
         with:
           name: windows-flasher-candidate

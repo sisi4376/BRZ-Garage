@@ -47,7 +47,7 @@ BLE 连接
 
 ## 日志输出示例
 
-启用 DEBUG 日志后（`idf.py monitor`），会看到类似的检测过程：
+启用 DEBUG 日志后（`idf.py -C firmware monitor`），会看到类似的检测过程：
 
 ```
 elm327_ble: === Starting protocol auto-detect ===
@@ -145,14 +145,14 @@ elm327_ble:  AT init Cmd send ATE0
 
 ### 查看详细日志
 ```bash
-idf.py monitor -l DEBUG  # 显示所有 DEBUG 级别日志
+idf.py -C firmware monitor -l DEBUG  # 显示所有 DEBUG 级别日志
 # 或仅查看 BLE 日志:
-idf.py monitor | grep elm327
+idf.py -C firmware monitor | grep elm327
 ```
 
 ### 保存检测结果
 ```bash
-idf.py monitor | grep "PROTOCOL_DETECT\|SUCCESS\|FAILED"
+idf.py -C firmware monitor | grep "PROTOCOL_DETECT\|SUCCESS\|FAILED"
 ```
 
 ---

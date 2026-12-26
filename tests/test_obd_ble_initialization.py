@@ -1,5 +1,6 @@
 """Exercise the production BLE initialization entry points with an async SDK mock."""
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ from pathlib import Path
 from test_obd_poll_health import function
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / 'main/bsp_obd_dsp/elm327_ble_client.c'
+SOURCE = ROOT / 'firmware/main/bsp_obd_dsp/elm327_ble_client.c'
 
 PRELUDE = r'''
 #include <assert.h>
@@ -92,6 +93,9 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param
 ''' + scan_ready + '\n    default: break;\n    }\n}\n'
         harness += '\nint main(void) {\n' + body + '\nreturn 0;\n}\n'
         compiler = ROOT / 'tools/.cache/w64devkit/bin/gcc.exe'
+        if not compiler.is_file():
+            self.assertIsNotNone(shutil.which('gcc'), 'host C compiler required')
+            compiler = Path(shutil.which('gcc'))
         env = os.environ.copy()
         env['PATH'] = str(compiler.parent) + os.pathsep + env.get('PATH', '')
         with tempfile.TemporaryDirectory(prefix='ble-init-') as folder:

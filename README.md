@@ -21,7 +21,7 @@
 
 本版更新中规 BRZ 的 3D 外观与车漆，新增 ZD8 锋芒限量版，ZC6 可切换六种中规外观。使用这些功能无需升级仪表。完整更新、下载与验证限制见 [4.7.2-cn.1 发布说明](docs/RELEASE_4_7_2_CN_1.md)。
 
-当前完整 **Beta 公测**版本为 Android App **4.7.2-cn.1（228）** 与仪表固件 **4.1.8-beta.1**，含 Windows r4 一键烧录包。鸿蒙原生版提供 [0.6.26（626）源码](harmony_app/README.md)，暂无公开 HAP。两端可通过 v8 数据包迁移；向旧版 Android 4.6.8 迁移时请在鸿蒙端导出 v7 兼容包。
+当前完整 **Beta 公测**版本为 Android App **4.7.2-cn.1（228）** 与仪表固件 **4.1.8-beta.1**，含 Windows r4 一键烧录包。鸿蒙原生版提供 [0.6.26（626）源码](https://github.com/sisi4376/BRZ-Garage/blob/b0139280c19a4f1631fd81b21a9ca52406893dee/harmony_app/README.md)，暂无公开 HAP。两端可通过 v8 数据包迁移；向旧版 Android 4.6.8 迁移时请在鸿蒙端导出 v7 兼容包。
 
 > [!WARNING]
 > **BRZ Garage 现处于 Beta 公测阶段。烧录和调试仪表需要一定的动手与排障能力，AI 编程助手可以协助完成构建、烧录和问题定位。** 功能、界面、通信协议和本地数据结构仍可能调整；测试版本也可能出现兼容性问题、连接失败、程序异常或数据丢失。请在停车状态下完成配置与固件更新，并提前保留重要数据。仪表读数和推算结果仅供驾驶参考，不能替代原厂仪表或专业诊断设备。有软件开发经验的用户也欢迎协助改进本项目。
@@ -243,7 +243,7 @@ esptool.py version
 进入项目目录，将 `COM5` 换成你的实际串口，只运行下面这条推荐命令：
 
 ```powershell
-cd C:\path\to\BRZ_OBD
+cd C:\path\to\BRZ-Garage-obd
 .\tools\flash_gauge.ps1 -Port COM5 -Board AMOLED_175
 ```
 
@@ -355,7 +355,7 @@ cd C:\path\to\BRZ_OBD
 
 已发布的 Windows 数据采集工具 [OBD Studio 1.9](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-v1.9.exe)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-v1.9.exe.sha256)） 与 [Android OBD Studio beta.17](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk.sha256)） 支持四车型 A/B 分组轮询、实时点火提前角、录制和回放。见[采集与回放说明](docs/OBD_RECORDER.zh-CN.md)。
 
-Android OBD Studio beta.17 新增[森林人 SK7 / SKE 全量探测](android_app/obd_studio/README.md#森林人全量探测)，可在采集页选择车型。
+Android OBD Studio beta.17 新增[森林人 SK7 / SKE 全量探测](https://github.com/sisi4376/BRZ-Garage/blob/b0139280c19a4f1631fd81b21a9ca52406893dee/android_app/obd_studio/README.md#森林人全量探测)，可在采集页选择车型。
 
 **Windows 1.9 / Android beta.17** 的“全量 PID + 多模块增强”先发现应答模块，逐项询问 `7E0` 的 `0100–01FF`（含位图未声明的项目），再读取诊断快照并探测 127 条增强候选。探测结束后按模块采集有效项目 **10 分钟**，Android 的 BRZ 一键任务随后按所选车型采集 5 分钟。多模块扩展尚待实车验证。
 
@@ -381,7 +381,7 @@ Android OBD Studio **beta.18 测试版**在 BRZ 一键采集第一段和手动�
 | 油耗如何计算 | [油耗计算说明](docs/FUEL_CALCULATION.md) |
 | App 与行程同步 | [App 集成](docs/APP_INTEGRATION.md) · [行程 BLE 同步](docs/TRIP_BLE_SYNC.md) |
 | 不烧录预览界面 | [浏览器预览](preview/README.md) · [原生模拟器](simulator/README.md) |
-| 主题制作 | [主题系统](docs/THEMING.md) · [主题模板](themes/README.md) |
+| 主题制作 | [主题系统](docs/THEMING.md) · [主题模板](firmware/themes/README.md) |
 | 完整版本历史 | [CHANGELOG](CHANGELOG.md) |
 
 开发者可从 [中文技术说明](docs/README.zh-CN.md) 或 [English README](docs/README.en.md) 开始了解目录结构、模拟器、车辆协议和移植细节。

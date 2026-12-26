@@ -1,8 +1,9 @@
 {
-  "idf_project": ".",
+  "idf_project": "firmware",
   "board": "config/boards/amoled175.json",
-  "release_defaults": "firmware/sdkconfig.release",
+  "release_defaults": "config/sdkconfig.release",
   "simulator": "simulator",
   "flasher": "tools/flasher",
-  "hardware_models": "model"
+  "hardware_models": "hardware/models",
+  "ota_catalog": "firmware/ota/catalog.json"
 }

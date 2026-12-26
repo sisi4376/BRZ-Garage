@@ -57,7 +57,7 @@ void usb_serial_jtag_ll_phy_enable_pad(bool);
             path.write_text(harness, encoding='utf-8')
             exe = folder / 'test.exe'
             result = subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
-                                     '-I' + str(folder), '-I' + str(ROOT / 'main'),
+                                     '-I' + str(folder), '-I' + str(ROOT / 'firmware/main'),
                                      str(path), '-o', str(exe)], env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             result = subprocess.run([str(exe)], env=env, capture_output=True, text=True, timeout=10)

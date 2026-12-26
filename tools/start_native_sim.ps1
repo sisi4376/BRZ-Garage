@@ -7,7 +7,7 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $simulator = Join-Path $projectRoot 'simulator\build\brz_lvgl_sim.exe'
 
 if ($Rebuild -or -not (Test-Path -LiteralPath $simulator)) {
-    & (Join-Path $PSScriptRoot 'build_native_sim.ps1')
+    & (Join-Path $projectRoot 'scripts/build_simulator.ps1')
 }
 
 Start-Process -FilePath $simulator -WorkingDirectory $projectRoot

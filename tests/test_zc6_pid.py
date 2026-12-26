@@ -42,7 +42,7 @@ class Zc6PidTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix='zc6-host-')
         cls.addClassCleanup(cls.tmp.cleanup)
         dll = Path(cls.tmp.name) / 'zc6.dll'
-        cls.compile(['-shared', 'main/app_obd_dsp/zc6_pid.c', '-o', str(dll)])
+        cls.compile(['-shared', 'firmware/main/app_obd_dsp/zc6_pid.c', '-o', str(dll)])
         cls.lib = ctypes.CDLL(str(dll))
         cls.addClassCleanup(cls.unload_library)
         cls.parse = cls.lib.zc6_pid_parse_oil_temp
@@ -62,7 +62,7 @@ class Zc6PidTest(unittest.TestCase):
     @classmethod
     def compile(cls, args):
         result = subprocess.run([cls.compiler, '-std=c11', '-Wall', '-Wextra',
-                                 '-Itests/host_stubs', '-Itests/fixtures', '-Imain', *args], cwd=ROOT,
+                                 '-Itests/host_stubs', '-Itests/fixtures', '-Ifirmware/main', *args], cwd=ROOT,
                                 env=cls.env, capture_output=True, text=True)
         if result.returncode:
             raise AssertionError(result.stderr)
@@ -117,11 +117,11 @@ class Zc6PidTest(unittest.TestCase):
         self.assertFalse(self.parse(full.encode(), None))
 
     def test_grouped_polling(self):
-        elm = (ROOT / 'main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
+        elm = (ROOT / 'firmware/main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
         template = (ROOT / 'tests/grouped_poll_host_test.c').read_text(encoding='utf-8')
         source = Path(self.tmp.name) / 'grouped.c'
-        ui = (ROOT / 'main/export_path/ui_disp_item.c').read_text(encoding='utf-8')
-        header = (ROOT / 'main/export_path/ui_disp_item.h').read_text(encoding='utf-8')
+        ui = (ROOT / 'firmware/main/export_path/ui_disp_item.c').read_text(encoding='utf-8')
+        header = (ROOT / 'firmware/main/export_path/ui_disp_item.h').read_text(encoding='utf-8')
         enum = header[header.index('typedef enum {'):header.index('} disp_item_t;') + len('} disp_item_t;')]
         definitions = ui[ui.index('#define DISP_ITEM_ALARM_COOLDOWN_MS'):ui.index('const disp_item_meta_t')]
         display = '\n'.join(function(ui, name) for name in (
@@ -133,8 +133,8 @@ class Zc6PidTest(unittest.TestCase):
         subprocess.run([str(exe)], env=self.env, check=True)
 
     def test_transport_callbacks_cache_and_profile_switch(self):
-        elm = (ROOT / 'main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
-        profiles = (ROOT / 'main/app_obd_dsp/vehicle_profiles.c').read_text(encoding='utf-8')
+        elm = (ROOT / 'firmware/main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
+        profiles = (ROOT / 'firmware/main/app_obd_dsp/vehicle_profiles.c').read_text(encoding='utf-8')
         table = profiles[profiles.index('#define BRZ_OBD'):]
         table = table[:table.index('\n};') + 3] + '\n#define PROFILE_COUNT (sizeof(s_profiles)/sizeof(s_profiles[0]))\n'
         globals_start = elm.index('static const vehicle_override_t *s_ov =')
@@ -162,7 +162,7 @@ class Zc6PidTest(unittest.TestCase):
         harness = harness.replace('/* ELM_FUNCTIONS */', functions)
         harness = harness.replace('/* ELM_ACCUMULATE */', accumulate)
         harness = harness.replace('/* ELM_DISPATCH */', dispatch)
-        espnow = (ROOT / 'main/bsp_obd_dsp/espnow_link.c').read_text(encoding='utf-8')
+        espnow = (ROOT / 'firmware/main/bsp_obd_dsp/espnow_link.c').read_text(encoding='utf-8')
         start = espnow.index('typedef struct', espnow.index('// Broadcast packet:'))
         end = espnow.index('} espnow_obd_packet_t;', start) + len('} espnow_obd_packet_t;')
         harness = harness.replace('/* ESPNOW_PACKET */', espnow[start:end])
@@ -171,9 +171,9 @@ class Zc6PidTest(unittest.TestCase):
         source = Path(self.tmp.name) / 'integration.c'
         source.write_text(harness, encoding='utf-8')
         exe = Path(self.tmp.name) / 'integration.exe'
-        self.compile([str(source), 'main/app_obd_dsp/zc6_pid.c',
-                      'main/app_obd_dsp/obd_poll_health.c',
-                      'main/app_obd_dsp/obd_data_cache.c', '-o', str(exe)])
+        self.compile([str(source), 'firmware/main/app_obd_dsp/zc6_pid.c',
+                      'firmware/main/app_obd_dsp/obd_poll_health.c',
+                      'firmware/main/app_obd_dsp/obd_data_cache.c', '-o', str(exe)])
         result = subprocess.run([str(exe)], env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('PASS: ZC6 transport, switching, callback and cache', result.stdout)

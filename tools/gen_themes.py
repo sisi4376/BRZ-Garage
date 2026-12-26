@@ -656,7 +656,7 @@ def sync_assets(themes, assets_dir, check_only):
 # ---------------------------------------------------------------- main
 
 def main(argv=None):
-    repo_root = Path(__file__).resolve().parent.parent
+    repo_root = Path(__file__).resolve().parents[1] / "firmware"
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--themes-dir", type=Path, default=repo_root / "themes")

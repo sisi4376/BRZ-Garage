@@ -2,7 +2,6 @@
 import os
 import re
 import shutil
-import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -28,7 +27,7 @@ class PollHealthTest(unittest.TestCase):
             path = Path(tmp) / 'test.c'
             path.write_text(source, encoding='utf-8')
             exe = Path(tmp) / 'test.exe'
-            subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Imain', str(path),
+            subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Ifirmware/main', str(path),
                             *extra, '-o', str(exe)], cwd=ROOT, env=env, check=True,
                            capture_output=True, text=True)
             result = subprocess.run([str(exe)], env=env, capture_output=True, text=True)
@@ -64,7 +63,7 @@ int main(void) {
     assert(next.requested == (OBD_POLL_HEALTH_PRESENT | (1UL << 14)));
     return 0;
 }
-''', ['main/app_obd_dsp/obd_poll_health.c'])
+''', ['firmware/main/app_obd_dsp/obd_poll_health.c'])
 
     def test_disabled_self_check_is_unrecorded_and_preserves_old_history(self):
         self.run_c(r'''
@@ -82,10 +81,10 @@ int main(void) {
     assert(old.requested == (OBD_POLL_HEALTH_PRESENT | 1) && old.received == 1);
     return 0;
 }
-''', ['-DCONFIG_OBD_POLL_SELF_CHECK=0', 'main/app_obd_dsp/obd_poll_health.c'])
+''', ['-DCONFIG_OBD_POLL_SELF_CHECK=0', 'firmware/main/app_obd_dsp/obd_poll_health.c'])
 
     def test_gear_queries_are_bounded_and_never_catch_up(self):
-        source = (ROOT / 'main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
         self.run_c(r'''
 #include <stdint.h>
 #include <stdbool.h>
@@ -125,7 +124,7 @@ int main(void) {
 ''')
 
     def test_production_never_sends_experimental_gear_requests(self):
-        source = (ROOT / 'main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
         body = function(source, 'send_standard_gear_request')
         # Unknown capability, advertised support and repeated reconnects all
         # keep the released v4.0.0 empty slot. Opt-in behavior is tested above.
@@ -165,7 +164,7 @@ int main(void) {
 ''')
 
     def test_retained_trip_queue_evicts_health_with_its_record(self):
-        source = (ROOT / 'main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf-8')
         self.run_c(r'''
 #include <stdint.h>
 #include <stdbool.h>
@@ -203,8 +202,8 @@ int main(void) {
 ''')
 
     def test_old_nvs_layout_is_an_exact_prefix(self):
-        source = (ROOT / 'main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf-8')
-        header = (ROOT / 'main/bsp_obd_dsp/nvs_storage.h').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf-8')
+        header = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.h').read_text(encoding='utf-8')
         def typedef(text, name):
             return re.search(r'typedef struct \{[^}]*\} ' + name + ';', text, re.S).group()
         fuel = typedef(source, 'fuel_store_t')
@@ -241,21 +240,6 @@ int main(void) {
 }
 ''')
 
-    def test_android_v5_migration_keeps_old_record_and_marks_unrecorded(self):
-        source = (ROOT / 'android_app/app/src/main/java/com/brz/gauge/trips/TripDatabase.kt').read_text(encoding='utf-8')
-        create = re.search(r'CREATE TABLE trips \([\s\S]*?\n\s*\)', source).group()
-        old_create = re.sub(r'^\s*poll_(requested|received) INTEGER[^\n]*\n', '', create, flags=re.M)
-        with sqlite3.connect(':memory:') as db:
-            db.execute(old_create)
-            db.execute('INSERT INTO trips (device_id,trip_id,start_epoch_s,end_epoch_s,duration_s,distance_m,fuel_ml,avg_l100_x100,flags,synced_at_s,data_revised) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-                       ('car',42,0,0,3600,10000,800,800,0,0,1))
-            for sql in re.findall(r'"(ALTER TABLE trips ADD COLUMN poll_[^"]+)"', source):
-                db.execute(sql)
-            self.assertEqual(db.execute('SELECT trip_id,distance_m,data_revised,poll_requested,poll_received FROM trips').fetchone(),
-                             (42,10000,1,0,0))
-            db.execute('UPDATE trips SET poll_requested=?,poll_received=?', (0x80000002,2))
-            self.assertEqual(db.execute('SELECT poll_requested,poll_received FROM trips').fetchone(), (0x80000002,2))
 
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

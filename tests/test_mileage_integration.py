@@ -19,7 +19,7 @@ class MileageIntegrationTest(unittest.TestCase):
             self.skipTest('A host C compiler is required')
         env = os.environ.copy()
         env['PATH'] = str(Path(compiler).parent) + os.pathsep + env.get('PATH', '')
-        storage = (ROOT / 'main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf-8')
+        storage = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf-8')
         source = r'''
 #include <assert.h>
 #include <limits.h>
@@ -92,10 +92,10 @@ int main(void) {
             src = Path(tmp) / 'test.c'
             exe = Path(tmp) / 'test.exe'
             src.write_text(source, encoding='utf-8')
-            result = subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Imain',
-                                     str(src), 'main/app_obd_dsp/fuel_estimator.c',
-                                     'main/app_obd_dsp/trip_idle_detector.c',
-                                     'main/app_obd_dsp/trip_time_anchor.c', '-o', str(exe)],
+            result = subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Ifirmware/main',
+                                     str(src), 'firmware/main/app_obd_dsp/fuel_estimator.c',
+                                     'firmware/main/app_obd_dsp/trip_idle_detector.c',
+                                     'firmware/main/app_obd_dsp/trip_time_anchor.c', '-o', str(exe)],
                                     cwd=ROOT, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             result = subprocess.run([str(exe)], env=env, capture_output=True, text=True)

@@ -11,7 +11,7 @@ class ObdSignalStatusTest(unittest.TestCase):
     run_c = host.PollHealthTest.run_c
 
     def test_only_measurements_turn_green_and_stale_or_new_session_clears_it(self):
-        source = (ROOT / 'main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
         prelude = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -67,7 +67,7 @@ int main(void) {
         self.assertIn('reset_obd_signal();', handler.split('case ESP_GATTC_DISCONNECT_EVT:')[1])
 
     def test_connection_and_slave_sweep_cannot_animate_or_flash(self):
-        source = (ROOT / 'main/export_path/ui_ext.c').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/export_path/ui_ext.c').read_text(encoding='utf-8')
         functions = '\n'.join(function(source, n) for n in (
             'ui_ext_sweep_active', 'ui_ext_sweep_trigger', 'ui_ext_sweep_tick'))
         self.run_c(r'''
@@ -93,7 +93,7 @@ int main(void) {
 ''')
 
     def test_slave_requires_master_vehicle_data_not_just_broadcasts(self):
-        source = (ROOT / 'main/bsp_obd_dsp/espnow_link.c').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/bsp_obd_dsp/espnow_link.c').read_text(encoding='utf-8')
         functions = '\n'.join(function(source, n) for n in (
             'espnow_link_slave_has_data', 'espnow_link_slave_obd_connected',
             'espnow_link_slave_obd_has_valid_data'))

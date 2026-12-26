@@ -4,13 +4,15 @@
 
 直接参与桌面构建的原项目文件包括：
 
-- `main/export_path/screens/ui_ScreenPage*.c`
-- `main/export_path/fonts/ui_font_FontTypoderSize*.c`
-- `main/export_path/images/ui_img_pngblackear_png.c`
+- `firmware/main/export_path/screens/ui_ScreenPage*.c`
+- `firmware/main/export_path/fonts/ui_font_FontTypoderSize*.c`
+- `firmware/main/export_path/images/ui_img_pngblackear_png.c`
 
 Windows 代码只提供 466×466 显示缓冲、鼠标/键盘输入和 ELM327 TCP 数据桥接。默认打开 TEMP 页面；点击窗口左/右半边或按方向键切页，Esc 退出。
 
 ## 运行
+
+在仓库根目录下运行。将 w64devkit 解压到 `tools/.cache/w64devkit/`，或把环境变量 `BRZ_W64DEVKIT_BIN` 指向其 `bin` 目录。仅编译时使用 `.\scripts\build_simulator.ps1`。
 
 ```powershell
 .\tools\start_native_sim.ps1

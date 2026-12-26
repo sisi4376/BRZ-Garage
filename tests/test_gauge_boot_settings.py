@@ -14,13 +14,13 @@ def typedef(source, name):
 
 class GaugeBootSettingsTest(unittest.TestCase):
     def test_settings_page_does_not_expose_or_change_racechrono(self):
-        page = (ROOT / 'main/export_path/screens/ui_ScreenPageSettings.c').read_text(encoding='utf8')
+        page = (ROOT / 'firmware/main/export_path/screens/ui_ScreenPageSettings.c').read_text(encoding='utf8')
         self.assertNotIn('RACECHRONO', page.upper())
         self.assertNotIn('rc_enabled', page)
 
     def test_firmware_settings_snapshot_v3(self):
-        source = (ROOT / 'main/bsp_obd_dsp/racechrono_ble_diy.c').read_text(encoding='utf8')
-        header = (ROOT / 'main/bsp_obd_dsp/nvs_storage.h').read_text(encoding='utf8')
+        source = (ROOT / 'firmware/main/bsp_obd_dsp/racechrono_ble_diy.c').read_text(encoding='utf8')
+        header = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.h').read_text(encoding='utf8')
         wire_size = re.search(r'#define GAUGE_SETTINGS_WIRE_SIZE \d+', source).group()
         host.StartupTest().run_c(r'''
 #include <assert.h>
@@ -61,8 +61,8 @@ int main(void) {
 ''')
 
     def test_flash_failure_retry_reboot_and_legacy_padding(self):
-        source = (ROOT / 'main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf8')
-        header = (ROOT / 'main/bsp_obd_dsp/nvs_storage.h').read_text(encoding='utf8')
+        source = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf8')
+        header = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.h').read_text(encoding='utf8')
         migration = re.search(r'if \(stored_ver < 13\) \{[^}]+\}', source).group()
         host.StartupTest().run_c(r'''
 #include <assert.h>

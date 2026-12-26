@@ -72,7 +72,7 @@ Android 4.6.9 和鸿蒙 0.6.12 源码搭配仪表固件 4.1.7-beta.1，新增开
 
 - 新增默认一键采集：记住 OBD 蓝牙名称和 ZD8/ZC6 6MT/6AT 车型，自动按完整名称扫描并连接，执行全部支持的标准 PID 5 分钟，再执行所选车型六位置轮询 5 分钟；初始化时间单独计算，阶段和计时显示在界面与通知中。同名设备不自动选择，原有手动地址、模式和时长保留在高级手动采集中。
 - 两段分别保存 JSONL 和统计摘要，以任务编号关联并标记完成状态；提前停止或采集错误时保存已有片段，不继续下一段。每段可自动导出，导出失败保留本地文件。全量支持列表无法确认时明确报错，避免把常用 PID 回退误当作完整采集。
-- 已完成 APK 编译、版本和原签名检查、4,107 项核心对照检查，以及实际服务保存流程的双阶段完成、提前停止、第二段失败和外部导出失败验证。提供本地同签名 APK，未公开发布；未完成手机蓝牙、后台熄屏或实车测试。使用与文件入口见[安卓版说明](android_app/obd_studio/README.md)。
+- 已完成 APK 编译、版本和原签名检查、4,107 项核心对照检查，以及实际服务保存流程的双阶段完成、提前停止、第二段失败和外部导出失败验证。提供本地同签名 APK，未公开发布；未完成手机蓝牙、后台熄屏或实车测试。使用与文件入口见[安卓版说明](https://github.com/sisi4376/BRZ-Garage/blob/b0139280c19a4f1631fd81b21a9ca52406893dee/android_app/obd_studio/README.md)。
 
 # 2026-11-17 Android 4.6.6 Beta／固件 4.1.4-beta.3／OBD Studio Windows 1.5 与 Android beta.4／鸿蒙源码 0.6.5
 
@@ -957,7 +957,7 @@ Adding a UI theme no longer touches a single C file. A theme is a folder under `
 - **Fixed:** the Settings theme roller built its option list in a fixed 96-byte buffer and silently truncated once enough themes were registered. It now uses an exactly sized buffer, so truncation is structurally impossible.
 - **Fixed:** leaving the RPM warning restored a hardcoded black background, which would permanently blank a themed dial face. All three restore paths now reapply the theme background.
 
-Authoring guide: [themes/README.md](themes/README.md) (bilingual). Framework internals: [docs/THEMING.md](docs/THEMING.md).
+Authoring guide: [themes/README.md](firmware/themes/README.md) (bilingual). Framework internals: [docs/THEMING.md](docs/THEMING.md).
 
 ### Multi-gauge linked RPM warning
 
@@ -1771,7 +1771,7 @@ Root-caused a board reboot seen during testing: the blocking wait for an ELM327 
 - **修复**：设置页的主题滚轮原来用一个固定 96 字节缓冲区拼选项，主题一多就会静默截断。现在按实际长度精确分配，结构上不可能再截断。
 - **修复**：转速报警结束时会把背景恢复成硬编码的黑色，有表盘背景图的话会被永久抹掉。三条恢复路径现在都改为重新应用主题背景。
 
-编写指南：[themes/README.md](themes/README.md)（中英双语）。框架内部实现：[docs/THEMING.md](docs/THEMING.md)。
+编写指南：[themes/README.md](firmware/themes/README.md)（中英双语）。框架内部实现：[docs/THEMING.md](docs/THEMING.md)。
 
 ### 三连表联动转速报警
 

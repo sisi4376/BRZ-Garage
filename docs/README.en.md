@@ -44,15 +44,15 @@ Pairing is done over real BLE, not a blind "bind whatever I last heard" button: 
 
 ## Repository Layout
 
-- [main/app_main.c](../main/app_main.c): application entry, LVGL initialization, BLE startup, task startup
-- [main/app_obd_dsp](../main/app_obd_dsp): runtime OBD data cache, vehicle profiles, CAN frame decoders, mileage statistics, boot media playback, and vehicle custom config
-- [main/bsp_obd_dsp](../main/bsp_obd_dsp): board support package, BLE client, NVS, LCD, touch, I2C (ESP-IDF 5.5 new API), IO expander, and ESP-NOW link drivers
-- [main/export_path](../main/export_path): UI source exported from the design tool (SquareLine)
-- [bootmedia](../bootmedia): boot animation media blocks (SPIFFS partition source)
-- [model](../model): open-source 3D printable files (housing, gauge pods, brackets)
+- [firmware/main/app_main.c](../firmware/main/app_main.c): application entry, LVGL initialization, BLE startup, task startup
+- [firmware/main/app_obd_dsp](../firmware/main/app_obd_dsp): runtime OBD data cache, vehicle profiles, CAN frame decoders, mileage statistics, boot media playback, and vehicle custom config
+- [firmware/main/bsp_obd_dsp](../firmware/main/bsp_obd_dsp): board support package, BLE client, NVS, LCD, touch, I2C (ESP-IDF 5.5 new API), IO expander, and ESP-NOW link drivers
+- [firmware/main/export_path](../firmware/main/export_path): UI source exported from the design tool (SquareLine)
+- [firmware/bootmedia](../firmware/bootmedia): boot animation media blocks (SPIFFS partition source)
+- [hardware/models](../hardware/models): open-source 3D printable files (housing, gauge pods, brackets)
 - [tools](../tools): helper scripts (image conversion, boot block builder)
-- [firmware/release](../firmware/release): pre-compiled firmware binaries for flashing
-- [managed_components](../managed_components): dependencies pulled by the ESP-IDF component manager
+- [firmware/release](../firmware/README.md#legacy-release-directory): pre-compiled firmware binaries for flashing
+- `firmware/managed_components`: dependencies pulled by the ESP-IDF component manager
 
 ## Requirements
 
@@ -61,7 +61,7 @@ Pairing is done over real BLE, not a blind "bind whatever I last heard" button: 
 - USB cable for flashing
 - An ELM327-compatible BLE OBD adapter
 
-Dependencies are declared in [main/idf_component.yml](../main/idf_component.yml), including:
+Dependencies are declared in [firmware/main/idf_component.yml](../firmware/main/idf_component.yml), including:
 
 - lvgl/lvgl
 - espressif/esp_lcd_touch
@@ -71,9 +71,9 @@ Dependencies are declared in [main/idf_component.yml](../main/idf_component.yml)
 ## Build and Flash
 
 ```bash
-idf.py set-target esp32s3
-idf.py build
-idf.py -p PORT flash monitor
+idf.py -C firmware set-target esp32s3
+idf.py -C firmware build
+idf.py -C firmware -p PORT flash monitor
 ```
 
 During the first build, ESP-IDF may download missing components into the managed_components directory.
@@ -105,9 +105,9 @@ esptool.py --chip esp32s3 -p PORT -b 460800 write_flash \
 ## Porting Notes
 
 1. The current board support code is tailored for the Waveshare ESP32-S3-Touch-LCD-1.85.
-2. If you change the display, touch controller, IO expander, or pin mapping, review the drivers under [main/bsp_obd_dsp](../main/bsp_obd_dsp).
+2. If you change the display, touch controller, IO expander, or pin mapping, review the drivers under [firmware/main/bsp_obd_dsp](../firmware/main/bsp_obd_dsp).
 3. If you use another vehicle or another OBD adapter, verify BLE services, characteristics, command formatting, and response parsing again.
-4. UI assets are located under [main/export_path](../main/export_path) and can be edited further.
+4. UI assets are located under [firmware/main/export_path](../firmware/main/export_path) and can be edited further.
 
 ## Changelog
 
@@ -123,13 +123,13 @@ both languages. It used to be duplicated across three README files.
 
 ## 3D Models (Open Source)
 
-The `model/` directory contains open-source 3D printable files:
+The `hardware/models/` directory contains open-source 3D printable files:
 
 | File | Description |
 |------|-------------|
-| `model/esp32_1.85_weixue/housing.stl` | ESP32-S3-Touch-LCD-1.85 board housing |
-| `model/Subaru/brz_zc6/triple_gauge_pod.stp` | BRZ ZC6 triple gauge pod (3× 1.85" round) |
-| `model/Subaru/brz_zc6/passenger_dashboard_scan.stl` | BRZ ZC6 passenger dashboard scan (for fitting reference) |
-| `model/mazda/mx5_nd/air_vent_bracket.stl` | MX-5 ND air vent mount bracket |
+| `hardware/models/esp32_1.85_weixue/housing.stl` | ESP32-S3-Touch-LCD-1.85 board housing |
+| `hardware/models/Subaru/brz_zc6/triple_gauge_pod.stp` | BRZ ZC6 triple gauge pod (3× 1.85" round) |
+| `hardware/models/Subaru/brz_zc6/passenger_dashboard_scan.stl` | BRZ ZC6 passenger dashboard scan (for fitting reference) |
+| `hardware/models/mazda/mx5_nd/air_vent_bracket.stl` | MX-5 ND air vent mount bracket |
 
 Chinese documentation is available at [README.zh-CN.md](README.zh-CN.md), and the project root README is at [../README.md](../README.md).

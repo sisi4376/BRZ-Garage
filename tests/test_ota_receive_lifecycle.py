@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class OtaReceiveLifecycleTest(unittest.TestCase):
     def test_resume_and_shutdown(self):
-        source = (ROOT / "main/app_obd_dsp/ota_wifi_server.c").read_text(encoding="utf-8")
+        source = (ROOT / "firmware/main/app_obd_dsp/ota_wifi_server.c").read_text(encoding="utf-8")
         bundled = ROOT / "tools/.cache/w64devkit/bin/gcc.exe"
         compiler = os.environ.get("HOST_CC") or shutil.which("gcc") or str(bundled)
         definitions = []
@@ -30,7 +30,7 @@ class OtaReceiveLifecycleTest(unittest.TestCase):
             (temp / "ota_functions.inc").write_text("\n".join(definitions), encoding="utf-8")
             exe = temp / "ota-test.exe"
             subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror",
-                            "-I" + str(temp), "-I" + str(ROOT / "main/app_obd_dsp"),
+                            "-I" + str(temp), "-I" + str(ROOT / "firmware/main/app_obd_dsp"),
                             str(ROOT / "tests/ota_receive_host_test.c"), "-o", str(exe)],
                            env=env, check=True)
             subprocess.run([str(exe)], env=env, check=True)

@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/obd-studio'))
 from PySide6.QtWidgets import QApplication
 from PySide6.QtTest import QTest
 from obd_recorder_gui import Job, Window, decode

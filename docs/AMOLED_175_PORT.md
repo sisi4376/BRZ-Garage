@@ -24,7 +24,7 @@
 运行：
 
 ```bash
-idf.py menuconfig
+idf.py -C firmware menuconfig
 ```
 
 进入 `OBD DSP Configuration → Gauge board`：
@@ -41,9 +41,9 @@ CONFIG_OBD_BOARD_AMOLED_175=y
 ## 构建
 
 ```bash
-idf.py set-target esp32s3
-idf.py reconfigure
-idf.py build
+idf.py -C firmware set-target esp32s3
+idf.py -C firmware reconfigure
+idf.py -C firmware build
 ```
 
 首次构建时组件管理器会下载官方 BSP 及 CO5300、CST9217 驱动。

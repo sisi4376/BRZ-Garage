@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class ObdFactoryDefaultTest(unittest.TestCase):
     def test_factory_default_and_existing_config_preservation(self):
-        source = (ROOT / 'main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf-8')
         harness = r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -88,7 +88,7 @@ int main(void) {
         health.PollHealthTest.run_c(self,harness)
         init = function(source,'nvs_storage_init')
         self.assertIn('err = load_user_cfg();',init)
-        client=(ROOT/'main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
+        client=(ROOT/'firmware/main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
         self.assertIn('static char s_target_name[32] = "OBDII";',client)
 
 if __name__=='__main__': unittest.main()

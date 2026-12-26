@@ -4,36 +4,36 @@ The gauge supports selectable UI themes (Settings → THEME, applied on reboot).
 This document explains how the theme system is organized internally.
 
 > **Adding a theme needs no C code and none of this page.** Copy a folder, fill
-> in a manifest, append one registry line: see [`../themes/README.md`](../themes/README.md)
+> in a manifest, append one registry line: see [`../firmware/themes/README.md`](../firmware/themes/README.md)
 > (bilingual 中文/English). This document is for people changing the *framework*.
 
 ## Architecture
 
 Themes are **declared as data and compiled in via codegen**. Authors touch only
-`themes/`; the C side is generated.
+`firmware/themes/`; the C side is generated.
 
 ```
-themes/registry.txt              slot -> id  (append-only, pins the NVS value)
-themes/*/<id>/theme.toml         per-theme manifest
-themes/*/<id>/assets/*.png       optional artwork
+firmware/themes/registry.txt              slot -> id  (append-only, pins the NVS value)
+firmware/themes/*/<id>/theme.toml         per-theme manifest
+firmware/themes/*/<id>/assets/*.png       optional artwork
         │
         ├── tools/gen_themes.py              (CMake configure step, validates + emits)
         ▼
-main/export_path/ui_theme_generated.c        GENERATED — never edit
-main/export_path/theme_assets/theme_*.c      GENERATED artwork — never edit
+firmware/main/export_path/ui_theme_generated.c        GENERATED — never edit
+firmware/main/export_path/theme_assets/theme_*.c      GENERATED artwork — never edit
 ```
 
 | File | Role |
 |------|------|
-| `themes/registry.txt` | Slot → id map. Append-only; the index is what NVS stores |
-| `themes/*/<id>/theme.toml` | Theme manifest (id, name, eight colors, bezel, artwork) |
-| `themes/*/<id>/assets/*.png` | Source artwork — the reviewable source of truth |
+| `firmware/themes/registry.txt` | Slot → id map. Append-only; the index is what NVS stores |
+| `firmware/themes/*/<id>/theme.toml` | Theme manifest (id, name, eight colors, bezel, artwork) |
+| `firmware/themes/*/<id>/assets/*.png` | Source artwork — the reviewable source of truth |
 | `tools/gen_themes.py` | Validates manifests, converts artwork, emits the C |
-| `main/export_path/ui_theme_generated.c` | Generated theme definitions + `g_ui_themes[]` |
-| `main/export_path/theme_assets/` | Generated LVGL image arrays, one file per artwork |
-| `main/export_path/ui_theme.h` | Theme struct, color-role enum, semantic colors, public API |
-| `main/export_path/ui_theme.c` | Active-theme state, accessors, NVS persistence |
-| `main/export_path/ui_helpers.c` | `ui_helpers_create_ring()`, `ui_helpers_style_screen_bg()` |
+| `firmware/main/export_path/ui_theme_generated.c` | Generated theme definitions + `g_ui_themes[]` |
+| `firmware/main/export_path/theme_assets/` | Generated LVGL image arrays, one file per artwork |
+| `firmware/main/export_path/ui_theme.h` | Theme struct, color-role enum, semantic colors, public API |
+| `firmware/main/export_path/ui_theme.c` | Active-theme state, accessors, NVS persistence |
+| `firmware/main/export_path/ui_helpers.c` | `ui_helpers_create_ring()`, `ui_helpers_style_screen_bg()` |
 
 - Generation runs at **CMake configure time**, before `idf_component_register`
   (which globs `SRC_DIRS`). `registry.txt` and every `theme.toml` are listed in
@@ -91,12 +91,12 @@ the theme.
 
 ## How to add a new theme
 
-See [`../themes/README.md`](../themes/README.md). Summary:
+See [`../firmware/themes/README.md`](../firmware/themes/README.md). Summary:
 
 ```bash
-cp -r themes/_TEMPLATE themes/community/sunset
-$EDITOR themes/community/sunset/theme.toml   # set id + name + eight colors
-echo "3  sunset" >> themes/registry.txt      # append only
+cp -r firmware/themes/_TEMPLATE firmware/themes/community/sunset
+$EDITOR firmware/themes/community/sunset/theme.toml   # set id + name + eight colors
+echo "3  sunset" >> firmware/themes/registry.txt      # append only
 idf.py build
 ```
 

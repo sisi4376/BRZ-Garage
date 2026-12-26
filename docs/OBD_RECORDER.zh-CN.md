@@ -6,7 +6,7 @@
 
 **Android beta.17** 支持多模块探测。点击“扫描并选择 OBD”，点选适配器并选择车型，再点击“一键探测并采集”。BRZ 模式探测完成后，全量采集 10 分钟，再按车型轮询 5 分钟。连接、初始化和探测时间另计。两段分别保存 JSONL 和摘要，停止或断线时保留已采片段。高级手动全量的时长留空为 600 秒，填 0 表示手动停止。
 
-独立包名，可与 BRZ Garage 同时安装，支持四车型轮询、全量保留采集、实时数据与曲线、JSONL/摘要导出、电脑版文件导入、倍速循环及 BLE 仪表回放；后台任务通过前台服务运行。功能对应、安装和手机限制见 [Android OBD Studio 使用说明](../android_app/obd_studio/README.md)。手机蓝牙与实车联调尚未完成。
+独立包名，可与 BRZ Garage 同时安装，支持四车型轮询、全量保留采集、实时数据与曲线、JSONL/摘要导出、电脑版文件导入、倍速循环及 BLE 仪表回放；后台任务通过前台服务运行。功能对应、安装和手机限制见 [Android OBD Studio 使用说明](https://github.com/sisi4376/BRZ-Garage/blob/b0139280c19a4f1631fd81b21a9ca52406893dee/android_app/obd_studio/README.md)。手机蓝牙与实车联调尚未完成。
 
 ### 7A2 位图补读
 
@@ -20,7 +20,7 @@ Android **1.0.0-beta.18 测试版**在 BRZ 一键采集的第一段和高级手�
 
 ### 森林人探测范围
 
-Android beta.17 在[森林人模式](../android_app/obd_studio/README.md#森林人全量探测)中先通过 `7DF` 发现模块，再扫描 `7E0`、增强候选、其余 7 个标准地址和诊断快照。即使广播未发现应答或位图未声明，也对 `7E0–7E7` 各查一次 `0100–01FF`，共 2,048 条标准请求。另有 134 条只读快照请求。
+Android beta.17 在[森林人模式](https://github.com/sisi4376/BRZ-Garage/blob/b0139280c19a4f1631fd81b21a9ca52406893dee/android_app/obd_studio/README.md#森林人全量探测)中先通过 `7DF` 发现模块，再扫描 `7E0`、增强候选、其余 7 个标准地址和诊断快照。即使广播未发现应答或位图未声明，也对 `7E0–7E7` 各查一次 `0100–01FF`，共 2,048 条标准请求。另有 134 条只读快照请求。
 
 增强清单在普通模式 127 条基础上新增 70 条，按模块及命令去重后共 197 条。优先探测 `7E6` 电机与逆变器（14 条）、`7E7` 混动控制及辅助电池（12 条）、`7A3` CVT（17 条）、`7E1`（2 条）。其余为 `7A2`（89 条）、`7E0`（44 条）、`7B0`（9 条）、`753`（2 条）、`746`（1 条）、`750`（6 条）。`7E7 / 221077` 为 12V 重启电池电量候选，不能当作动力电池电量。
 
@@ -52,7 +52,7 @@ Android beta.17 在[森林人模式](../android_app/obd_studio/README.md#森林�
 
 ECU 总里程来自 `01A6`（0.1 km/count），不支持或返回不可用值时显示 `—`，不会用本次积分里程冒充车辆总里程。回放统计使用录制时间轴，倍速不改变距离和耗油的时间单位；循环重播或切换仪表连接会重新累计。回放只统计仪表实际查询到的数据，因此不一定与采集时覆盖范围相同。
 
-开发构建：先在项目独立环境安装 `tools/obd_studio_requirements.txt`，再用该环境运行 `tools/build_obd_studio.py`。生成根目录 EXE 和 SHA-256 校验文件。图形界面使用 PySide6 / Qt，打包使用 PyInstaller。
+开发构建：先在项目独立环境安装 `tools/obd-studio/obd_studio_requirements.txt`，再用该环境运行 `tools/obd-studio/build_obd_studio.py`。生成根目录 EXE 和 SHA-256 校验文件。图形界面使用 PySide6 / Qt，打包使用 PyInstaller。
 
 ## 采集模式选择
 
@@ -76,7 +76,7 @@ ECU 总里程来自 `01A6`（0.1 km/count），不支持或返回不可用值时
 | `746` | `74E` | 1 | `221032`，接收地址为推测值，待验证 |
 | `750` | `758` | 6 | 扩展地址 `2A`，查询 `2115 2116 211A 2130 2138 2190` |
 
-127 条中包含调研表的 122 条，另加 [GT86 的 2121](https://github.com/OBDb/Toyota-GT86/blob/main/tests/test_cases/2013/commands/7B0.7B8.2121.yaml)、[86 的 2141](https://forum.realdash.net/t/3-pids-work-in-torque-app-but-not-in-realdash-toyota-86/10245) 和 [ScanGauge 胎压方案](https://www.scangauge.com/toyota-tpms-method-2/)中的 `2190 2138 211A`。完整请求和最低数据长度见[请求定义](../tools/obd_enhanced.py)。这些线索不保证适用于中国版 BRZ。
+127 条中包含调研表的 122 条，另加 [GT86 的 2121](https://github.com/OBDb/Toyota-GT86/blob/main/tests/test_cases/2013/commands/7B0.7B8.2121.yaml)、[86 的 2141](https://forum.realdash.net/t/3-pids-work-in-torque-app-but-not-in-realdash-toyota-86/10245) 和 [ScanGauge 胎压方案](https://www.scangauge.com/toyota-tpms-method-2/)中的 `2190 2138 211A`。完整请求和最低数据长度见[请求定义](../tools/obd-studio/obd_enhanced.py)。这些线索不保证适用于中国版 BRZ。
 
 每个纳入探测的 `7E0–7E7` 模块另读 `0900 0904 0906 0908 090A 03 07 0A 020000 020200`。`7E0` 还查 21 条 Mode 06 和 5 条附加冻结帧请求。`7E0/7A2/7A3` 分别尝试 5/20/3 条厂家支持页候选。以上均为一次性 `snapshot`，不进入实时循环，也不根据支持页跳过其他候选。
 
@@ -117,11 +117,11 @@ ZC6 两款的油温时隙查询 `2101`，ZD8 两款查询 `015C`；ZC6 完整的
 这里复现的是四车型生产固件的查询策略，不是完整固件模拟；不复现 ESP32 的任务调度、蓝牙时序或自动重连恢复。电脑与适配器的实际响应耗时仍会改变刷新频率。所有模式仍逐条等待 ELM 的 `>`；链路超时保留退出机制，防止把迟到响应配给其他 PID。
 
 ```powershell
-.\tools\start_obd_recorder.ps1 -Profile zd8-mt
-.\tools\start_obd_recorder.ps1 -Profile zd8-at
-.\tools\start_obd_recorder.ps1 -Profile zc6-mt
-.\tools\start_obd_recorder.ps1 -Profile zc6-at
-.\tools\start_obd_recorder.ps1 -Profile all
+.\tools\obd-studio\start_obd_recorder.ps1 -Profile zd8-mt
+.\tools\obd-studio\start_obd_recorder.ps1 -Profile zd8-at
+.\tools\obd-studio\start_obd_recorder.ps1 -Profile zc6-mt
+.\tools\obd-studio\start_obd_recorder.ps1 -Profile zc6-at
+.\tools\obd-studio\start_obd_recorder.ps1 -Profile all
 ```
 
 ## 命令行版
@@ -142,16 +142,16 @@ ZC6 两款的油温时隙查询 `2101`，ZD8 两款查询 `015C`；ZC6 完整的
 更多标准 PID 意味着每个 PID 的更新频率下降。仪表动态测试可以用 `gauge` 限定到仪表相关标准 PID；`zc6` 额外请求项目已使用的 `2101`：
 
 ```powershell
-.\tools\start_obd_recorder.ps1 -Profile gauge -Duration 300
-.\tools\start_obd_recorder.ps1 -Profile zc6
-.\tools\start_obd_recorder.ps1 -Mode scan
-.\tools\start_obd_recorder.ps1 -Address AA:BB:CC:DD:EE:FF
+.\tools\obd-studio\start_obd_recorder.ps1 -Profile gauge -Duration 300
+.\tools\obd-studio\start_obd_recorder.ps1 -Profile zc6
+.\tools\obd-studio\start_obd_recorder.ps1 -Mode scan
+.\tools\obd-studio\start_obd_recorder.ps1 -Address AA:BB:CC:DD:EE:FF
 ```
 
 首启安装后，可直接使用项目 Python 添加已知只读查询（使用同一 7E0 地址，不自动遍历 ECU 或私有 PID）：
 
 ```powershell
-.\tools\.cache\obd-recorder-venv\Scripts\python.exe tools\obd_recorder.py record --profile gauge --extra 221017 --extra 2101 --verbose
+.\tools\.cache\obd-recorder-venv\Scripts\python.exe tools\obd-studio\obd_recorder.py record --profile gauge --extra 221017 --extra 2101 --verbose
 ```
 
 ## 回放到真实仪表
@@ -161,7 +161,7 @@ ZC6 两款的油温时隙查询 `2101`，ZD8 两款查询 `015C`；ZC6 完整的
 3. 看到 `READY` 后，在仪表的 BLE SCAN 页面选择这台电脑，使用与录制匹配的 OBD 车型模式。
 
 ```powershell
-.\tools\start_obd_recorder.ps1 -Mode replay -Recording .\logs\obd-recordings\文件名.jsonl -Speed 1 -LoopReplay
+.\tools\obd-studio\start_obd_recorder.ps1 -Mode replay -Recording .\logs\obd-recordings\文件名.jsonl -Speed 1 -LoopReplay
 ```
 
 回放复用现有 Windows 蓝牙模拟器，要求电脑蓝牙驱动支持 BLE peripheral role。所有 PID 共用一条时间轴，从仪表第一次实时数据请求开始计时，按原始时间选择最近已到达的响应。支持倍速和循环；默认播完返回 NO DATA。每个仪表连接各有独立时间轴；重新连接从头开始。ATZ 只复位 ELM 设置，不重启回放时间轴。

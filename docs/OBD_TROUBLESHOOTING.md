@@ -188,16 +188,16 @@ python3 python_quick_rs485_check.py --baud 9600 --tries 5
 ### 7.1 编译时启用日志
 
 ```bash
-idf.py menuconfig
+idf.py -C firmware menuconfig
 # 导航到 Component config → Log output
 # 将日志级别设为 DEBUG
-idf.py build
+idf.py -C firmware build
 ```
 
 ### 7.2 通过串口监管查看日志
 
 ```bash
-idf.py monitor
+idf.py -C firmware monitor
 ```
 
 关键日志关键词：

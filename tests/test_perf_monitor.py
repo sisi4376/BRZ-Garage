@@ -20,7 +20,7 @@ class PerfMonitorTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="perf-host-") as tmp:
             executable = str(Path(tmp) / "perf-test.exe")
             subprocess.run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
-                            "-Imain", "main/app_obd_dsp/perf_monitor_core.c",
+                            "-Ifirmware/main", "firmware/main/app_obd_dsp/perf_monitor_core.c",
                             "tests/perf_monitor_host_test.c", "-o", executable],
                            cwd=ROOT, env=env, check=True, capture_output=True, text=True)
             result = subprocess.run([executable], env=env, check=True, capture_output=True,

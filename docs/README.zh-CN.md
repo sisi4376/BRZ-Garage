@@ -44,15 +44,15 @@ OBD BRZ Gauge 是一个基于 ESP-IDF 的车载圆形仪表显示项目。本分
 
 ## 目录说明
 
-- [main/app_main.c](../main/app_main.c)：程序入口，负责初始化硬件、LVGL、UI 和 BLE 任务
-- [main/app_obd_dsp](../main/app_obd_dsp)：业务层 OBD 数据缓存、车辆配置、CAN 解码器、里程统计、开机动画播放
-- [main/bsp_obd_dsp](../main/bsp_obd_dsp)：板级支持包，包括 BLE 客户端、NVS、LCD、触摸、I2C（ESP-IDF 5.5 新 API）、IO 扩展器、ESP-NOW 链路等驱动
-- [main/export_path](../main/export_path)：UI 设计导出代码、字体、图片和页面逻辑（SquareLine 导出）
-- [bootmedia](../bootmedia)：开机动画媒体块（SPIFFS 分区源文件）
-- [model](../model)：开源 3D 打印模型（外壳、表座、支架）
+- [firmware/main/app_main.c](../firmware/main/app_main.c)：程序入口，负责初始化硬件、LVGL、UI 和 BLE 任务
+- [firmware/main/app_obd_dsp](../firmware/main/app_obd_dsp)：业务层 OBD 数据缓存、车辆配置、CAN 解码器、里程统计、开机动画播放
+- [firmware/main/bsp_obd_dsp](../firmware/main/bsp_obd_dsp)：板级支持包，包括 BLE 客户端、NVS、LCD、触摸、I2C（ESP-IDF 5.5 新 API）、IO 扩展器、ESP-NOW 链路等驱动
+- [firmware/main/export_path](../firmware/main/export_path)：UI 设计导出代码、字体、图片和页面逻辑（SquareLine 导出）
+- [firmware/bootmedia](../firmware/bootmedia)：开机动画媒体块（SPIFFS 分区源文件）
+- [hardware/models](../hardware/models)：开源 3D 打印模型（外壳、表座、支架）
 - [tools](../tools)：辅助脚本（图片转换、开机 Block 构建等）
-- [firmware/release](../firmware/release)：预编译固件二进制文件
-- [managed_components](../managed_components)：ESP-IDF 组件管理器自动拉取的依赖
+- [firmware/release](../firmware/README.md#legacy-release-directory)：预编译固件二进制文件
+- `firmware/managed_components`：ESP-IDF 组件管理器自动拉取的依赖
 
 ## 依赖环境
 
@@ -61,7 +61,7 @@ OBD BRZ Gauge 是一个基于 ESP-IDF 的车载圆形仪表显示项目。本分
 - USB 数据线
 - 兼容 ELM327 的 BLE OBD 适配器
 
-组件依赖由 [main/idf_component.yml](../main/idf_component.yml) 管理，当前可见依赖包括：
+组件依赖由 [firmware/main/idf_component.yml](../firmware/main/idf_component.yml) 管理，当前可见依赖包括：
 
 - lvgl/lvgl
 - espressif/esp_lcd_touch
@@ -71,9 +71,9 @@ OBD BRZ Gauge 是一个基于 ESP-IDF 的车载圆形仪表显示项目。本分
 ## 编译与烧录
 
 ```bash
-idf.py set-target esp32s3
-idf.py build
-idf.py -p PORT flash monitor
+idf.py -C firmware set-target esp32s3
+idf.py -C firmware build
+idf.py -C firmware -p PORT flash monitor
 ```
 
 ## 免烧录预览
@@ -113,9 +113,9 @@ esptool.py --chip esp32s3 -p PORT -b 460800 write_flash \
 ## 开发与适配说明
 
 1. 这个项目是针对微雪 ESP32-S3-Touch-LCD-1.85 做的板级适配。
-2. 如果你更换了屏幕、触摸芯片、IO 扩展器或引脚定义，需要重点检查 [main/bsp_obd_dsp](../main/bsp_obd_dsp) 下的驱动实现。
+2. 如果你更换了屏幕、触摸芯片、IO 扩展器或引脚定义，需要重点检查 [firmware/main/bsp_obd_dsp](../firmware/main/bsp_obd_dsp) 下的驱动实现。
 3. 如果你更换了车辆或 OBD 适配器，需要重新验证 BLE 服务、特征值、命令格式和返回数据解析。
-4. UI 资源来自 [main/export_path](../main/export_path)，后续可继续调整页面布局、字体和动画。
+4. UI 资源来自 [firmware/main/export_path](../firmware/main/export_path)，后续可继续调整页面布局、字体和动画。
 
 ## 更新日志
 
@@ -131,13 +131,13 @@ esptool.py --chip esp32s3 -p PORT -b 460800 write_flash \
 
 ## 3D 模型（开源）
 
-`model/` 目录包含开源的 3D 打印模型文件：
+`hardware/models/` 目录包含开源的 3D 打印模型文件：
 
 | 文件 | 说明 |
 |------|------|
-| `model/esp32_1.85_weixue/housing.stl` | ESP32-S3-Touch-LCD-1.85 开发板外壳 |
-| `model/Subaru/brz_zc6/triple_gauge_pod.stp` | BRZ ZC6 三连表底座（3× 1.85" 圆形） |
-| `model/Subaru/brz_zc6/passenger_dashboard_scan.stl` | BRZ ZC6 副驾仪表台扫描件（ fitting 参考） |
-| `model/mazda/mx5_nd/air_vent_bracket.stl` | MX-5 ND 出风口安装支架 |
+| `hardware/models/esp32_1.85_weixue/housing.stl` | ESP32-S3-Touch-LCD-1.85 开发板外壳 |
+| `hardware/models/Subaru/brz_zc6/triple_gauge_pod.stp` | BRZ ZC6 三连表底座（3× 1.85" 圆形） |
+| `hardware/models/Subaru/brz_zc6/passenger_dashboard_scan.stl` | BRZ ZC6 副驾仪表台扫描件（ fitting 参考） |
+| `hardware/models/mazda/mx5_nd/air_vent_bracket.stl` | MX-5 ND 出风口安装支架 |
 
 英文说明见 [README.en.md](README.en.md)，项目根目录 README 见 [../README.md](../README.md)。

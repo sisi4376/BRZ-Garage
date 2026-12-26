@@ -33,7 +33,7 @@ class StartupTest(unittest.TestCase):
             path.write_text(source, encoding='utf-8')
             exe = folder / 'test.exe'
             result = subprocess.run([str(compiler), '-std=c11', '-Wall', '-Wextra',
-                                     '-I' + str(folder), '-Itests/host_stubs', '-Imain',
+                                     '-I' + str(folder), '-Itests/host_stubs', '-Ifirmware/main',
                                      str(path), *extras, '-o', str(exe)], cwd=ROOT, env=env,
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -41,7 +41,7 @@ class StartupTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_display_buffers_leave_radio_memory_and_release_partial_allocations(self):
-        source = (ROOT / 'main/app_main.c').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/app_main.c').read_text(encoding='utf-8')
         buffer_define = re.search(r'^#define LVGL_BUFF_SIZE\s+[^\n]+', source, re.M).group()
         budget_guard = re.search(r'_Static_assert\([\s\S]*?;\n', source).group()
         for width in (466, 360):
@@ -206,7 +206,7 @@ static inline UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t) {(void)t;r
 '''})
 
     def test_ota_save_precedes_handoff_and_flash(self):
-        app = ROOT / 'main/app_obd_dsp'
+        app = ROOT / 'firmware/main/app_obd_dsp'
         ble = (app / 'ota_update_ble.c').read_text(encoding='utf8')
         start = function(ble, 'wifi_start_task')
         self.assertLess(start.index('obd_ota_checkpoint()'), start.index('start_wifi_ota();'))
@@ -220,7 +220,7 @@ static inline UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t) {(void)t;r
         self.assertLess(wifi.index('if (!obd_ota_checkpoint())'), wifi.index('xTaskCreate(firmware_install_task'))
 
     def test_ota_confirmation_requires_progress_and_fresh_heartbeat(self):
-        source = (ROOT / 'main/app_main.c').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/app_main.c').read_text(encoding='utf-8')
         self.run_c(r'''
 #include <stddef.h>
 #include <stdint.h>
@@ -308,10 +308,10 @@ int main(void) {
 ''', {'esp_heap_caps.h': '#pragma once\n#define MALLOC_CAP_INTERNAL 1\n#define MALLOC_CAP_8BIT 2\n',
       'esp_timer.h': '#pragma once\nstatic inline int64_t esp_timer_get_time(void) {return 123;}\n',
       'freertos/task.h': '#pragma once\n#define tskIDLE_PRIORITY 0\nstatic inline void vTaskDelay(unsigned t) {(void)t;}\n'},
-      ('main/app_obd_dsp/perf_monitor_core.c',))
+      ('firmware/main/app_obd_dsp/perf_monitor_core.c',))
 
     def test_core_allocation_precedes_display_and_radio(self):
-        source = (ROOT / 'main/app_main.c').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/app_main.c').read_text(encoding='utf-8')
         main = function(source, 'app_main')
         self.assertEqual(main.count('vMileageDataStatisticTask()'), 1)
         start = main.index('ESP_ERROR_CHECK(vMileageDataStatisticTask()')
@@ -336,7 +336,7 @@ int main(void) {
         self.assertRegex(main, r'ESP_ERROR_CHECK\(xTaskCreate\(lvgl_port_task,[\s\S]*?== pdPASS')
 
     def test_poll_task_failure_retry_and_reentrant_start(self):
-        source = (ROOT / 'main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
         state_enum = re.search(r'enum \{ OBD_POLL_IDLE[^;]+;', source).group()
         self.run_c(r'''
 #include <assert.h>

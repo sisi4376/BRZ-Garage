@@ -1,6 +1,0 @@
-{
-  "modelVersion": "5.0.0",
-  "description": "Native HarmonyOS BLE clock bridge for BRZ Garage",
-  "dependencies": {},
-  "devDependencies": {}
-}

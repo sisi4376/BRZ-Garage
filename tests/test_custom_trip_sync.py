@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class CustomTripFirmwareTest(unittest.TestCase):
     def test_durable_receipt_retry_and_reboot(self):
-        source = (ROOT / 'main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf8')
-        header = (ROOT / 'main/bsp_obd_dsp/nvs_storage.h').read_text(encoding='utf8')
+        source = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf8')
+        header = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.h').read_text(encoding='utf8')
         store = re.search(r'typedef struct \{\s+uint32_t version;\s+uint64_t baseline_duration_ms;\s+uint64_t baseline_distance_mm;\s+uint64_t baseline_fuel_ul;\s+uint32_t token;[\s\S]*?\} custom_trip_store_t;', source).group()
         receipt = re.search(r'typedef struct \{\s+uint32_t token;[\s\S]*?\} nvs_custom_trip_receipt_t;', header).group()
         functions = '\n'.join(host.function(source, name) for name in (

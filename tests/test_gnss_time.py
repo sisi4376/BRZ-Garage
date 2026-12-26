@@ -26,7 +26,7 @@ class GnssTests(unittest.TestCase):
         env['PATH'] = str(Path(compiler).parent) + os.pathsep + env.get('PATH', '')
         with tempfile.TemporaryDirectory(prefix='gnss-host-') as tmp:
             exe = Path(tmp) / 'test.exe'
-            command = [compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', '-Imain']
+            command = [compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', '-Ifirmware/main']
             command += ['-I' + str(p) for p in includes]
             command += [str(p) for p in sources] + ['-o', str(exe)]
             result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
@@ -35,15 +35,15 @@ class GnssTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_nmea_stream(self):
-        self.run_c(['main/app_obd_dsp/gnss_nmea.c', 'tests/gnss_nmea_host_test.c'])
+        self.run_c(['firmware/main/app_obd_dsp/gnss_nmea.c', 'tests/gnss_nmea_host_test.c'])
 
     def test_receiver_lifecycle(self):
-        source = (ROOT / 'main/app_obd_dsp/gnss_time.c').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/app_obd_dsp/gnss_time.c').read_text(encoding='utf-8')
         body = source.split('#define GNSS_UART', 1)[1].split('#else\nvoid gnss_time_start', 1)[0]
         with tempfile.TemporaryDirectory(prefix='gnss-task-') as tmp:
             path = Path(tmp) / 'gnss_task_body.inc'
             path.write_text('#define GNSS_UART' + body, encoding='utf-8')
-            self.run_c(['tests/gnss_task_host_test.c', 'main/app_obd_dsp/gnss_nmea.c'], [tmp])
+            self.run_c(['tests/gnss_task_host_test.c', 'firmware/main/app_obd_dsp/gnss_nmea.c'], [tmp])
 
     def test_disabled_and_other_board_are_noops(self):
         with tempfile.TemporaryDirectory(prefix='gnss-disabled-') as tmp:
@@ -52,11 +52,11 @@ class GnssTests(unittest.TestCase):
             entry.write_text('#include "app_obd_dsp/gnss_time.h"\nint main(void) { gnss_time_start(); gnss_time_start(); }\n')
             for enabled, board in ((0, 1), (1, 0)):
                 (root / 'sdkconfig.h').write_text(f'#define CONFIG_OBD_GNSS_TIME {enabled}\n#define CONFIG_OBD_BOARD_AMOLED_175 {board}\n')
-                self.run_c(['main/app_obd_dsp/gnss_time.c', entry], [root])
+                self.run_c(['firmware/main/app_obd_dsp/gnss_time.c', entry], [root])
 
     def test_production_clock_application_preserves_recording(self):
-        storage = (ROOT / 'main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf-8')
-        header = (ROOT / 'main/bsp_obd_dsp/nvs_storage.h').read_text(encoding='utf-8')
+        storage = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf-8')
+        header = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.h').read_text(encoding='utf-8')
         fixture = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -156,7 +156,7 @@ int main(void) {
         with tempfile.TemporaryDirectory(prefix='gnss-clock-') as tmp:
             path = Path(tmp) / 'clock.c'
             path.write_text(fixture, encoding='utf-8')
-            self.run_c([path, 'main/app_obd_dsp/trip_time_anchor.c', 'main/app_obd_dsp/obd_poll_health.c'])
+            self.run_c([path, 'firmware/main/app_obd_dsp/trip_time_anchor.c', 'firmware/main/app_obd_dsp/obd_poll_health.c'])
 
 if __name__ == '__main__':
     unittest.main()

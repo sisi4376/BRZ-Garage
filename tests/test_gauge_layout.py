@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class GaugeLayoutTest(unittest.TestCase):
     def test_chart_history_survives_hidden_screen_and_keeps_gaps(self):
-        ui = (ROOT / "main/export_path/ui.c").read_text(encoding="utf8")
-        items = (ROOT / "main/export_path/ui_disp_item.c").read_text(encoding="utf8")
+        ui = (ROOT / "firmware/main/export_path/ui.c").read_text(encoding="utf8")
+        items = (ROOT / "firmware/main/export_path/ui_disp_item.c").read_text(encoding="utf8")
         host.StartupTest().run_c(r'''
 #include <assert.h>
 #include <stdint.h>
@@ -41,7 +41,7 @@ static void *ui_ChartOilPressure, *ui_OilPressureChartSeries = (void *)1;
 static unsigned refreshes;
 static void lv_chart_refresh(void *chart) { (void)chart; ++refreshes; }
 ''' + next(
-            line for line in (ROOT / "main/export_path/ui.h").read_text(encoding="utf8").splitlines()
+            line for line in (ROOT / "firmware/main/export_path/ui.h").read_text(encoding="utf8").splitlines()
             if line.startswith("#define UI_CHART_POINTS")
         ) + "\n" + "\n".join(
             line for line in ui.splitlines()
@@ -109,7 +109,7 @@ int main(void) {
 ''')
 
     def test_gps_readout_recovers_from_missing_fix(self):
-        source = (ROOT / "main/export_path/screens/ui_ScreenPageInfo.c").read_text(encoding="utf8")
+        source = (ROOT / "firmware/main/export_path/screens/ui_ScreenPageInfo.c").read_text(encoding="utf8")
         host.StartupTest().run_c(r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -149,7 +149,7 @@ int main(void)
 ''')
 
     def test_trip_gestures_follow_layout_and_keep_vertical_subpages(self):
-        source = (ROOT / "main/export_path/ui.c").read_text(encoding="utf8")
+        source = (ROOT / "firmware/main/export_path/ui.c").read_text(encoding="utf8")
         handlers = (
             "gauge_swipe", "ui_event_trip_history_background",
             "ui_event_trip_overview_background", "ui_event_trip_intervals_background",
@@ -224,8 +224,8 @@ int main(void)
 ''')
 
     def test_round_trip_navigation_and_flash_failure(self):
-        source = (ROOT / "main/bsp_obd_dsp/nvs_storage.c").read_text(encoding="utf8")
-        header = (ROOT / "main/bsp_obd_dsp/nvs_storage.h").read_text(encoding="utf8")
+        source = (ROOT / "firmware/main/bsp_obd_dsp/nvs_storage.c").read_text(encoding="utf8")
+        header = (ROOT / "firmware/main/bsp_obd_dsp/nvs_storage.h").read_text(encoding="utf8")
         host.StartupTest().run_c(r'''
 #include <assert.h>
 #include "bsp_obd_dsp/gauge_layout.h"

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/obd-studio'))
 import obd_recorder as recorder
 from obd_enhanced import DiagnosticRequest, ENHANCED_REQUESTS, has_enhanced_data, module_commands
 

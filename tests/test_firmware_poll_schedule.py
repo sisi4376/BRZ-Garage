@@ -8,14 +8,14 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'tools'))
+sys.path.insert(0, str(ROOT / 'tools/obd-studio'))
 from obd_gauge_poll import GaugePoll
 from test_obd_poll_health import function
 
 
 class FirmwarePollScheduleTest(unittest.TestCase):
     def test_four_profiles_fast_rounds_rotation_and_reconnect(self):
-        source = (ROOT / 'main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
+        source = (ROOT / 'firmware/main/bsp_obd_dsp/elm327_ble_client.c').read_text(encoding='utf-8')
         task = function(source, 'obd_poll_task')
         self.assertIn('poll_pid_group(tick_count == 1', task)
         self.assertIn('s_slow_poll_index = 0;', function(source, 'do_elm_init'))
@@ -54,7 +54,7 @@ int main(int argc, char **argv) {
             c = Path(tmp) / 'poll.c'
             exe = Path(tmp) / 'poll.exe'
             c.write_text(harness, encoding='utf-8')
-            result = subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Imain',
+            result = subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Ifirmware/main',
                                      str(c), '-o', str(exe)], cwd=ROOT, env=env,
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

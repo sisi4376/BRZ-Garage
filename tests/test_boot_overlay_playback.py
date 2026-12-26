@@ -17,13 +17,13 @@ class BootOverlayPlaybackTest(unittest.TestCase):
                    {name: '' for name in stubs})
 
     def test_presentation_does_not_gate_telemetry_or_alerts(self):
-        ui = (ROOT / 'main/export_path/ui.c').read_text(encoding='utf-8')
+        ui = (ROOT / 'firmware/main/export_path/ui.c').read_text(encoding='utf-8')
         tick = host.function(ui, 'my_timerMain_impl')
         self.assertNotIn('if (ui_ext_boot_video_tick()) return;', tick)
         self.assertNotIn('boot_overlay_', tick)
         self.assertIn('ui_ext_rpm_flash_tick(', tick)
         self.assertIn('ui_ext_status_indicators_update(', tick)
-        ext = (ROOT / 'main/export_path/ui_ext.c').read_text(encoding='utf-8')
+        ext = (ROOT / 'firmware/main/export_path/ui_ext.c').read_text(encoding='utf-8')
         self.assertIn('boot_overlay_start(overlay_shown);', host.function(ext, 'ui_ext_init'))
         self.assertNotIn('overlay_should_dismiss', ext)
 

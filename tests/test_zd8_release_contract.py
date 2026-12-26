@@ -81,7 +81,7 @@ class Zd8ReleaseContractTest(unittest.TestCase):
         manifest = json.loads((ROOT / 'tests/fixtures/zd8_v4_0_0_methods.json').read_text())
         for item in manifest['methods']:
             with self.subTest(path=item['path'], method=item['selector']):
-                source = (ROOT / item['path']).read_text(encoding='utf-8')
+                source = (ROOT / 'firmware' / item['path']).read_text(encoding='utf-8')
                 if item['path'] == 'main/app_obd_dsp/fuel_estimator.c':
                     for name, expected in FUEL_CUT_SHA256.items():
                         self.assertEqual(digest(function(source, name)), expected)

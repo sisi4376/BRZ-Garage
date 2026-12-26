@@ -1,7 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/obd-studio'))
 from obd_gauge_poll import Zd8Poll, GaugePoll, split_group
 from obd_telemetry import TripMetrics
 from obd_recorder import ElmConnection

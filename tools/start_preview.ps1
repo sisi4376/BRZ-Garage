@@ -29,7 +29,7 @@ $pythonExecutable = if ($python.Source) { $python.Source } else { $python.FullNa
 
 Set-Location -LiteralPath $projectRoot
 if (-not (Test-Path -LiteralPath $nativeSimulator)) {
-    & (Join-Path $PSScriptRoot 'build_native_sim.ps1')
+    & (Join-Path $projectRoot 'scripts/build_simulator.ps1')
 }
 
 try {

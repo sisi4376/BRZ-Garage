@@ -1,4 +1,19 @@
-# Firmware Package
+# 仪表固件
+
+## 从当前源码构建
+
+在仓库根目录打开 ESP-IDF 5.5.3 PowerShell。使用同一份 [1.75 英寸板型配置](../config/boards/amoled175.json) 和 [发布配置](../config/sdkconfig.release) 构建，并核对应用版本、分区、镜像大小、启动程序与开机媒体。
+
+```powershell
+.\scripts\build_firmware.ps1
+python scripts/verify_firmware.py
+```
+
+构建目录为 `firmware/build_release/`。如需保留旧构建，可传入 `-BuildDir` 并在验证时指定相同的 `--build-dir`。普通开发可运行 `idf.py -C firmware build`，生成的配置与构建目录分别是 `firmware/sdkconfig` 和 `firmware/build/`。
+
+[设备协议](../PROTOCOL.md) · [硬件](../hardware/README.md) · [桌面模拟器](../simulator/README.md) · [内置 OTA 与回滚清单](ota/catalog.json)
+
+`firmware/ota/` 保存与客户端配套的应用分区镜像。构建不会覆盖这些文件。独立 OTA 镜像不能写入地址 0。首次安装和源码烧录见[项目主页](../README.md)。
 
 ## 当前完整发布 4.1.8-beta.1（Android 4.7.2-cn.1）
 
@@ -47,24 +62,24 @@ r4 已通过模拟短包恢复、重复短包、备份校验失败、设备切�
 
 ### Release 自动发布
 
-当前完整发布为 **App 4.7.2-cn.1 / 固件 4.1.8-beta.1**，见 [完整发布页](https://github.com/sisi4376/BRZ-Garage/releases/tag/v4.7.2-cn.1)。`firmware/sdkconfig.release` 保存发布构建配置；复现构建使用 `idf.py -D SDKCONFIG_DEFAULTS=firmware/sdkconfig.release build`。
+当前完整发布为 **App 4.7.2-cn.1 / 固件 4.1.8-beta.1**，见 [完整发布页](https://github.com/sisi4376/BRZ-Garage/releases/tag/v4.7.2-cn.1)。该标签中的 `firmware/sdkconfig.release` 保存发布构建配置；复现构建使用 `idf.py -D SDKCONFIG_DEFAULTS=firmware/sdkconfig.release build`。
 
-若草稿中已上传本地验证的烧录 ZIP，发布事件跳过重复构建，保留 APK 与 ZIP 使用同一固件。自动构建优先使用标签内的 `firmware/sdkconfig.release`；上传不覆盖已有同名附件。
+若草稿中已上传本地验证的烧录 ZIP，发布事件跳过重复构建，保留 APK 与 ZIP 使用同一固件。新目录使用标签内的 `config/sdkconfig.release`，旧标签继续读取 `firmware/sdkconfig.release`；上传不覆盖已有同名附件。
 
 `.github/workflows/release-flasher.yml` 在完整版本 Release **published** 时运行（含 Beta 预发布，自动跳过 `firmware-` 开头的独立固件标签）：从该 Release 标签的固定提交构建 ESP-IDF 5.5.3 固件，使用默认分支上最新烧录工具（运行时固定其提交），下载并校验官方 esptool，然后在 Windows 上测试备份/写入故障路径、串口识别、实时进度与打包后的 GUI。全部通过后才将 ZIP 和同名 `.zip.sha256` 上传到原 Release；不会修改 APK、标题或 Beta 状态。
 
-文件名中的 `v` 是固件版本（从对应源码读取并与镜像交叉检查），`r` 是工具修订号。App 单独更新时固件版本可以不变。固件升级需在标签对应源码中更新 `CMakeLists.txt` 的 `PROJECT_VER`；修改烧录器时递增打包脚本中的 `FLASHER_REVISION`。
+文件名中的 `v` 是固件版本（从对应源码读取并与镜像交叉检查），`r` 是工具修订号。App 单独更新时固件版本可以不变。固件升级需在标签对应源码中更新 `firmware/CMakeLists.txt` 的 `PROJECT_VER`；修改烧录器时递增打包脚本中的 `FLASHER_REVISION`。
 
 发布后需等 Actions 中 **Release Windows flasher** 成功才有附件；失败时检查该运行日志，不要向用户宣称已准备完成。可以在 Actions 页面手动运行并填写已有 `release_tag`（例如 `v4.0.0`），为旧 Release 补包或重试；补充缺失的烧录包/校验文件；遇到同名附件会拒绝覆盖。若由其他工作流使用 `GITHUB_TOKEN` 创建 Release，需显式调用此工作流的 `workflow_dispatch`，不能依赖 `release` 事件递归触发。
 
 ### 本地打包与验证
 
-`tools/package_windows_flasher.py` 将指定构建目录中的完整固件与 Espressif 官方独立 esptool 打包为 Windows 10/11 x64 ZIP。用户完整解压后双击 `Start-Flasher.cmd`，无需 Python 或 ESP-IDF。详见 [使用说明](../tools/flasher/使用说明.txt)。
+`scripts/package_flasher.py` 将指定构建目录中的完整固件与 Espressif 官方独立 esptool 打包为 Windows 10/11 x64 ZIP。用户完整解压后双击 `Start-Flasher.cmd`，无需 Python 或 ESP-IDF。详见 [使用说明](../tools/flasher/使用说明.txt)。
 
 维护者先完成固件构建，再下载 [esptool 4.12.0 官方 Windows amd64 ZIP](https://github.com/espressif/esptool/releases/tag/v4.12.0)，运行：
 
 ```powershell
-python tools/package_windows_flasher.py --build-dir build_3_3_1 --esptool-zip .toolchains/downloads/esptool-v4.12.0-windows-amd64.zip --version 4.0.0
+python scripts/build_release_flasher.py --firmware-source . --build-dir firmware/build_release --esptool-zip .toolchains/downloads/esptool-v4.12.0-windows-amd64.zip --output-dir .publish/flasher
 ```
 
 输出在 `.publish/flasher/`：离线 ZIP、解压目录及 ZIP 的 SHA-256 文件。指定构建目录必须包含 `flasher_args.json`、`config/sdkconfig.json` 和所有二进制；打包会核验实际镜像版本、项目、芯片、板型配置、分区校验和、Flash 布局及官方工具包 SHA-256，不会静默复用旧 `firmware/release/` 文件。输出已存在时拒绝覆盖，可用 `--output-dir` 指定新目录。
@@ -75,8 +90,9 @@ python tools/package_windows_flasher.py --build-dir build_3_3_1 --esptool-zip .t
 
 ```powershell
 python -m unittest discover -s tests -p test_windows_flasher.py -v
-powershell -NoProfile -ExecutionPolicy Bypass -File .publish/flasher/BRZ-Garage-Flasher-v4.0.0-r3-Windows-x64/flash_worker.ps1 -PackageRoot .publish/flasher/BRZ-Garage-Flasher-v4.0.0-r3-Windows-x64 -ValidateOnly
-powershell -NoProfile -STA -ExecutionPolicy Bypass -File .publish/flasher/BRZ-Garage-Flasher-v4.0.0-r3-Windows-x64/Flasher.ps1 -SelfTest
+$package = (Get-ChildItem .publish/flasher -Directory -Filter 'BRZ-Garage-Flasher-*' | Select-Object -First 1).FullName
+powershell -NoProfile -ExecutionPolicy Bypass -File "$package/flash_worker.ps1" -PackageRoot $package -ValidateOnly
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File "$package/Flasher.ps1" -SelfTest
 ```
 
 自动化测试使用模拟工具，不连接真实串口；成功打包或通过测试不等于已完成实机烧录验证。

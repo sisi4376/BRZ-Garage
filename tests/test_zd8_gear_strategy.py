@@ -63,10 +63,10 @@ class Zd8GearStrategyTest(unittest.TestCase):
             self.assertEqual(infer_from_rpm_speed(rpm, speed), gear)
 
     def test_firmware_enables_direct_signal_and_fallback_contract(self):
-        config = (ROOT / "main/app_obd_dsp/vehicle_custom_config.h").read_text(encoding="utf-8")
-        profiles = (ROOT / "main/app_obd_dsp/vehicle_profiles.c").read_text(encoding="utf-8")
-        cache = (ROOT / "main/app_obd_dsp/obd_data_cache.c").read_text(encoding="utf-8")
-        ui = (ROOT / "main/export_path/ui.c").read_text(encoding="utf-8")
+        config = (ROOT / "firmware/main/app_obd_dsp/vehicle_custom_config.h").read_text(encoding="utf-8")
+        profiles = (ROOT / "firmware/main/app_obd_dsp/vehicle_profiles.c").read_text(encoding="utf-8")
+        cache = (ROOT / "firmware/main/app_obd_dsp/obd_data_cache.c").read_text(encoding="utf-8")
+        ui = (ROOT / "firmware/main/export_path/ui.c").read_text(encoding="utf-8")
 
         self.assertNotIn("can_rules_zd8", config)
         self.assertIn("DIRECT_GEAR_STALE_MS 2500", cache)
@@ -77,9 +77,9 @@ class Zd8GearStrategyTest(unittest.TestCase):
         self.assertNotIn("final_drive_ratio * 0.377f", constant_body)
 
     def test_zd8_is_default_and_uses_user_tire_size(self):
-        header = (ROOT / "main/app_obd_dsp/vehicle_profiles.h").read_text(encoding="utf-8")
-        profiles = (ROOT / "main/app_obd_dsp/vehicle_profiles.c").read_text(encoding="utf-8")
-        storage = (ROOT / "main/bsp_obd_dsp/nvs_storage.c").read_text(encoding="utf-8")
+        header = (ROOT / "firmware/main/app_obd_dsp/vehicle_profiles.h").read_text(encoding="utf-8")
+        profiles = (ROOT / "firmware/main/app_obd_dsp/vehicle_profiles.c").read_text(encoding="utf-8")
+        storage = (ROOT / "firmware/main/bsp_obd_dsp/nvs_storage.c").read_text(encoding="utf-8")
 
         self.assertIn("#define VEHICLE_PROFILE_DEFAULT_INDEX VEHICLE_PROFILE_ZD8_INDEX", header)
         self.assertIn(".vehicle_profile_idx = VEHICLE_PROFILE_DEFAULT_INDEX", storage)
@@ -96,7 +96,7 @@ class Zd8GearStrategyTest(unittest.TestCase):
             executable = str(Path(tmp) / "gear_cache_test.exe")
             subprocess.run([
                 compiler, "-std=c11", "-Wall", "-Wextra",
-                "-Itests/host_stubs", "-Imain", "main/app_obd_dsp/obd_data_cache.c",
+                "-Itests/host_stubs", "-Ifirmware/main", "firmware/main/app_obd_dsp/obd_data_cache.c",
                 "tests/gear_cache_host_test.c", "-o", executable,
             ], cwd=ROOT, env=env, check=True, capture_output=True, text=True)
             result = subprocess.run([executable], env=env, check=True, capture_output=True, text=True)

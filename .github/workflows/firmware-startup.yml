@@ -3,17 +3,23 @@ name: Firmware startup regression
 on:
   pull_request:
     paths:
-      - 'main/**'
+      - 'firmware/**'
+      - 'config/**'
+      - 'protocol/**'
+      - 'scripts/**'
+      - 'tools/**'
+      - 'simulator/**'
       - 'tests/**'
-      - 'sdkconfig*'
-      - 'CMakeLists.txt'
       - '.github/workflows/firmware-startup.yml'
   push:
     paths:
-      - 'main/**'
+      - 'firmware/**'
+      - 'config/**'
+      - 'protocol/**'
+      - 'scripts/**'
+      - 'tools/**'
+      - 'simulator/**'
       - 'tests/**'
-      - 'sdkconfig*'
-      - 'CMakeLists.txt'
       - '.github/workflows/firmware-startup.yml'
   workflow_dispatch:
 
@@ -30,3 +36,30 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_firmware_startup.py -v
       - name: Preserve released ZD8 collection methods
         run: python3 -m unittest discover -s tests -p test_zd8_release_contract.py -v
+      - name: Check BLE, OTA and firmware compatibility
+        run: |
+          python3 scripts/check_protocol.py
+          python3 -m unittest discover -s tests -p test_protocol_contract.py -v
+          python3 -m unittest discover -s tests -p test_embedded_firmware_update.py -v
+          python3 -m unittest discover -s tests -p test_repo_layout.py -v
+          python3 tools/gen_themes.py --check
+
+  firmware:
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v5.5.3
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build and check the ESP32-S3 images
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          python -m pip install 'Pillow==11.3.0' 'idf-component-manager==2.5.0'
+          idf.py -C firmware -B "$PWD/firmware/build_release" -D IDF_TARGET=esp32s3 \
+            -D SDKCONFIG="$PWD/firmware/build_release/sdkconfig" \
+            -D SDKCONFIG_DEFAULTS="$PWD/config/sdkconfig.release" reconfigure build
+          python scripts/verify_firmware.py

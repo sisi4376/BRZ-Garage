@@ -32,7 +32,7 @@ py -m elm -s car -n 35000
 也可以使用本仓库已有、响应 PID 更宽松的开发模拟器：
 
 ```powershell
-py .\tools\fake_elm327.py --port 35000 -v
+py .\tools\obd-studio\fake_elm327.py --port 35000 -v
 ```
 
 ## 3. 连接其他电脑上的模拟器

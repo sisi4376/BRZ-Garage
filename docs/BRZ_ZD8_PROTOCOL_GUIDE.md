@@ -63,7 +63,7 @@
 
 ### 检查仪表日志
 
-连接后查看串口日志（USB 连接 + `idf.py monitor`），关键词：
+连接后查看串口日志（USB 连接 + `idf.py -C firmware monitor`），关键词：
 - `elm327_ble: Send 01 0C` - 发送读 RPM 命令
 - `elm327_ble: RAW[...]` - 收到响应
 - `Parsed RPM` 或错误信息

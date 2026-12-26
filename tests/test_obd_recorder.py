@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/obd-studio'))
 from obd_recorder import (Recording, ElmConnection, ReplayData, ReplayElm,
                           bitmap_pids, select_chars, uuid16, read_request, capture)
 from obd_ble_simulator import StaticElm

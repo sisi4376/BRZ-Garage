@@ -4,7 +4,7 @@ import unittest
 
 import test_firmware_startup as host
 
-UI = Path(__file__).resolve().parents[1] / "main/export_path"
+UI = Path(__file__).resolve().parents[1] / "firmware/main/export_path"
 
 
 class GaugeMotionTest(unittest.TestCase):

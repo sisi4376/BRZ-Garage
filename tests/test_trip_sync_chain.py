@@ -23,9 +23,9 @@ def typedef(source, name):
 
 
 def build_fixture(output):
-    storage = (ROOT / 'main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf-8')
-    header = (ROOT / 'main/bsp_obd_dsp/nvs_storage.h').read_text(encoding='utf-8')
-    ble = (ROOT / 'main/bsp_obd_dsp/racechrono_ble_diy.c').read_text(encoding='utf-8')
+    storage = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.c').read_text(encoding='utf-8')
+    header = (ROOT / 'firmware/main/bsp_obd_dsp/nvs_storage.h').read_text(encoding='utf-8')
+    ble = (ROOT / 'firmware/main/bsp_obd_dsp/racechrono_ble_diy.c').read_text(encoding='utf-8')
     source = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -175,7 +175,7 @@ int main(int argc, char **argv) {
         c = Path(tmp) / 'chain.c'
         exe = Path(tmp) / 'chain.exe'
         c.write_text(source, encoding='utf-8')
-        subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', '-Imain',
+        subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', '-Ifirmware/main',
                         str(c), '-o', str(exe)], cwd=ROOT, env=env, check=True)
         subprocess.run([str(exe), str(Path(output).resolve())], env=env, check=True)
 

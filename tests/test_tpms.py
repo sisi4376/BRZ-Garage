@@ -25,7 +25,7 @@ typedef void *SemaphoreHandle_t;
 """})
 
     def test_brz_tpms(self):
-        elm = (ROOT / "main/bsp_obd_dsp/elm327_ble_client.c").read_text(encoding="utf-8")
+        elm = (ROOT / "firmware/main/bsp_obd_dsp/elm327_ble_client.c").read_text(encoding="utf-8")
         start = elm.index("static tpms_cache_t s_tpms_cache;")
         end = elm.index("// ELM327 init sequence", start)
         transport = elm[start:end]
@@ -44,8 +44,8 @@ typedef void *SemaphoreHandle_t;
             path = Path(tmp) / "test.c"
             path.write_text(source, encoding="utf-8")
             exe = Path(tmp) / "tpms.exe"
-            subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Imain",
-                            str(path), "main/app_obd_dsp/tpms.c", "-o", str(exe)],
+            subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Ifirmware/main",
+                            str(path), "firmware/main/app_obd_dsp/tpms.c", "-o", str(exe)],
                            cwd=ROOT, env=env, check=True)
             subprocess.run([str(exe)], env=env, check=True, timeout=10)
 
