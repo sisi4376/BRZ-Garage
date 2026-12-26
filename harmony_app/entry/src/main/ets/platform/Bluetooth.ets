@@ -1,3 +1,6 @@
+import { ART_ID, syncArtwork } from '../core/TpmsArtwork';
+import { findVehicleProfile } from '../core/VehicleProfile';
+import { currentArtworkKey, readArtwork } from './TpmsCache';
 import { GaugeLayout } from '../core/GaugeLayout';
 import { syncRefuel, syncCustom, mutateRefuel } from '../core/IntervalSync';
 import { bootSettingPacket, GaugeSettings, parseSettings, settingPacket, parseOdometer, odometerPacket } from '../core/Gauge';
@@ -146,7 +149,8 @@ export class Bluetooth implements GaugeTransport {
     return new Uint8Array(result.characteristicValue);
   }
   async write(id: number, bytes: Uint8Array): Promise<void> {
-    await this.waitGatt();
+    // DATA has one in-flight write with an ATT acknowledgement per packet.
+    if (id !== ART_ID || bytes[0] !== 2) await this.waitGatt();
     const item = this.find(id); const client = this.client!;
     item.characteristicValue = bytes.slice().buffer as ArrayBuffer;
     await this.bounded(client.writeCharacteristicValue(item, ble.GattWriteType.WRITE), this.generation, 12000);
@@ -216,7 +220,29 @@ export class Bluetooth implements GaugeTransport {
     } else if (repository.pendingDisplay() !== null || repository.pendingMileage() !== null) {
       result.warning += ' 里程设置已保存在手机，请升级仪表固件后再同步。';
     }
+    if (this.has(ART_ID)) {
+      try { await this.syncCar(address); }
+      catch (_) { /* Optional art can retry without invalidating saved history. */ }
+    }
     return result;
+  }
+  private checkedArt: string = '';
+  private async syncCar(address: string): Promise<void> {
+    const context = this.sessionContext, token = this.generation;
+    if (!context || repository.binding() !== address || repository.pendingProfile() !== null ||
+      !GaugeLayout.decode(repository.cachedLayout(address))?.tpms) return;
+    const model = findVehicleProfile(repository.selectedProfile())?.body;
+    if (!model) return;
+    const key = currentArtworkKey(context,model);
+    if (key === this.checkedArt) return;
+    const encoded = readArtwork(context,model,key);
+    if (!encoded) return;
+    this.checkedArt = '';
+    const pixels = new util.Base64Helper().decodeSync(encoded);
+    const ok = await syncArtwork(this, model, pixels, () => {
+      try { this.client?.setBLEMtuSize(247); } catch (_) {}
+    }, () => token === this.generation && !this.cancelled && repository.pendingProfile() === null);
+    if (ok && token === this.generation) this.checkedArt = key;
   }
   private odometerGeneration: number = -1;
   private async syncOdometer(address: string): Promise<void> {
@@ -338,6 +364,7 @@ export class Bluetooth implements GaugeTransport {
       need(this.has(2),'仪表授时特征未发现，请重新连接');
       this.lastGattAt = 0;
       this.schedule = new SyncSchedule();
+      this.checkedArt = '';
       this.sessionContext = context;
       // GATT long reads are supported by the gauge. Do not block on optional MTU negotiation.
       return await action();

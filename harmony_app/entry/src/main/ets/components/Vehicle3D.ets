@@ -6,6 +6,8 @@ import { utf8Decode, utf8Encode } from '../core/Archive';
 import { plateGlyphLeft } from '../core/PlateLayout';
 import { ANGLE_LABELS, knownAngle, vehicleAngle } from '../core/VehicleAngles';
 import { APP_VERSION } from '../core/AppVersion';
+import { artworkKey } from '../core/TpmsArtwork';
+import { readArtwork, saveArtwork } from '../platform/TpmsCache';
 import { readPreview, writePreview } from '../platform/VehiclePreview';
 
 interface GlyphLayer { path: string; cutout: boolean; }
@@ -13,7 +15,7 @@ interface GlyphTable { glyphs: Record<string, GlyphLayer[]>; }
 interface VehiclePayload {
   model: string; color: string; finish: string; trim: Record<string,string>;
   plate: string; visible: boolean; plateUrl: string; stageHeight: number; lightStage: boolean;
-  headerSpace: number; defaultAngle: string; initialAngle: string; previewKey: string;
+  headerSpace: number; defaultAngle: string; initialAngle: string; previewKey: string; artKey: string;
 }
 
 class VehicleHost {
@@ -22,6 +24,8 @@ class VehicleHost {
   onFailed: () => void = () => {};
   onExpand: (extra: number) => void = () => {};
   onAngle: (model: string, angle: string) => void = () => {};
+  onArt: (key: string, pixels: string) => void = () => {};
+  art(key: string, pixels: string): void { this.onArt(key, pixels); }
   onPreview: (key: string, png: string) => void = () => {};
   angleChanged(model: string, angle: string): void { this.onAngle(model, angle); }
   preview(key: string, png: string): void { this.onPreview(key, png); }
@@ -71,6 +75,10 @@ export struct Vehicle3D {
       this.reportedAngle = angle;
       if (angle !== this.defaultAngle) this.startup = '';
       this.onAngleChanged(this.model, angle);
+    };
+    this.host.onArt = (key: string, pixels: string) => {
+      if (!this.alive || key !== artworkKey(this.model, this.color, this.finish, this.trimJson)) return;
+      saveArtwork(this.getUIContext().getHostContext() as common.UIAbilityContext, this.model, key, pixels);
     };
     this.host.onPreview = (key: string, png: string) => {
       if (!this.alive || key !== String(this.previewId) || this.appearance !== this.appearanceKey()) return;
@@ -143,9 +151,11 @@ export struct Vehicle3D {
       this.renderedPlate = plate;
       this.renderedUrl = url;
     }
+    const key = artworkKey(this.model, this.color, this.finish, this.trimJson);
     const value: VehiclePayload = { model: this.model.toLowerCase(), color: this.color, finish: this.finish,
       trim: JSON.parse(this.trimJson) as Record<string,string>, plate, visible: !!this.renderedUrl, plateUrl: this.renderedUrl,
       stageHeight: this.stageHeight, lightStage: this.lightStage, headerSpace: this.headerSpace,
+      artKey: readArtwork(context, this.model, key) ? '' : key,
       defaultAngle: vehicleAngle(this.defaultAngle), initialAngle: vehicleAngle(this.angle), previewKey: String(this.previewId) };
     this.run('window.BrzVehicle?.apply(' + JSON.stringify(value) + ')');
   }
@@ -189,7 +199,7 @@ export struct Vehicle3D {
           Web({ src: this.startUrl, controller: this.controller })
             .javaScriptAccess(true).domStorageAccess(false).fileAccess(false).onlineImageAccess(false)
             .backgroundColor('#00000000').width('100%').height('100%').opacity(this.loaded&&!this.failed?1:0)
-            .javaScriptProxy({ object: this.host, name: 'BrzHost', methodList: ['ready','loaded','failed','expand','angleChanged','preview'], controller: this.controller })
+            .javaScriptProxy({ object: this.host, name: 'BrzHost', methodList: ['ready','loaded','failed','expand','angleChanged','preview','art'], controller: this.controller })
             .onInterceptRequest((event) => this.intercept(event.request.getRequestUrl()))
             .onLoadIntercept((event) => event.data.getRequestUrl() !== this.startUrl)
             .onRenderExited(() => { this.failed = true; })

@@ -164,6 +164,10 @@ export class Repository {
       meta.archivedVehicles[gauge] = vehicleFingerprint(meta.vehicle);
     }
   }
+  paint(body: string, part: string, fallback: string): string {
+    return String(pref(this.state, 'appearance.' + body + '_' + part, fallback));
+  }
+  selectedProfile(): number { return Number(pref(this.state, 'selected_vehicle_profile', 4)); }
   cachedLayout(device: string): string { return String(pref(this.state,'page_layout_'+device,'')); }
   displayValue(device: string, command: number): string | undefined { return this.meta.displayQueue[device + '/' + command]; }
   queueDisplay(device: string, command: number, value: string, startup: number = -1): Promise<void> {

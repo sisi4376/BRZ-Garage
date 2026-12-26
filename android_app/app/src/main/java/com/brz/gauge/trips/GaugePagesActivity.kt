@@ -26,6 +26,10 @@ class GaugePagesActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
         }
         web.addJavascriptInterface(object {
+            @JavascriptInterface fun tpmsArt(): String {
+                val body = state.selectedVehicleModel.bodyName
+                return TpmsArtwork.cached(this@GaugePagesActivity, body) ?: body
+            }
             @JavascriptInterface fun isAutomatic() = state.selectedVehicleModel.isAutomatic
             @JavascriptInterface fun initial() = state.editorLayout(device).encode()
             @JavascriptInterface fun status(): String {

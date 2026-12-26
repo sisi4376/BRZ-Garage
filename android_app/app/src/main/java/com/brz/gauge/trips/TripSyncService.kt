@@ -323,6 +323,11 @@ class TripSyncService : Service() {
     private var firmwareInfoForConnection: TripBleProtocol.FirmwareInfo? = null
     private val displayDeferred = mutableSetOf<Int>()
     private var layoutWritten: GaugeLayout? = null
+    private var artUpload: TpmsUpload? = null
+    private var artChecked = ""
+    private var artRetryAt = 0L
+    private var artBreakAt = 0L
+    private var artMtuRequested = false
     private var layoutChunk = 0
     private var layoutPendingValue: String? = null
     private fun layoutCharacteristic() = listOf(TripBleProtocol.PAGE_LAYOUT, TripBleProtocol.LEGACY_LAYOUT)
@@ -960,6 +965,15 @@ class TripSyncService : Service() {
                 return
             }
             when (c.uuid) {
+                TripBleProtocol.TPMS_ART -> {
+                    completeOperation()
+                    val upload = artUpload ?: return
+                    when {
+                        upload.sent -> continueAfterGattIdle { read(TripBleProtocol.TPMS_ART) }
+                        SystemClock.elapsedRealtime() >= artBreakAt -> idle()
+                        else -> write(TripBleProtocol.TPMS_ART, upload.next())
+                    }
+                }
                 TripBleProtocol.TIME_SYNC -> {
                     completeOperation()
                     continueAfterGattIdle {
@@ -1081,6 +1095,7 @@ class TripSyncService : Service() {
             return
         }
         when (uuid) {
+            TripBleProtocol.TPMS_ART -> receiveArtStatus(bytes)
             TripBleProtocol.CUSTOM_TRIP_CONTROL -> receiveCustomTripReceipt(bytes)
             TripBleProtocol.TIME_SYNC -> {
                 val epoch = if (bytes.size == 8) ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).long else 0L
@@ -2241,6 +2256,63 @@ class TripSyncService : Service() {
         busy = true
         issueOperation()
     }
+    // Optional, last in the queue. Let pending user commands preempt a long
+    // transfer at a packet boundary, including on links with the minimum MTU.
+    private fun startArtwork(): Boolean {
+        if (info?.getCharacteristic(TripBleProtocol.TPMS_ART) == null ||
+            !settingsReadForConnection || address != state.address || state.pendingVehicleProfile != null ||
+            !state.editorLayout(address).usesTpms || SystemClock.elapsedRealtime() < artRetryAt) return false
+        val body = state.selectedVehicleModel.bodyName
+        val key = TpmsArtwork.key(this, body)
+        if (key == artChecked) return false
+        var upload = artUpload
+        if (upload == null || upload.key != key) {
+            val pixels = TpmsArtwork.decode(TpmsArtwork.cached(this, body, key) ?: return false) ?: return false
+            upload = TpmsUpload(key, body, pixels)
+            artChecked = ""
+            artUpload = upload
+        }
+        busy = true
+        artBreakAt = SystemClock.elapsedRealtime() + 3000
+        continueAfterGattIdle {
+            if (upload.offset < 0 || upload.sent) read(TripBleProtocol.TPMS_ART)
+            else write(TripBleProtocol.TPMS_ART, upload.next())
+        }
+        return true
+    }
+
+    private fun finishArtwork(verified: Boolean) {
+        completeOperation()
+        if (verified) artChecked = artUpload?.key.orEmpty()
+        else artRetryAt = SystemClock.elapsedRealtime() + 60000
+        artUpload = null
+        idle()
+    }
+
+    private fun receiveArtStatus(bytes: ByteArray) {
+        completeOperation()
+        val upload = artUpload ?: return idle()
+        if (bytes.size != 10 || bytes[0].toInt() != 1 || bytes[1].toInt() != upload.body)
+            return finishArtwork(false)
+        val status = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val flags = bytes[2].toInt()
+        if (flags and 1 != 0) {
+            if (++upload.polls > 8) return finishArtwork(false)
+            return continueAfterGattIdle { read(TripBleProtocol.TPMS_ART) }
+        }
+        if (flags and 2 != 0 && status.getInt(4) == upload.crc) return finishArtwork(true)
+        if (upload.sent) return finishArtwork(false)
+        upload.capacity = status.getShort(8).toInt().coerceIn(20, 244)
+        // Do not gate clock/history on MTU callbacks. Read back the actual
+        // server limit even if the stack never calls onMtuChanged.
+        if (upload.capacity < 244 && !artMtuRequested) {
+            artMtuRequested = true
+            if (runCatching { gatt?.requestMtu(247) == true }.getOrDefault(false))
+                return continueAfterGattIdle { read(TripBleProtocol.TPMS_ART) }
+        }
+        write(TripBleProtocol.TPMS_ART, upload.next())
+    }
+
     private fun idle(message: String? = null) {
         completeOperation()
         busy = false
@@ -2284,6 +2356,7 @@ class TripSyncService : Service() {
             continueAfterGattIdle { startPendingRefuelDelete() }
             return
         }
+        if (startArtwork()) return
         publish(message ?: if (legacy) "已连接 · 历史已同步；车辆首页数据需升级仪表固件" else "已连接 · 自动授时与行程同步正常", true)
         handler.removeCallbacks(cycle)
         handler.postDelayed(cycle, if (foregroundUi) FOREGROUND_CYCLE_MS else BACKGROUND_CYCLE_MS)
@@ -2357,6 +2430,7 @@ class TripSyncService : Service() {
     private fun retryCurrentOperation(message: String) {
         when {
             operationIsOta || otaSessionActive -> retryFirmwareOperation(message)
+            operation == TripBleProtocol.TPMS_ART -> finishArtwork(false)
             operation == TripBleProtocol.MANIFEST -> retryManifestOperation(message)
             operation == TripBleProtocol.PAGE_LAYOUT || operation == TripBleProtocol.LEGACY_LAYOUT || operation == TripBleProtocol.BRIGHTNESS_CONTROL || brightnessVerificationValue != null ->
                 retryBrightnessOperation(message)
@@ -2608,6 +2682,10 @@ class TripSyncService : Service() {
         firmwareInfoForConnection = null
         layoutRead = false
         layoutWritten = null
+        artUpload = null
+        artChecked = ""
+        artRetryAt = 0L
+        artMtuRequested = false
         displayDeferred.clear()
         brightnessWriteValue = null
         brightnessVerificationValue = null

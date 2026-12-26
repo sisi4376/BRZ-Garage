@@ -2,7 +2,33 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef ESP_PLATFORM
+#include "app_obd_dsp/tpms_art.h"
+#include "app_obd_dsp/vehicle_profiles.h"
+#endif
+
 LV_IMG_DECLARE(ui_img_tpms_car);
+LV_IMG_DECLARE(ui_img_tpms_zc6);
+static lv_obj_t *car;
+
+static void refresh_car(void)
+{
+#ifdef ESP_PLATFORM
+    static lv_img_dsc_t custom;
+    const vehicle_profile_t *profile = vehicle_profile_get_active();
+    bool zc6 = profile && profile->generation == BRZ_ZC6;
+    const lv_img_dsc_t *fallback = zc6 ? &ui_img_tpms_zc6 : &ui_img_tpms_car;
+    const uint8_t *pixels;
+    if (tpms_art_refresh(zc6 ? 1 : profile && profile->generation == BRZ_ZD8 ? 2 : 0, &pixels)) {
+        if (custom.data) lv_img_cache_invalidate_src(&custom);
+        custom = *fallback;
+        custom.data = pixels;
+        lv_img_set_src(car, pixels ? &custom : fallback);
+    } else if (lv_img_get_src(car) != &custom && lv_img_get_src(car) != fallback) {
+        lv_img_set_src(car, fallback);
+    }
+#endif
+}
 lv_obj_t *ui_ScreenPageTpms;
 static lv_obj_t *values[4], *temps[4], *markers[4], *positions[4];
 
@@ -27,6 +53,7 @@ static bool set_readout(lv_obj_t *obj, const char *text, uint32_t color)
 void ui_tpms_refresh(tpms_view_t view)
 {
     if (!ui_ScreenPageTpms) return;
+    refresh_car();
     for (unsigned i = 0; i < 4; ++i) {
         char text[16];
         unsigned kpa = view.wheels.kpa[i];
@@ -62,13 +89,13 @@ void ui_ScreenPageTpms_screen_init(void)
     label("TPMS", &ui_font_FontTypoderSize24, 0xFFFFFF, -32, -156);
     label("kPa", &ui_font_FontTypoderSize20, 0x47CEFF, 51, -155);
 
-    lv_obj_t *car = lv_img_create(ui_ScreenPageTpms);
+    car = lv_img_create(ui_ScreenPageTpms);
     lv_img_set_src(car, &ui_img_tpms_car);
     lv_obj_align(car, LV_ALIGN_CENTER, 0, 0);
     static const char *const names[] = {"FL", "FR", "RL", "RR"};
     for (unsigned i = 0; i < 4; ++i) {
         int side = (i & 1) ? 1 : -1;
-        // Wheel centres in the orthographic ZD8 render are 57 and 222 px from the nose.
+        // Both BRZ models use the same orthographic scale.
         int y = i < 2 ? -81 : 84;
         lv_obj_t *wheel = markers[i] = lv_obj_create(ui_ScreenPageTpms);
         lv_obj_remove_style_all(wheel);

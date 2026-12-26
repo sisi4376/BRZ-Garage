@@ -231,6 +231,8 @@ class Vehicle3DView(context: Context, private val session: Session) : FrameLayou
         val payload = appearance().apply {
             preparePreview(this)
             put("initialAngle", currentAngle)
+            val artKey = TpmsArtwork.key(context, model.bodyName)
+            put("artKey", artKey.takeIf { TpmsArtwork.cached(context, model.bodyName, it) == null })
             put("previewKey", previewCache?.key?.takeUnless { it == cachedKey })
             put("stageHeight", (compactHeight / resources.displayMetrics.density).roundToInt())
             put("headerSpace", headerSpace)
@@ -299,6 +301,9 @@ class Vehicle3DView(context: Context, private val session: Session) : FrameLayou
                     session.angles[model.body] = angle
                     updateDescription()
                     angleListener?.invoke()
+                } }
+                @JavascriptInterface fun art(key: String, pixels: String) { post {
+                    if (web === target) TpmsArtwork.save(context, model.bodyName, key, pixels)
                 } }
                 @JavascriptInterface fun preview(key: String, encoded: String) { post {
                     val cache = previewCache ?: return@post

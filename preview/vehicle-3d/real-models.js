@@ -1,6 +1,7 @@
 /* Downloaded BRZ models: sources and CC-BY credits are in models/. +Z front, +Y up. */
 import * as T from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
+import { captureTop } from './vehicle-top.mjs';
 import { finishModel } from './vehicle-finish.mjs';
 import { installTrim, trimOptions } from './vehicle-trim.mjs';
 import { VehicleCamera, DoubleTap, pinchDirection, stageBuffer, detailFrame, detailProjection } from './vehicle-camera.mjs';
@@ -17,6 +18,7 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   let pendingModel=host && ['zd8','zc6'].includes(initialModel)
     ? fetch('models/'+initialModel+'/vehicle.glb').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null) : null;
   let defaultAngle='front',initialAngle='front',previewKey='',capturedKey='';
+  let artKey='',artModel='',capturedArt='',artAfter=0;
   const taps=new DoubleTap();
   let nativePlateUrl='',previewGlyphs=null,active=true;
   const fail=()=>host?.failed();
@@ -388,6 +390,13 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
   }
   function render(time){
     if(document.hidden || !active || !width || !activeModel)return;
+    if(artKey && artKey!==capturedArt && artModel===state.model && !loadingModel &&
+       !firstFramePending && !orbit.flight && time>=artAfter && host?.art){
+      capturedArt=artKey;
+      frameDirty=true;
+      try{host.art(artKey,captureTop(T,renderer,scene,contact,plateDisplay.group));}
+      catch(_){/* Optional gauge art must never interrupt the 3D view. */}
+    }
     if(!frameDirty&&!orbit.flight)return;
     orbit.advance(time);
     if(plateDisplay.group.visible)plateDisplay.setView(orbit);
@@ -569,6 +578,10 @@ import { createPlates, plateMount } from './vehicle-plate.mjs';
         defaultAngle=value.defaultAngle||'front';
         initialAngle=value.initialAngle||defaultAngle;
         previewKey=value.previewKey||'';
+        if(artKey!==value.artKey){
+          artKey=value.artKey||'';artModel=key;artAfter=performance.now()+350;
+          if(!artKey)capturedArt='';
+        }
         trims[key]=trimOptions(key,value.trim);
         if(/^#[0-9a-f]{6}$/i.test(value.color))state.color=value.color;
         state.finish=value.finish==='satin'?'satin':'gloss';

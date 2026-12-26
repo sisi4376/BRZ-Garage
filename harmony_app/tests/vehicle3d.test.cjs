@@ -14,6 +14,8 @@ function loadView(){
    '../core/Archive':{utf8Encode:s=>Buffer.from(s),utf8Decode:b=>Buffer.from(b).toString('utf8')},
    '../core/AppVersion':{APP_VERSION:'test'},
    '../core/VehicleAngles':require('../test-output/core/VehicleAngles'),
+   '../core/TpmsArtwork':require('../test-output/core/TpmsArtwork'),
+   '../platform/TpmsCache':{readArtwork:()=>'',saveArtwork:()=>{}},
    '../platform/VehiclePreview':{readPreview:async()=>'',writePreview:async()=>{}},
    '../core/PlateLayout':layout
  };
@@ -80,7 +82,7 @@ test('3D interceptor serves bundled modules and denies remote URLs, traversal an
 const main=process.env.BRZ_ANDROID_REFERENCE_ROOT||path.resolve(__dirname,'../..');
 const hash=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 test('bundled licensed 3D renderer and plate glyphs match Android',()=>{
- const names=['app.html','real-models.js','vehicle-camera.mjs','vehicle-plate.mjs','vehicle-trim.mjs','vehicle-tyres.mjs','vehicle-brakes.mjs','vehicle-finish.mjs','vehicle-cn.mjs','vendor/three.module.js','vendor/GLTFLoader.js','vendor/BufferGeometryUtils.js','vendor/THREE-LICENSE.txt',...['zd8','zc6'].flatMap(m=>['vehicle.glb','source.json','original/license.txt'].map(n=>'models/'+m+'/'+n))];
+ const names=['app.html','real-models.js','vehicle-top.mjs','vehicle-camera.mjs','vehicle-plate.mjs','vehicle-trim.mjs','vehicle-tyres.mjs','vehicle-brakes.mjs','vehicle-finish.mjs','vehicle-cn.mjs','vendor/three.module.js','vendor/GLTFLoader.js','vendor/BufferGeometryUtils.js','vendor/THREE-LICENSE.txt',...['zd8','zc6'].flatMap(m=>['vehicle.glb','source.json','original/license.txt'].map(n=>'models/'+m+'/'+n))];
  assert.equal(hash(raw+'/plate/glyphs.json'),hash(main+'/android_app/app/src/main/assets/license_plate_vector/glyphs.json'));
  for(const name of names)assert.equal(hash(raw+'/vehicle-3d/'+name),hash(main+'/preview/vehicle-3d/'+name),name);
 });

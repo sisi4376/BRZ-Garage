@@ -19,6 +19,7 @@ APP_SRCS := simulator/native_sim.c simulator/sim_ui_port.c \
 	main/export_path/screens/ui_ScreenPageRpmWarn.c \
 	main/export_path/screens/ui_ScreenPageSpeed.c \
 	main/export_path/screens/ui_ScreenPageTpms.c \
+	main/export_path/images/ui_img_tpms_zc6.c \
 	main/export_path/images/ui_img_tpms_car.c \
 	main/export_path/screens/ui_ScreenPageTemp.c \
 	main/export_path/screens/ui_ScreenPageTempCustom.c \

@@ -7,6 +7,8 @@
 // orders of magnitude faster than SPIFFS for a 6.7 MB upload.
 #include "app_obd_dsp/boot_media_mount.h"
 
+#include "app_obd_dsp/tpms_art.h"
+#include "boot_overlay_store.h"
 #include <stdio.h>
 #include <string.h>
 #include "esp_log.h"
@@ -24,6 +26,12 @@ static const char *TAG = "boot_media";
 
 static const esp_partition_t *s_part = NULL;
 static uint8_t s_flash_write_buf[BOOTMEDIA_WRITE_SCRATCH];
+
+static size_t media_limit(const esp_partition_t *p)
+{
+    size_t reserved = BOOT_OVERLAY_RESERVED + TPMS_ART_RESERVED;
+    return p->size >= reserved + BOOTMEDIA_BIN_OFFSET ? p->size - reserved : BOOTMEDIA_BIN_OFFSET;
+}
 
 static const esp_partition_t *get_partition(void)
 {
@@ -83,8 +91,8 @@ bool boot_media_remove_active_block(void)
     const esp_partition_t *p = get_partition();
     if (!p) return false;
 
-    // Erase the whole partition so a fresh animation can be written.
-    esp_err_t err = esp_partition_erase_range(p, 0, p->size);
+    // Preserve the separate TPMS and boot overlay slots during a legacy upload.
+    esp_err_t err = esp_partition_erase_range(p, 0, media_limit(p));
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "erase failed: %s", esp_err_to_name(err));
         return false;
@@ -122,7 +130,7 @@ bool boot_media_erase_data_region(uint32_t total_size, uint32_t manifest_size)
     if (binary_size == 0) return true;
 
     uint32_t erase_len = (binary_size + 0xFFFu) & ~0xFFFu;
-    if (erase_len > p->size - BOOTMEDIA_BIN_OFFSET) {
+    if (binary_size > media_limit(p) - BOOTMEDIA_BIN_OFFSET) {
         return false;
     }
 
@@ -138,7 +146,7 @@ size_t boot_media_get_free_space(void)
 {
     const esp_partition_t *p = get_partition();
     if (!p) return 0;
-    return p->size - BOOTMEDIA_BIN_OFFSET;
+    return media_limit(p) - BOOTMEDIA_BIN_OFFSET;
 }
 
 /* --- raw read/write helpers used by the uploader and the player --- */
@@ -155,7 +163,8 @@ esp_err_t boot_media_raw_write(uint32_t abs_offset, const uint8_t *data, size_t 
     // segment that crosses the manifest boundary so the binary always starts
     // at the physical 4 KB boundary.
     uint32_t logical_end = abs_offset + (uint32_t)len;
-    if (logical_end < abs_offset) return ESP_ERR_INVALID_SIZE;
+    if (logical_end < abs_offset || abs_offset > media_limit(p) ||
+        len > media_limit(p) - abs_offset) return ESP_ERR_INVALID_SIZE;
 
     size_t consumed = 0;
     while (consumed < len) {
@@ -170,7 +179,7 @@ esp_err_t boot_media_raw_write(uint32_t abs_offset, const uint8_t *data, size_t 
             segment_len = len - consumed;
         }
         if (segment_len > len - consumed) segment_len = len - consumed;
-        if (part_off + segment_len > p->size) {
+        if (part_off > media_limit(p) || segment_len > media_limit(p) - part_off) {
             ESP_LOGE(TAG, "raw write out of range: off=%zu len=%zu part_size=%lu",
                      part_off, segment_len, (unsigned long)p->size);
             return ESP_ERR_INVALID_SIZE;

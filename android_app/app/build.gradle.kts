@@ -50,7 +50,7 @@ val vehicleAssets = layout.buildDirectory.dir("generated/vehicleAssets")
 val syncVehicleAssets by tasks.registering(Sync::class) {
     from(tasks.named("compactVehicleModels")) { into("vehicle-3d/models") }
     from(rootProject.file("../preview/vehicle-3d")) {
-        include("app.html", "real-models.js", "vehicle-camera.mjs", "vehicle-plate.mjs", "vehicle-trim.mjs", "vehicle-tyres.mjs", "vehicle-brakes.mjs", "vehicle-finish.mjs", "vehicle-cn.mjs", "vendor/three.module.js", "vendor/GLTFLoader.js",
+        include("app.html", "real-models.js", "vehicle-camera.mjs", "vehicle-top.mjs", "vehicle-plate.mjs", "vehicle-trim.mjs", "vehicle-tyres.mjs", "vehicle-brakes.mjs", "vehicle-finish.mjs", "vehicle-cn.mjs", "vendor/three.module.js", "vendor/GLTFLoader.js",
             "vendor/BufferGeometryUtils.js", "vendor/THREE-LICENSE.txt",
             "models/*/source.json", "models/*/original/license.txt")
         into("vehicle-3d")

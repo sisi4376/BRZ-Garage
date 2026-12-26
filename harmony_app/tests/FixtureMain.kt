@@ -57,6 +57,18 @@ fun main(args: Array<String>) {
     return
   }
   val gauge = "AA:BB:CC:DD:EE:01"
+  for (limit in listOf(20, 244)) {
+    val upload = TpmsUpload("test", "ZC6", ByteArray(37456) { (it * 37).toByte() })
+    upload.capacity = limit
+    File(root, "android-art-$limit.bin").outputStream().use { stream ->
+      while (!upload.sent) {
+        val packet = upload.next()
+        check(packet.size in 5..limit)
+        stream.write(packet.size)
+        stream.write(packet)
+      }
+    }
+  }
   File(root,"android-layout.bin").writeBytes(GaugeLayout.default.packet())
   val legacy = GaugeLayout.default.copy(pages = listOf(4,5,0,1,3,2,6,8,7))
   File(root,"android-legacy-layout.bin").writeBytes(checkNotNull(legacy.legacyPacket()))

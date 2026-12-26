@@ -3,6 +3,7 @@ package com.brz.gauge.trips
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
+import java.util.zip.CRC32
 
 object TripBleProtocol {
     val INFO_SERVICE: UUID = uuid16(0x1FFA)
@@ -16,6 +17,7 @@ object TripBleProtocol {
     val PAGE_LAYOUT = uuid16(0x0011)
     val GAUGE_SETTINGS: UUID = uuid16(0x0007)
     val GAUGE_SETTINGS_EXT: UUID = uuid16(0x0012)
+    val TPMS_ART: UUID = uuid16(0x0013)
     val BRIGHTNESS_CONTROL: UUID = uuid16(0x0008)
     val VEHICLE_PROFILE_CONTROL: UUID = uuid16(0x0009)
     val ODOMETER_CONFIG: UUID = uuid16(0x000A)
@@ -581,4 +583,28 @@ object TripBleProtocol {
     private fun uuid16(value: Int): UUID = UUID.fromString(
         String.format("0000%04x-0000-1000-8000-00805f9b34fb", value)
     )
+}
+
+/** One acknowledged write at a time. BEGIN is followed by contiguous DATA packets. */
+internal class TpmsUpload(val key: String, model: String, private val pixels: ByteArray) {
+    val body = if (model == "ZC6") 1 else 2
+    val crc = CRC32().apply { update(pixels) }.value.toInt()
+    var capacity = 20
+    var offset = -1
+        private set
+    val sent get() = offset == pixels.size
+    var polls = 0
+    fun next(): ByteArray {
+        val buf = ByteBuffer.allocate(if (offset < 0) 8 else minOf(capacity, pixels.size - offset + 4))
+            .order(ByteOrder.LITTLE_ENDIAN)
+        if (offset < 0) {
+            buf.put(1).put(body.toByte()).putShort(pixels.size.toShort()).putInt(crc)
+            offset = 0
+        } else {
+            buf.put(2).put(body.toByte()).putShort(offset.toShort())
+            buf.put(pixels, offset, buf.remaining())
+            offset += buf.capacity() - 4
+        }
+        return buf.array()
+    }
 }

@@ -720,6 +720,23 @@ static bool export_tpms_frames(void)
         }
         if (readings != 4 || temps != 4) return false;
         if (!write_framebuffer(samples[i].name)) return false;
+        if (i == 0) {
+            LV_IMG_DECLARE(ui_img_tpms_car);
+            LV_IMG_DECLARE(ui_img_tpms_zc6);
+            for (unsigned j = 0; j < lv_obj_get_child_cnt(ui_ScreenPageTpms); ++j) {
+                lv_obj_t *obj = lv_obj_get_child(ui_ScreenPageTpms, j);
+                if (!lv_obj_check_type(obj, &lv_img_class) || lv_img_get_src(obj) != &ui_img_tpms_car) continue;
+                lv_img_set_src(obj, &ui_img_tpms_zc6);
+                lv_refr_now(NULL);
+                if (!write_framebuffer("tpms-zc6.bmp")) return false;
+                lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+                lv_refr_now(NULL);
+                if (!write_framebuffer("tpms-base.bmp")) return false;
+                lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+                lv_img_set_src(obj, &ui_img_tpms_car);
+                break;
+            }
+        }
     }
     sim_ui_handle_gesture("left");
     if (sim_ui_current_page() != SIM_PAGE_NEEDLE) return false;

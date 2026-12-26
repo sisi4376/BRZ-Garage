@@ -10,6 +10,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class TpmsTest(unittest.TestCase):
+    def test_artwork(self):
+        import test_firmware_startup as host
+        host.StartupTest().run_c(
+            (ROOT / "tests/tpms_art_host.c").read_text(encoding="utf-8"),
+            {"esp_heap_caps.h": "", "esp_partition.h": "", "esp_rom_crc.h": "",
+             "media_flash_stubs.h": (ROOT / "tests/media_flash_stubs.h").read_text(encoding="utf-8"),
+             "freertos/semphr.h": """
+typedef void *SemaphoreHandle_t;
+#define xSemaphoreCreateMutex() ((void *)1)
+#define xSemaphoreTake(lock, timeout) ((void)0)
+#define xSemaphoreGive(lock) ((void)0)
+#define vTaskDelete(handle) ((void)0)
+"""})
+
     def test_brz_tpms(self):
         elm = (ROOT / "main/bsp_obd_dsp/elm327_ble_client.c").read_text(encoding="utf-8")
         start = elm.index("static tpms_cache_t s_tpms_cache;")

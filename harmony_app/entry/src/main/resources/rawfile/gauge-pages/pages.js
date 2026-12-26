@@ -141,6 +141,37 @@ function loadAtlas(page) {
   return atlasReady;
 }
 
+// Decode the same indexed pixels that the gauge stores. The base frame
+// comes from LVGL with only the vehicle hidden, retaining all four markers.
+async function drawTpms(request, encoded) {
+  const bytes = atob(encoded);
+  if (bytes.length !== 37456) return;
+  const base = new Image();
+  await new Promise((resolve, reject) => {
+    base.onload = resolve;
+    base.onerror = reject;
+    base.src = "tpms-base.png";
+  });
+  if (drawRequest !== request) return;
+  ctx.drawImage(base, 0, 0);
+  const overlay = document.createElement("canvas");
+  overlay.width = 132;
+  overlay.height = 276;
+  const layer = overlay.getContext("2d");
+  const car = layer.createImageData(132, 276);
+  for (let i = 0; i < 132 * 276; i++) {
+    const color = bytes.charCodeAt(1024 + i) * 4;
+    if (!bytes.charCodeAt(color + 3)) continue;
+    car.data[i * 4] = bytes.charCodeAt(color + 2);
+    car.data[i * 4 + 1] = bytes.charCodeAt(color + 1);
+    car.data[i * 4 + 2] = bytes.charCodeAt(color);
+    car.data[i * 4 + 3] = 255;
+  }
+  layer.putImageData(car, 0, 0);
+  ctx.drawImage(overlay, 167, 95);
+  img.hidden = true;
+  canvas.hidden = false;
+}
 async function draw(id) {
   const request = ++drawRequest;
   $("previewError").hidden = true;
@@ -148,6 +179,14 @@ async function draw(id) {
   img.hidden = !fixed;
   canvas.hidden = fixed;
   if (fixed) {
+    if (id === tpmsPage) {
+      const art = phone?.tpmsArt?.() || "ZD8";
+      img.src = art === "ZC6" ? "page-105-zc6.png" : "page-105.png";
+      if (art.length === 49944) {
+        try { await drawTpms(request, art); } catch { /* keep factory frame */ }
+      }
+      return;
+    }
     const frame = subpage && subpageFrames[id] ? subpageFrames[id] : "page-" + (id === systemPage ? 12 : id);
     img.src = frame + (automatic && id === 4 ? "-at.png" : ".png");
     return;

@@ -21,6 +21,7 @@
 #include "app_obd_dsp/device_identity.h"
 #include "app_obd_dsp/ota_update_ble.h"
 #include "app_obd_dsp/app_event.h"
+#include "app_obd_dsp/tpms_art.h"
 #include "app_obd_dsp/vehicle_profiles.h"
 #include "bsp_obd_dsp/nvs_storage.h"
 #include "bsp_obd_dsp/espnow_link.h"
@@ -179,6 +180,8 @@ enum {
     IDX_INFO_CHAR_VAL_LAYOUT,
     IDX_INFO_CHAR_GAUGE_SETTINGS_EXT,
     IDX_INFO_CHAR_VAL_GAUGE_SETTINGS_EXT,
+    IDX_INFO_CHAR_TPMS_ART,
+    IDX_INFO_CHAR_VAL_TPMS_ART,
     IDX_INFO_NB,
 };
 
@@ -215,6 +218,9 @@ static uint16_t s_char_uuid_gauge_settings = DEVICE_INFO_CHAR_GAUGE_SETTINGS;
 static uint16_t s_handle_gauge_settings;
 static uint16_t s_uuid_layout = 0x0011;
 static uint16_t s_handle_layout;
+static uint16_t s_uuid_tpms_art = 0x0013, s_handle_tpms_art;
+static uint16_t s_mtu_owner = 0xffff, s_art_capacity = 20;
+static uint8_t s_art_value[TPMS_ART_MTU_PAYLOAD];
 static uint8_t s_layout_wire[GAUGE_LAYOUT_WIRE_SIZE];
 static uint8_t s_layout_stage[GAUGE_LAYOUT_WIRE_SIZE];
 static int s_layout_next;
@@ -864,6 +870,14 @@ static const esp_gatts_attr_db_t s_gatt_db_info[IDX_INFO_NB] = {
     {{ESP_GATT_RSP_BY_APP},
      {ESP_UUID_LEN_16, (uint8_t *)&s_char_uuid_gauge_settings_ext, ESP_GATT_PERM_READ,
       sizeof(s_gauge_settings_ext_value), 0, s_gauge_settings_ext_value}},
+    [IDX_INFO_CHAR_TPMS_ART] =
+    {{ESP_GATT_AUTO_RSP},
+     {ESP_UUID_LEN_16, (uint8_t *)&s_attr_uuid_char_declare, ESP_GATT_PERM_READ,
+      1, 1, (uint8_t *)&s_char_prop_read_write}},
+    [IDX_INFO_CHAR_VAL_TPMS_ART] =
+    {{ESP_GATT_RSP_BY_APP},
+     {ESP_UUID_LEN_16, (uint8_t *)&s_uuid_tpms_art, ESP_GATT_PERM_READ | ESP_GATT_PERM_WRITE,
+      sizeof(s_art_value), 0, s_art_value}},
 };
 
 static int32_t read_rpm(bool *valid)
@@ -1261,6 +1275,7 @@ static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble
             s_handle_trip_control = h[IDX_INFO_CHAR_VAL_TRIP_CONTROL];
             s_handle_trip_data = h[IDX_INFO_CHAR_VAL_TRIP_DATA];
             s_handle_vehicle_state = h[IDX_INFO_CHAR_VAL_VEHICLE_STATE];
+            s_handle_tpms_art = h[IDX_INFO_CHAR_VAL_TPMS_ART];
             s_handle_layout = h[IDX_INFO_CHAR_VAL_LAYOUT];
             s_handle_gauge_settings = h[IDX_INFO_CHAR_VAL_GAUGE_SETTINGS];
             s_handle_gauge_settings_ext = h[IDX_INFO_CHAR_VAL_GAUGE_SETTINGS_EXT];
@@ -1298,7 +1313,15 @@ static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble
                  param->connect.conn_id);
         break;
 
+    case ESP_GATTS_MTU_EVT:
+        s_mtu_owner = param->mtu.conn_id;
+        s_art_capacity = param->mtu.mtu > 23 ? param->mtu.mtu - 3 : 20;
+        if (s_art_capacity > TPMS_ART_MTU_PAYLOAD) s_art_capacity = TPMS_ART_MTU_PAYLOAD;
+        break;
+
     case ESP_GATTS_DISCONNECT_EVT:
+        tpms_art_disconnect(param->disconnect.conn_id);
+        if (param->disconnect.conn_id == s_mtu_owner) s_mtu_owner = 0xffff;
         if (param->disconnect.conn_id == s_layout_owner) s_layout_next = 0;
         if (s_connected && param->disconnect.conn_id == s_conn_id) {
             s_connected = false;
@@ -1377,6 +1400,12 @@ static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble
                 esp_ble_gatts_send_response(gatts_if, param->write.conn_id,
                                             param->write.trans_id, status, NULL);
             }
+        } else if (param->write.handle == s_handle_tpms_art) {
+            bool ok = !param->write.is_prep && !param->write.offset &&
+                      tpms_art_write(param->write.conn_id, param->write.value, param->write.len);
+            if (param->write.need_rsp)
+                esp_ble_gatts_send_response(gatts_if, param->write.conn_id, param->write.trans_id,
+                                            ok ? ESP_GATT_OK : ESP_GATT_INVALID_PDU, NULL);
         } else if (param->write.handle == s_handle_layout) {
             esp_gatt_status_t status = ESP_GATT_INVALID_PDU;
             const uint8_t *b = param->write.value;
@@ -1572,6 +1601,7 @@ static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble
             param->read.handle == s_handle_custom_trip_control ||
             param->read.handle == s_handle_time_sync ||
             param->read.handle == s_handle_vehicle_state ||
+            param->read.handle == s_handle_tpms_art ||
             param->read.handle == s_handle_layout ||
             param->read.handle == s_handle_gauge_settings ||
             param->read.handle == s_handle_gauge_settings_ext ||
@@ -1614,6 +1644,10 @@ static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble
                 if (param->read.offset == 0) build_vehicle_state_wire();
                 source = s_vehicle_state_value;
                 source_len = sizeof(s_vehicle_state_value);
+            } else if (param->read.handle == s_handle_tpms_art) {
+                tpms_art_status(s_art_value, param->read.conn_id == s_mtu_owner ? s_art_capacity : 20);
+                source = s_art_value;
+                source_len = 10;
             } else if (param->read.handle == s_handle_layout) {
                 if (param->read.offset == 0) {
                     nvs_user_cfg_t cfg = *nvs_cfg_get();

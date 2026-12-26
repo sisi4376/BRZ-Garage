@@ -4,7 +4,17 @@ import { GaugeLayout, FACTORY_LAYOUT } from '../core/GaugeLayout';
 import { GaugeSettings } from '../core/Gauge';
 import { repository } from '../platform/Repository';
 
+import { currentArtworkKey, readArtwork } from '../platform/TpmsCache';
+import { findVehicleProfile } from '../core/VehicleProfile';
+
 class GaugePhone {
+  context?: common.Context;
+  tpmsArt(): string {
+    const model = findVehicleProfile(repository.selectedProfile())?.body ?? 'ZD8';
+    if (!this.context) return model;
+    try { return readArtwork(this.context, model, currentArtworkKey(this.context, model)) || model; }
+    catch (_) { return model; }
+  }
   device: string = '';
   automatic: boolean = false;
   settings: () => GaugeSettings | null = () => null;
@@ -75,6 +85,7 @@ export struct GaugePages {
   private host: GaugePhone = new GaugePhone();
   private controller: webview.WebviewController = new webview.WebviewController();
   aboutToAppear(): void {
+    this.host.context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     this.host.device = this.device;
     this.host.automatic = this.automatic;
     this.host.settings = this.settings;
@@ -101,7 +112,7 @@ export struct GaugePages {
   build() {
     Web({src:'https://brz.local/gauge-pages/index.html', controller:this.controller})
       .width('100%').height('100%').javaScriptAccess(true).fileAccess(false).domStorageAccess(false)
-      .javaScriptProxy({object:this.host,name:'GaugePhone',methodList:['isAutomatic','initial','status','boot','bootStatus','setBoot','save','back'],controller:this.controller})
+      .javaScriptProxy({object:this.host,name:'GaugePhone',methodList:['tpmsArt','isAutomatic','initial','status','boot','bootStatus','setBoot','save','back'],controller:this.controller})
       .onInterceptRequest((event) => this.intercept(event.request.getRequestUrl()))
       .onLoadIntercept((event) => event.data.getRequestUrl() !== 'https://brz.local/gauge-pages/index.html')
   }

@@ -42,6 +42,7 @@
 #include "bsp_obd_dsp/espnow_link.h"
 #include "bsp_obd_dsp/racechrono_ble_diy.h"
 #include "app_obd_dsp/boot_media_mount.h"
+#include "app_obd_dsp/tpms_art.h"
 #include "app_obd_dsp/boot_overlay_store.h"
 #include "bsp_obd_dsp/rs485_brake_temp.h"
 #include "bsp_obd_dsp/ads1115_oil_pressure.h"
@@ -382,6 +383,7 @@ static void lvgl_port_task(void *arg)
     // discovery nor sensor startup depends on a media read or frame.
     xTaskNotifyGive(startup->main_task);
     boot_overlay_store_init();
+    tpms_art_init();
     ui_ext_init();
     lvgl_unlock();
     ESP_LOGI(TAG, "Display and UI initialized");
