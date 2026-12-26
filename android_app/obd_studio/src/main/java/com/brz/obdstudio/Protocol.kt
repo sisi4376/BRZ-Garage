@@ -62,6 +62,30 @@ object EnhancedProbes {
         "7A2" to "221000 221020 221040 221060 221080 2210A0 2210C0 2210E0 221100 221120 221140 2211C0 221200 221220 221240 221280 2212E0 221300 221320 221340".split(" "),
         "7A3" to "221000 2210C0 221100".split(" "),
     )
+    // Only interpret the BRZ 7A2 pages we actually requested. A page never suppresses a fixed probe.
+    fun bitmapRequests(replies: Map<String, String>): List<DiagnosticRequest> {
+        val existing = requests.filter { it.header == "7A2" }.mapTo(mutableSetOf()) { it.command }
+        return buildList {
+            for (page in pages.getValue("7A2")) {
+                val reply = replies[page] ?: continue
+                val prefix = "62" + page.drop(2)
+                val frame = body(reply, page).lineSequence()
+                    .map { it.filterNot(Char::isWhitespace).uppercase() }
+                    .filter { it.isNotEmpty() }.distinct().singleOrNull() ?: continue
+                if (!frame.startsWith(prefix) || frame.length != prefix.length + 8) continue
+                val mask = frame.drop(prefix.length)
+                if (!mask.all { it in "0123456789ABCDEF" }) continue
+                val bits = mask.toLong(16)
+                val base = page.drop(2).toInt(16)
+                // Bit 0 is a continuation flag, not a measurement DID.
+                for (offset in 1..31) {
+                    if (bits and (1L shl (32 - offset)) == 0L) continue
+                    val command = "22%04X".format(base + offset)
+                    if (existing.add(command)) add(DiagnosticRequest("7A2", "7AA", command))
+                }
+            }
+        }
+    }
     fun respondingEcus(response: String): List<String> {
         val frame = Regex("(7E[89A-F])064100[0-9A-F]{8}([0-9A-F]{2})?")
         return response.replace(">", "").lines().mapNotNull { line ->

@@ -260,8 +260,13 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
         setting("ATH0")
         return ids
     }
-    private fun probeModules(ids:List<String>,interval:Long,forester:Boolean):List<DiagnosticRequest>{
+    private data class ModuleProbe(
+        val valid: List<DiagnosticRequest>,
+        val supplemental: List<DiagnosticRequest>
+    )
+    private fun probeModules(ids:List<String>,interval:Long,forester:Boolean):ModuleProbe{
         val valid=mutableListOf<DiagnosticRequest>()
+        val pages7a2 = mutableMapOf<String, String>()
         val targets=if(forester) listOf("7E1","7E6","7E7","7E2","7E3","7E4","7E5")
         else (listOf("7E1")+ids.filter{it!="7E8"}.map{"%03X".format(it.toInt(16)-8)}).distinct()
         for((moduleIndex,tx) in targets.withIndex()){
@@ -294,12 +299,13 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
             }
             selectModule(DiagnosticRequest(tx,"%03X".format(tx.toInt(16)+8),commands.first()))
             for(command in commands){
-                query(command,"snapshot")
+                val response = query(command,"snapshot")
+                if (!forester && tx == "7A2") pages7a2[command] = response
                 Thread.sleep(interval)
             }
         }
         journal.emit("ecu_probe_end",mapOf("targets" to org.json.JSONArray(targets),"valid" to org.json.JSONArray(valid.map{json(it.fields())})))
-        return valid
+        return ModuleProbe(valid, EnhancedProbes.bitmapRequests(pages7a2))
     }
     fun run(mode: String,extra: List<String>,duration: Double,interval: Long,probeAllStandardPids:Boolean=false,onPollingStarted: ()->Unit = {}){
         val gauge=Modes.gauge(mode)
@@ -337,8 +343,13 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
                 val found = if (forester) {
                     val enhanced = probeEnhanced(interval, EnhancedProbes.foresterRequests)
                     val modules = probeModules(ids,interval,true)
-                    standard + modules + enhanced.filterNot { it.header=="753" && it.command=="221028" }
-                } else standard + probeModules(ids,interval,false) + probeEnhanced(interval,EnhancedProbes.requests)
+                    standard + modules.valid + enhanced.filterNot { it.header=="753" && it.command=="221028" }
+                } else {
+                    val modules = probeModules(ids, interval, false)
+                    val fixed = probeEnhanced(interval, EnhancedProbes.requests)
+                    val supplemental = probeEnhanced(interval, modules.supplemental, bitmap = true)
+                    standard + modules.valid + fixed + supplemental
+                }
                 found
                     .distinctBy{it.header to it.command}
                     .sortedWith(compareBy({it.header!="7E0"},{it.header=="750"},{it.header}))
@@ -367,24 +378,29 @@ class BleCapture(val context: Context,val journal: Journal,val cancelled: ()->Bo
             }
         }
     }
-    private fun probeEnhanced(interval:Long,candidates:List<DiagnosticRequest>):List<DiagnosticRequest>{
+    private fun probeEnhanced(interval:Long,candidates:List<DiagnosticRequest>,bitmap:Boolean=false):List<DiagnosticRequest>{
         val valid=mutableListOf<DiagnosticRequest>()
-        journal.emit("enhanced_probe_start",mapOf("total" to candidates.size))
-        StudioState.message("正在探测多模块增强数据 · 0/${candidates.size}")
-        val skipped=unavailable
+        val phase = if (bitmap) "bitmap_probe" else "enhanced_probe"
+        val label = if (bitmap) "7A2 位图补读" else "增强探测"
+        val start = mutableMapOf<String, Any>("total" to candidates.size)
+        if (bitmap) {
+            start["header"] = "7A2"
+            start["commands"] = org.json.JSONArray(candidates.map { it.command })
+        }
+        journal.emit("${phase}_start", start)
+        if (candidates.isNotEmpty()) StudioState.message("$label · 0/${candidates.size}")
         candidates.forEachIndexed{index,request->
             check()
-            if(request.header in skipped)return@forEachIndexed
-            if(!selectModule(request,optional=request.header=="750")){
-                skipped.add(request.header)
-                return@forEachIndexed
-            }
-            if(hasEnhancedData(request,query(request.command,"enhanced_probe")))valid.add(request)
-            journal.emit("enhanced_probe_progress",mapOf("tested" to index+1,"total" to candidates.size,"valid_count" to valid.size,"header" to request.header,"command" to request.command))
-            StudioState.message("增强探测 ${index+1}/${candidates.size} · ${request.header} / ${request.command} · 有效 ${valid.size} 项")
+            if(request.header in unavailable)return@forEachIndexed
+            if(!selectModule(request,optional=request.header=="750"))return@forEachIndexed
+            if(hasEnhancedData(request,query(request.command,phase)))valid.add(request)
+            journal.emit("${phase}_progress",mapOf("tested" to index+1,"total" to candidates.size,"valid_count" to valid.size,"header" to request.header,"command" to request.command))
+            StudioState.message("$label ${index+1}/${candidates.size} · ${request.header} / ${request.command} · 有效 ${valid.size} 项")
             Thread.sleep(interval)
         }
-        journal.emit("enhanced_probe_end",mapOf("tested" to candidates.count{it.header !in skipped},"skipped" to org.json.JSONArray(skipped),"valid" to org.json.JSONArray(valid.map{json(it.fields())})))
+        val skipped = unavailable.intersect(candidates.map { it.header }.toSet())
+        journal.emit("${phase}_end",mapOf("tested" to candidates.count{it.header !in skipped},"skipped" to org.json.JSONArray(skipped),"valid" to org.json.JSONArray(valid.map{json(it.fields())})))
+        if (bitmap) StudioState.message("7A2 位图补读完成 · 共 ${candidates.size} 项，${valid.size} 项加入轮询")
         return valid
     }
     private fun probeStandardPids(interval: Long, forester: Boolean): List<String> {

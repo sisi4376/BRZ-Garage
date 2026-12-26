@@ -94,7 +94,7 @@ class StudioActivity:Activity(){
                     val help=text("")
                     fun explain(i:Int){
                         help.text=if(Modes.quickIds[i]==Modes.FORESTER) "$forestHelp 一键录制 10 分钟。"
-                            else "一键流程：7DF 发现与多模块探测 → 采集有效项目 10 分钟 → 车型轮询 5 分钟。每段保存 JSONL 和摘要，探测不占用采集时间。"
+                            else "多模块探测和 7A2 位图自动补读 → 采集有效项目 10 分钟 → 车型轮询 5 分钟。每段保存 JSONL 和摘要，探测不占用采集时间。"
                     }
                     explain(vehicleIndex)
                     spinner("车型",Modes.quickIds.map{Modes.labels[Modes.ids.indexOf(it)].substringBefore(" ·")},vehicleIndex){
@@ -110,7 +110,7 @@ class StudioActivity:Activity(){
                 fun updateScope(i:Int){
                     val forest=Modes.ids[i]==Modes.FORESTER
                     help.text=if(forest)"$forestHelp 固定清单，不插入额外命令。"
-                        else "普通全量通过 7DF 发现模块，逐项查询 7E0，读取诊断快照并探测 127 条增强候选。"
+                        else "普通全量通过 7DF 发现模块，逐项查询 7E0，读取诊断快照，探测 127 条增强候选后自动补读 7A2 位图新增项目。"
                     extraField?.isEnabled=!forest
                 }
                 spinner("采集范围",Modes.labels,modeIndex){

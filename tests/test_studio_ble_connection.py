@@ -39,6 +39,7 @@ class StudioBleConnectionTest(unittest.TestCase):
             self.assertCountEqual(standard,[(f'7E{n}',f'01{pid:02X}') for n in range(8) for pid in range(256)])
             enhanced=pairs(r for r in rows if r['kind']=='reply' and r['phase']=='enhanced_probe')
             self.assertEqual(len(enhanced),197)
+            self.assertFalse(any(r.get('phase')=='bitmap_probe' or r['kind'].startswith('bitmap_probe_') for r in rows))
             self.assertEqual(len(set(enhanced)),197)
             self.assertEqual([sum(h==addr for h,c in enhanced) for addr in ['7A2','7A3','7E6','7E7','750']],[89,17,14,12,6])
             self.assertEqual(sum(r.get('phase')=='snapshot' for r in rows if r['kind']=='reply'),134)
@@ -119,6 +120,37 @@ class StudioBleConnectionTest(unittest.TestCase):
             plan=next(r for r in rows if r['kind']=='poll_plan')
             self.assertEqual([(r['header'],r['command']) for r in plan['requests']],[('7A2','22122F')])
             self.assertTrue(any(r['kind']=='reply' and r['phase']=='poll' and r['header']=='7A2' for r in rows))
+            rows=[json.loads(s) for s in (folder/'bitmap-brz.jsonl').read_text(encoding='utf-8').splitlines()]
+            replies=[r for r in rows if r['kind']=='reply']
+            fixed=[r for r in replies if r['phase']=='enhanced_probe']
+            self.assertEqual(len(fixed),127)
+            pages=[r for r in replies if r['phase']=='snapshot' and r['header']=='7A2']
+            self.assertEqual(len(pages),20)
+            declared=set()
+            for page in pages:
+                mask=bytes.fromhex(page['hex']).decode().split()[2]
+                for offset,bit in enumerate(f'{int(mask,16):032b}'[:-1],1):
+                    if bit=='1':
+                        declared.add(f"22{int(page['command'][2:],16)+offset:04X}")
+            self.assertEqual(len(declared),150)
+            expected=sorted(declared-{r['command'] for r in fixed if r['header']=='7A2'})
+            self.assertEqual(len(expected),114)
+            self.assertEqual(next(r for r in rows if r['kind']=='bitmap_probe_start')['commands'],expected)
+            extra=[r for r in replies if r['phase']=='bitmap_probe']
+            self.assertEqual([r['command'] for r in extra],expected)
+            self.assertTrue(all(r['header']=='7A2' and r['response_filter']=='7AA' and r['complete'] for r in extra))
+            self.assertEqual(extra[2]['hex'], b'7F 22 31\r>'.hex())
+            self.assertEqual(extra[5]['hex'], b'NO DATA\r>'.hex())
+            result=next(r for r in rows if r['kind']=='bitmap_probe_end')
+            self.assertEqual(result['tested'],114)
+            self.assertEqual(pairs(result['valid']),[('7A2',c) for c in ('221001','22122E','22133F')])
+            plan=next(r for r in rows if r['kind']=='poll_plan')
+            self.assertEqual(pairs(plan['requests']),[('7E0','010C'),('7A2','22122F')]+pairs(result['valid']))
+            self.assertEqual(set(pairs(r for r in replies if r['phase']=='poll')),set(pairs(plan['requests'])))
+            self.assertEqual(next(r for r in rows if r['kind']=='probe_summary')['by_header']['7A2'],193)
+            rows=[json.loads(s) for s in (folder/'bitmap-manual.jsonl').read_text(encoding='utf-8').splitlines()]
+            self.assertEqual(next(r for r in rows if r['kind']=='bitmap_probe_start')['commands'],['22122E'])
+            self.assertEqual(next(r for r in rows if r['kind']=='poll_plan')['commands'],['22122E'])
             for name in ('enhanced-timeout','enhanced-cancel'):
                 rows=[json.loads(s) for s in (folder/(name+'.jsonl')).read_text(encoding='utf-8').splitlines()]
                 self.assertFalse(any(r['kind'] in ('enhanced_probe_end','poll_plan') for r in rows))

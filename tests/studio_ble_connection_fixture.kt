@@ -285,10 +285,85 @@ fun main(args:Array<String>){
             capture.connect(FakeBle.target.address);capture.run("all",emptyList(),0.03,0)
         }
     };checks++
-    // No ECU advertises any bitmap. The Forester profile still probes all addresses.
+    // Only generate reads for a matching four-byte 7A2 page. Bit zero just announces the next page.
+    check(EnhancedProbes.bitmapRequests(mapOf(
+        "221000" to "62 10 20 FF FF FF FF\r>",
+        "221020" to "62 10 20 FF FF FF\r>",
+        "221040" to "62 10 40 FF FF FF FF 00\r>",
+        "221060" to "62 10 60 00 00 00 01\r>",
+        "221080" to "62 10 80 80 00 00 00\r62 10 80 00 00 00 02\r>",
+        "2210A0" to "62 10 A0 08 00 00 00\r>", // 10A5 already has a stricter two-byte definition
+        "2210C0" to "62 10 C0 Z0 00 00 02\r>",
+        "22F100" to "62 F1 00 FF FF FF FF\r>"
+    )).isEmpty())
+    check(EnhancedProbes.bitmapRequests(mapOf("221000" to
+        "22 10 00\r62 10 00 80 00 00 03\r62 10 00 80 00 00 03\r>"))
+        .map { it.command } == listOf("221001","22101F"))
+    checks++
+    // ZD8 support masks only. The single-DID responses below are synthetic.
+    val bitmapPages = """
+        1000 FFC1000D
+        1020 50000019
+        1040 00000001
+        1060 A0000001
+        1080 01800001
+        10A0 0C245FD5
+        10C0 80300007
+        10E0 281FB801
+        1100 003C1001
+        1120 80001201
+        1140 00000001
+        11C0 1D557EC5
+        1200 00000001
+        1220 0006F001
+        1240 00400001
+        1280 0FFFEE21
+        12E0 000BF781
+        1300 01981E79
+        1320 FFFFE0DF
+        1340 00000001
+    """.trimIndent().lines().associate { line ->
+        val (page, mask) = line.split(" ")
+        "7A2/22$page" to "62 $page $mask\r>"
+    }
+    FakeBle.reset(); StudioState.reset("all"); FakeBle.strictRouting = true
+    FakeBle.mode01Replies = mapOf("010C" to "41 0C 00 00\r>")
+    FakeBle.moduleReplies = bitmapPages + mapOf(
+        "7A2/2210A5" to "62 10 A5 80\r>", // short fixed candidate must not be relaxed
+        "7A2/22122F" to "62 12 2F 00\r>",
+        "7A2/221001" to "62 10 01 00\r>",
+        "7A2/221002" to "62 10 01 FF\r>", // mismatched echo
+        "7A2/221003" to "7F 22 31\r>",
+        "7A2/221004" to "62 10 04\r>", // no payload
+        "7A2/221005" to "008\r0: 62 10 05 11 22 33\r>", // missing continuation
+        "7A2/22122E" to "008\r0: 62 12 2E 11 22 33\r1: 44 55\r>",
+        "7A2/22133F" to "62 13 3F 12 34\r>"
+    )
+    Journal(File(dir,"bitmap-brz.jsonl"),"all",FakeBle.target.address).use { journal ->
+        BleCapture(Context(),journal){false}.use { capture ->
+            capture.connect(FakeBle.target.address)
+            capture.run("all", emptyList(), 0.2, 0, probeAllStandardPids = true) {
+                check(FakeBle.routed.count { it.startsWith("7A2/") } == 20 + 59 + 114)
+            }
+        }
+    }
+    check(loadTape(File(dir,"bitmap-brz.jsonl")).samples.containsKey("7A2/22122E"))
+    checks++
+    FakeBle.reset(); StudioState.reset("all"); FakeBle.strictRouting = true
+    FakeBle.mode01Replies = emptyMap()
+    FakeBle.moduleReplies = mapOf("7A2/221220" to "62 12 20 00 06 F0 01\r>",
+        "7A2/22122E" to "62 12 2E FF\r>")
+    Journal(File(dir,"bitmap-manual.jsonl"),"all",FakeBle.target.address).use { journal ->
+        BleCapture(Context(),journal){false}.use { capture ->
+            capture.connect(FakeBle.target.address)
+            capture.run("all", emptyList(), 0.03, 0)
+        }
+    };checks++
+    // Forester must ignore even a valid 7A2 page and retain its fixed candidate list.
     FakeBle.reset();StudioState.reset("forester");FakeBle.strictRouting=true
     FakeBle.mode01Replies=mapOf("010D" to "41 0D 10\r>")
     FakeBle.moduleReplies=mapOf(
+        "7A2/221220" to "62 12 20 00 06 F0 01\r>",
         "7E1/010D" to "41 0D 11\r>",
         "7E5/01FF" to "41 FF 00\r>",
         "7E2/019D" to "41 9D 00 01\r>", // incomplete fuel rate
