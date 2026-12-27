@@ -2,8 +2,7 @@
   <a name="brz-garage" href="#仪表界面预览" title="查看仪表界面预览">
     <picture>
       <source media="(max-width: 640px)" srcset="docs/images/brz-garage-mobile.webp">
-      <source media="(prefers-color-scheme: dark)" srcset="docs/images/brz-garage-dark.webp">
-      <img src="docs/images/brz-garage.webp" alt="BRZ Garage 开源 OBD 仪表 · 自定义表盘 · 行程记录 · 手机同步" width="100%">
+      <img src="docs/images/brz-garage.webp" alt="BRZ Garage" width="100%">
     </picture>
   </a>
 </h1>
