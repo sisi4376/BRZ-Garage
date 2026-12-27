@@ -1,6 +1,12 @@
-# BRZ Garage
-
-[![暮色山路上的蓝色 BRZ ZD8 和圆形转速表，点击查看仪表界面预览](docs/images/brz-garage.webp)](#仪表界面预览)
+<h1>
+  <a name="brz-garage" href="#仪表界面预览" title="查看仪表界面预览">
+    <picture>
+      <source media="(max-width: 640px)" srcset="docs/images/brz-garage-mobile.webp">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/brz-garage-dark.webp">
+      <img src="docs/images/brz-garage.webp" alt="BRZ Garage 开源 OBD 仪表 · 自定义表盘 · 行程记录 · 手机同步" width="100%">
+    </picture>
+  </a>
+</h1>
 
 **为 Subaru BRZ ZD8 / ZC6 打造的 ESP32-S3 圆形 OBD 仪表**
 
