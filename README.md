@@ -1,11 +1,13 @@
-<h1>
-  <a name="brz-garage" href="#仪表界面预览" title="查看仪表界面预览">
+<p align="center">
+  <a href="#仪表界面预览" title="查看仪表界面预览">
     <picture>
       <source media="(max-width: 640px)" srcset="docs/images/brz-garage-mobile.webp">
       <img src="docs/images/brz-garage.webp" alt="BRZ Garage" width="100%">
     </picture>
   </a>
-</h1>
+</p>
+
+# BRZ Garage
 
 **为 Subaru BRZ ZD8 / ZC6 打造的 ESP32-S3 圆形 OBD 仪表**
 
