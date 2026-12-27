@@ -4,7 +4,6 @@
 
 [![ESP-IDF](https://img.shields.io/badge/ESP--IDF-5.5%2B-E7352C)](https://docs.espressif.com/projects/esp-idf/)
 [![公测固件](https://img.shields.io/badge/Firmware-4.1.8--beta.1-00C853)](https://github.com/sisi4376/BRZ-Garage/releases/tag/v4.7.2-cn.1)
-[![仪表源码](https://img.shields.io/badge/Source-4.1.9--beta.4-007ACC)](firmware/)
 [![Android](https://img.shields.io/badge/BRZ_Garage-4.7.2--cn.1-3DDC84)](https://github.com/sisi4376/BRZ-Garage/releases/tag/v4.7.2-cn.1)
 [![Status](https://img.shields.io/badge/Status-Public_Beta-orange)](#beta-公测版说明)
 [![License](https://img.shields.io/badge/License-GPLv3-blue)](LICENSE)
@@ -20,12 +19,11 @@
 
 ## Beta 公测版说明
 
-**第一次安装**请先用 [Windows 一键烧录包 r4](#windows-一键烧录免安装开发环境) 给新板烧录，再[安装 BRZ Garage](#2-安装-brz-garage) 并绑定仪表。已在使用 **4.1.8-beta.1** 的车友无需为本次公测重刷仪表。公测版和当前源码版都只支持单表，使用多表联动的车友请保留原固件。
+**第一次安装**请先用 [Windows 一键烧录包 r4](#windows-一键烧录免安装开发环境) 给新板烧录，再[安装 BRZ Garage](#2-安装-brz-garage) 并绑定仪表。已在使用 **4.1.8-beta.1** 的车友无需为本次公测重刷仪表。公测固件只支持单表，使用多表联动的车友请保留原固件。
 
 | 版本 | 仪表固件 | 配套手机端 | 使用说明 |
 |---|---|---|---|
 | [Beta 公测版](https://github.com/sisi4376/BRZ-Garage/releases/tag/v4.7.2-cn.1) | **4.1.8-beta.1** | Android **4.7.2-cn.1（228）**、[鸿蒙 0.6.25 源码](https://github.com/sisi4376/BRZ-Garage/tree/v4.7.2-cn.1/harmony_app) | 公开 APK 与 Windows 烧录包内置同一版固件。支持自定义表盘、开机动画和 GPS 经纬度显示。 |
-| [当前仪表源码](firmware/) | **4.1.9-beta.4** | [Android 4.7.3（244）源码](https://github.com/sisi4376/BRZ-Garage/tree/b0139280c19a4f1631fd81b21a9ca52406893dee/android_app)、[鸿蒙 0.6.26（626）源码](https://github.com/sisi4376/BRZ-Garage/blob/b0139280c19a4f1631fd81b21a9ca52406893dee/harmony_app/README.md) | 新增可选的[胎压胎温试验页](#胎压胎温试验功能)，新装默认隐藏。公开安装包暂不包含此功能。 |
 
 鸿蒙原生版暂无公开 HAP。Android 和鸿蒙可通过 v8 数据包迁移。向旧版 Android 4.6.8 迁移时请在鸿蒙端导出 v7 兼容包。
 
@@ -34,9 +32,9 @@
 >
 > 使用前请特别注意：
 >
-> ❗ **6MT** 根据转速和车速推算挡位。**6AT** 目前只测试基础数据，转速页不显示挡位。
+> ❗ **6MT** 根据转速和车速推算挡位。**6AT** 的转速页不显示挡位。
 >
-> ❗ 目前仅 **ZD8 6MT** 完成实车适配。ZD8 6AT、ZC6 6MT / 6AT 和所有车型的胎压胎温读数仍待实车验证。
+> ❗ 目前仅 **ZD8 6MT** 完成实车适配。ZD8 6AT、ZC6 6MT / 6AT 仍待实车验证。
 >
 > ❗ 仪表断电后需由手机或 GNSS 重新授时，使用前请检查 TIME 状态；
 >
@@ -75,9 +73,9 @@ BRZ Garage 是独立的社区开源项目，与 Subaru Corporation、上游项�
 
 想先看看圆屏效果，可以试试 [Windows 原生 LVGL 模拟器](simulator/README.md)。自行搭建仪表时，可查阅[硬件与支架](https://github.com/sisi4376/BRZ-Garage/blob/bcd17ba1dd2252b180b2cc7547d7c1166b155679/hardware/README.md)、[外设接线](docs/hardware/README.md)和[仪表与手机通信协议](PROTOCOL.md)。
 
-<img src="https://raw.githubusercontent.com/sisi4376/BRZ-Garage/b72c1e96e83149d7be9fb31920b621be562bf6f5/docs/images/Concept_image_2.png" width="50%">
+<img src="docs/images/Concept_image_2.png" alt="BRZ Garage 早期概念图" width="50%">
 
-(概念图由AI生成)
+（早期概念图由 AI 生成。当前界面见[仪表预览](#仪表界面预览)，车型支持情况请以[兼容性表](#先确认你的设备能用)为准。）
 
 
 <details>
@@ -139,7 +137,7 @@ flowchart LR
 | 项目 | 当前要求 | 支持状态 |
 |---|---|---|
 | 车辆 | Subaru BRZ ZD8 6MT | ✅ 已完成实车适配 |
-| 车辆 | Subaru BRZ ZC6 6MT / 6AT、ZD8 6AT | 🧪 已接入，等待实车验证 |
+| 车辆 | Subaru BRZ ZC6 6MT / 6AT、ZD8 6AT | ⚠️ 提供车型配置，尚未完成实车验证 |
 | 仪表开发板 | Waveshare ESP32-S3-Touch-AMOLED-1.75-G（推荐）/ 1.75-B（兼容）/ 1.75（兼容）（**如需为未来 GPS 扩展预留硬件，请购买 1.75-G 版本**），466×466，16 MB Flash，8 MB PSRAM | ✅ 支持 |
 | OBD 适配器 | 支持 BLE 的 ELM327 兼容设备 | ✅ 支持，品质会影响稳定性 |
 | 手机 | Android 8.0 或更高版本 | ✅ 提供 APK，鸿蒙原生版另提供源码 |
@@ -149,29 +147,29 @@ flowchart LR
 
 ## 仪表界面预览
 
-| 挡位与转速 | 关键温度 | 油耗信息 |
+| 挡位与转速 | 车速 | 高转速提醒 |
 |:---:|:---:|:---:|
-| ![挡位与转速页面](docs/images/gauge-gear.png) | ![温度页面](docs/images/gauge-temp.png) | ![油耗页面](docs/images/gauge-fuel.png) |
-| 转速提醒、挡位推算（仅为模拟示意，挡位关系有误） | 水温、进气温、机油温 | 瞬时、本次与累计油耗 |
-| **行程总览** | **历史行程** | **转速提醒** |
-| ![行程总览页面](docs/images/gauge-trip.png) | ![历史行程页面](docs/images/gauge-history.png) | ![高转速提醒页面](docs/images/gauge-rpm.png) |
-| 里程、时间、累计燃油 | 本地保存，断点同步到手机 | 阈值与动画效果预览（实车闪烁提醒仍在优化） |
-| **指针表盘** | **趋势图** | **胎压胎温（试验）** |
-| ![水温指针表盘](docs/images/gauge-needle.png) | ![转速趋势图](docs/images/gauge-chart.png) | ![ZD8 四轮胎压与胎温](docs/images/gauge-tpms-zd8.png) |
-| 可选择要观察的读数 | 回看最近约 30 秒的变化 | 4.1.9-beta.4 可选，轮位与读数待实车验证 |
+| ![6MT 挡位与转速](docs/images/gauge-gear.png) | ![车速表盘](docs/images/gauge-speed.png) | ![高转速红色提醒](docs/images/gauge-rpm.png) |
+| 当前转速、推算挡位与降挡转速标记 | 数字与圆弧同步显示车速 | 进入红区时，转速数字和圆弧变红 |
+| **关键温度** | **指针表盘** | **趋势图** |
+| ![三槽位温度表盘](docs/images/gauge-temp.png) | ![水温指针表盘](docs/images/gauge-needle.png) | ![转速趋势图](docs/images/gauge-chart.png) |
+| 水温、进气温、机油温 | 同时查看指针和数值 | 回看最近约 30 秒的变化 |
+| **五槽位信息** | **油耗信息** | **历史行程** |
+| ![五槽位信息及 GPS 经纬度](docs/images/gauge-info.png) | ![瞬时与平均油耗](docs/images/gauge-fuel.png) | ![历史行程列表](docs/images/gauge-history.png) |
+| 自选读数，底格可显示 GPS 经纬度 | 瞬时、本次与累计平均油耗 | 上下翻页查看时长、里程与平均油耗 |
 
-> 上图由项目自己的 [LVGL 模拟器](simulator/README.md) 渲染，使用的页面代码和字体资源与固件相同。数值为演示数据。
+> 上图由项目的 [LVGL 模拟器](simulator/README.md) 使用仪表页面代码和字体渲染，分辨率为 466×466。读数、定位和连接状态均为演示数据。
 
 ## App 界面预览（部分展示）
 
 | 车辆首页 | 当前驾驶 | 驾驶足迹 |
 |:---:|:---:|:---:|
-| ![BRZ Garage 车辆首页预览](https://raw.githubusercontent.com/sisi4376/BRZ-Garage/b72c1e96e83149d7be9fb31920b621be562bf6f5/docs/images/app-home-preview.jpg) | ![BRZ Garage 当前驾驶预览](https://raw.githubusercontent.com/sisi4376/BRZ-Garage/b72c1e96e83149d7be9fb31920b621be562bf6f5/docs/images/app-current-drive-preview.jpg) | ![BRZ Garage 驾驶足迹预览](https://raw.githubusercontent.com/sisi4376/BRZ-Garage/b72c1e96e83149d7be9fb31920b621be562bf6f5/docs/images/app-trips-preview.jpg) |
+| ![BRZ Garage 车辆首页预览](docs/images/app-home-preview.jpg) | ![BRZ Garage 当前驾驶预览](docs/images/app-current-drive-preview.jpg) | ![BRZ Garage 驾驶足迹预览](docs/images/app-trips-preview.jpg) |
 | 主页：里程与续航 | 主页：当前行程 | 历史行程 |
 
 | 驾驶详情 | 全能记账 | 设置 |
 |:---:|:---:|:---:|
-| ![BRZ Garage 驾驶详情预览](https://raw.githubusercontent.com/sisi4376/BRZ-Garage/b72c1e96e83149d7be9fb31920b621be562bf6f5/docs/images/app-trip-detail-preview.jpg) | ![BRZ Garage 全能记账预览](https://raw.githubusercontent.com/sisi4376/BRZ-Garage/b72c1e96e83149d7be9fb31920b621be562bf6f5/docs/images/app-oil-preview.jpg) | ![BRZ Garage 设置页面预览](https://raw.githubusercontent.com/sisi4376/BRZ-Garage/b72c1e96e83149d7be9fb31920b621be562bf6f5/docs/images/app-settings-preview.jpg) |
+| ![BRZ Garage 驾驶详情预览](docs/images/app-trip-detail-preview.jpg) | ![BRZ Garage 全能记账预览](docs/images/app-oil-preview.jpg) | ![BRZ Garage 设置页面预览](docs/images/app-settings-preview.jpg) |
 | 历史行程详情 | 全能记账 | 车辆、仪表与 OTA 管理 |
 
 > App 预览使用演示车辆与行程数据。不同版本的设置入口和实际布局有所差异，绑定步骤见[连接车辆](#3-连接车辆)。
@@ -182,24 +180,23 @@ flowchart LR
 |---|---|
 | 🏎️ **实时驾驶仪表** | 左右滑动即可查看转速、车速、水温、进气温、机油温、发动机负荷、节气门、电压和点火提前角。具体读数取决于车辆与适配器。BRZ 的机油压力读数需要另接传感器。 |
 | 📈 **趋势图** | 每秒记录一次已有读数，保留最近约 30 秒的变化。切到其他表盘时仍会记录，切回来就能接着看。最新值在最右侧，缺失时段留空。 |
-| 🛞 **胎压胎温（试验）** | 仪表源码 4.1.9-beta.4 可按轮位显示胎压和胎温，并从配套 App 同步车身俯视图。需要手动添加表盘，详见[启用方法与限制](#胎压胎温试验功能)。 |
 | 🛰️ **GNSS 授时与 GPS 显示** | 1.75-G 可用板载模块，1.75 / 1.75-B 可[外接模块](docs/hardware/README.md)。三槽位任意一格或五槽位底格可选 GPS，经纬度同一行显示，保留两位小数。无模块、定位失效或超过 5 秒未更新时显示 `--`。 |
-| 🚘 **3D 车辆** | 在 App 的「3D 车辆」中选择中规外观、车漆与外饰。ZD8 可选锋芒限量版或自选外观，ZC6 可选六种中规外观。左右滑动切换八个环绕视角，下滑进入顶视，双指张开查看轮毂、车牌或车顶细节。查看 3D 车辆无需升级仪表。Android 4.7.3 和鸿蒙 0.6.26 源码版还支持按车型保存默认角度。 |
+| 🚘 **3D 车辆** | 在 App 的「3D 车辆」中选择中规外观、车漆与外饰。ZD8 可选锋芒限量版或自选外观，ZC6 可选六种中规外观。左右滑动切换八个环绕视角，下滑进入顶视，双指张开查看轮毂、车牌或车顶细节。查看 3D 车辆无需升级仪表。 |
 | 🎯 **6MT 驾驶辅助** | 根据转速与车速推算挡位，暂时无法确认时留空。支持自定义转速提醒阈值，高转速闪烁动画仍在优化。 |
 | 🌡️ **温度与状态监控** | 把水温、进气温和机油温集中在同一页面，也可使用指针或曲线页面观察指定数据的变化趋势。 |
 | 🧭 **三种行程视角** | 同时记录“本次行程”“自上次加油”和“自定义行程”的里程、驾驶时间与耗油量；自定义基线同步到仪表后，手机断开也能继续统计。 |
-| 🏁 **驾驶回顾** | 每次行程可查看平均时速、最高速度、最高转速、平均油耗、燃油消耗和分行显示的起止时间；行程支持本地修订和手动拆分，旧记录与缺失数据会明确标注。在配套源码版 App 中横向滑动驾驶日历时，星期固定在左侧。 |
-| ⛽ **油量、续航与加油记录** | App 显示剩余油量和估算续航，首页在更新时间下方提示续航仅为估计结果。Android 4.7.3 源码版在续航右侧分两行显示油量百分比和估算升数。支持手动加油记录；仪表还能通过连续油位采样识别加油事件，识别阈值可在 **5～20 L** 间调节。 |
+| 🏁 **驾驶回顾** | 每次行程可查看平均时速、最高速度、最高转速、平均油耗、燃油消耗和分行显示的起止时间。行程支持本地修订和手动拆分，旧记录与缺失数据会明确标注。 |
+| ⛽ **油量、续航与加油记录** | App 显示剩余油量和估算续航，首页在更新时间下方提示续航仅为估计结果。支持手动加油记录。仪表还能通过连续油位采样识别加油事件，识别阈值可在 **5～20 L** 间调节。 |
 | 🔧 **保养与维修管理** | 根据项目养护表只追踪实际更换、添加和轮胎换位项目；一次保养可多选，App 会按当前里程推荐项目，也允许增加或移除额外项目。未有历史记录时，首次阈值从 **0 km** 起算。 |
-| 📊 **用车记账统计** | 统一记录加油、保养和包含“维修”在内的日常花费；趋势图逐月显示近 12 个月金额，明细则从第一条记录连续展示至今，并提供日常小类别占比。Android 4.7.3 和鸿蒙 0.6.26 源码版新装默认使用精细版，依次显示资产、固定开销、加油、日常。点右上角切换版本，覆盖安装保留原选择。精细记账的月账本和年账本显示非固资净支出，下方列出当前持有资产的数目和登记价值。 |
+| 📊 **用车记账统计** | 统一记录加油、保养和包含“维修”在内的日常花费。趋势图逐月显示近 12 个月金额，明细则从第一条记录连续展示至今，并提供日常小类别占比。点右上角可切换精简版和精细版，覆盖安装保留原选择。精细记账的月账本和年账本显示非固资净支出，下方列出当前持有资产的数目和登记价值。 |
 | 🗓️ **清晰的月度归档** | 行程和各类账目按月份分隔，记账月份同时显示记录数量与小计，长时间使用后仍便于查找。 |
 | 📱 **自动连接与后台同步** | 绑定后可由系统 BLE 唤醒 App，优先为仪表授时，再同步车辆快照和历史行程；驾驶时常驻通知会直接显示时长与已行驶里程。 |
 | ⚙️ **仪表启动与等待通知** | 在「仪表设置 → 仪表页面设置」选中表盘，点「设置为默认启动页」。可选「版本与设置」或任意已添加的表盘。按充电口位置选择朝向，默认在右侧，同步后下次上电生效。Android 未连接仪表时，常驻卡片显示“停车中”和最近同步的里程与估算续航。可在「通知管理」分别设置年审、保险和保养提醒。 |
 | 🎚️ **仪表页面设置** | 「版本与设置」固定为第 1 页，另可编排最多 **20 页**。三槽位、四槽位、五槽位信息页及指针、趋势图可重复添加并分别选数据，专用表盘每种限一页。手机可离线编辑、重排和预览，重新连接后自动同步。仪表的「版本与设置」页还会显示燃油余量，剩余 25% 或以下时以黄色提示。 |
-| 🎬 **开机动画自定义** | 公测版和源码版均支持。在“仪表设置 → 开机动画自定义”导入不超过 10 秒的视频、GIF 或静态图片，预览圆屏效果后选择“应用到仪表”。手机可保留多份，仪表每次使用一份，也可恢复默认图片。导入时可完整显示、居中铺满、缩小留黑边或放大至 8 倍，拖动选取局部。已有素材可调整取景并另存，找回已裁掉的部分需重新导入原文件。播放时仪表在后台连接并采集数据。轻触屏幕可跳过，否则播完后显示仪表，起步和告警不会打断动画。请停车后再写入或恢复，操作期间将暂停采集并重启仪表。 |
+| 🎬 **开机动画自定义** | 在“仪表设置 → 开机动画自定义”导入不超过 10 秒的视频、GIF 或静态图片，预览圆屏效果后选择“应用到仪表”。手机可保留多份，仪表每次使用一份，也可恢复默认图片。导入时可完整显示、居中铺满、缩小留黑边或放大至 8 倍，拖动选取局部。已有素材可调整取景并另存，找回已裁掉的部分需重新导入原文件。播放时仪表在后台连接并采集数据。轻触屏幕可跳过，否则播完后显示仪表，起步和告警不会打断动画。请停车后再写入或恢复，操作期间将暂停采集并重启仪表。 |
 | 🎛️ **手机端车辆管理** | 在 App 中切换 ZD8/ZC6、调整 10%～100% 日间亮度、校准车辆里程、控制首页卡片，并把设置发送到仪表后回读确认。设置入口随 App 版本变化，详见[连接车辆](#3-连接车辆)。 |
 | ✨ **统一的新版界面** | 首页、驾驶足迹、记账、设置、详情页和弹窗采用统一的圆角卡片、状态主视觉与导航层级；App 恢复原有系统字体显示方式。 |
-| 💬 **问题反馈** | 在公开版的「设置 → 应用 → 问题反馈」或源码版的「设置 → 问题反馈」中生成脱敏诊断摘要并打开 [GitHub Issues](https://github.com/sisi4376/BRZ-Garage/issues/new)；提交前可以检查和修改全部内容，也可复制反馈模板，不会自动上传车辆记录、账目或完整蓝牙地址。 |
+| 💬 **问题反馈** | 在「设置 → 应用 → 问题反馈」中生成脱敏诊断摘要并打开 [GitHub Issues](https://github.com/sisi4376/BRZ-Garage/issues/new)。提交前可以检查和修改全部内容，也可复制反馈模板，不会自动上传车辆记录、账目或完整蓝牙地址。 |
 | ©️ **知情同意与版权** | 首次使用先阅读安全、数据、权限、版权、GPLv3 与非官方声明；分别确认后才会申请系统权限和启动仪表连接，声明可在设置中复查或撤回。 |
 | 🔄 **安全无线更新** | 独立固件页提供版本扫描、手动 OTA 与历史版本回滚；App 会检查板型、屏幕、Flash 和双 OTA 分区，并支持断点续传、SHA-256 校验和启动失败自动回滚。 |
 | 🔒 **本地优先的数据设计** | 设置、累计统计和未同步行程保存在仪表，历史行程与用车账目保存在手机；日常功能不依赖账号或云服务。 |
@@ -240,7 +237,7 @@ flowchart LR
 
 #### 从源码构建并烧录（开发者）
 
-以下步骤烧录[当前仪表源码](https://github.com/sisi4376/BRZ-Garage/tree/BRZ-Garage-obd) **4.1.9-beta.4**。ESP-IDF 项目位于 `firmware/`，下方脚本从仓库根目录运行。只想编译和检查镜像时，可按[固件构建说明](firmware/README.md#从当前源码构建)操作，无需连接仪表。
+以下步骤烧录[当前仪表源码](https://github.com/sisi4376/BRZ-Garage/tree/BRZ-Garage-obd)，编译前可在 [CMakeLists.txt](firmware/CMakeLists.txt) 中核对固件版本。ESP-IDF 项目位于 `firmware/`，下方脚本从仓库根目录运行。只想编译和检查镜像时，可按[固件构建说明](firmware/README.md#从当前源码构建)操作，无需连接仪表。
 
 建议使用 **ESP-IDF 5.5.3**。请按乐鑫官方的 [Windows 工具链安装说明](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32s3/get-started/windows-setup-scratch.html) 安装，完成后选择 **Run ESP-IDF PowerShell Environment**。已经安装过的用户可从开始菜单打开 **ESP-IDF PowerShell**。
 
@@ -293,26 +290,26 @@ Set-Location C:\path\to\BRZ-Garage-obd
 - 华为/鸿蒙手机还需要允许自启动、关联启动和后台活动，并关闭电池优化。
 
 > [!NOTE]
-> 公开版按下方步骤手动选择车型。使用 Android 4.7.3 或鸿蒙 0.6.26 源码版时，首次确认声明后会进入「快速开始」，可提前保存车型并按提示开启权限。以后可从「设置 → APP设置 → 快速开始」重新打开。
+> 下面的设置路径对应 Android 4.7.2-cn.1 和鸿蒙 0.6.25 的默认设置界面。
 
 ### 3. 连接车辆
 
-| 在 App 中操作 | 公测版（Android 4.7.2-cn.1 / 鸿蒙 0.6.25） | 源码版（Android 4.7.3 / 鸿蒙 0.6.26） |
-|---|---|---|
-| 绑定仪表 | 设置 → 车辆 → 我的仪表 | 设置 → 仪表设置 → 我的仪表 |
-| 选择车型 | 设置 → 车辆 → 车型与车辆名称 | 设置 → 车辆设置 |
-| 编排表盘 | 设置 → 应用 → 仪表设置 → 仪表页面设置 | 设置 → 仪表设置 → 仪表页面设置 |
-| 更新固件 | 设置 → 应用 → 仪表固件更新 | 设置 → 仪表设置 → 仪表固件更新 |
-| 备份和迁移 | 设置 → 应用 → 数据迁移 | 设置 → APP设置 → 数据迁移 |
+| 在 App 中操作 | 设置入口 |
+|---|---|
+| 绑定仪表 | 设置 → 车辆 → 我的仪表 |
+| 选择车型 | 设置 → 车辆 → 车型与车辆名称 |
+| 编排表盘 | 设置 → 应用 → 仪表设置 → 仪表页面设置 |
+| 更新固件 | 设置 → 应用 → 仪表固件更新 |
+| 备份和迁移 | 设置 → 应用 → 数据迁移 |
 
 1. 将 ELM327 插入车辆 OBD-II 接口，启动车辆，或让 ECU 保持可响应状态。
 2. **在仪表上**左右滑到「版本与设置」页，向上滑进入 `BLE SCAN`，选择自己的 ELM327。仪表会记住选中的适配器，下次上电自动连接。
 3. **在手机上**打开「我的仪表」，绑定名称以 `SkyGauge` 开头的仪表。Android 用户按系统提示确认伴生设备关联。
-4. 按车身代际（ZD8 / ZC6）和变速箱（6MT / 6AT）选择车型，点「保存并同步车型」，等待仪表回读确认。已在「快速开始」保存车型的，绑定后核对同步结果即可。
+4. 按车身代际（ZD8 / ZC6）和变速箱（6MT / 6AT）选择车型，点「保存并同步车型」，等待仪表回读确认。
 5. 回到仪表页，确认 `OBD` 变绿，转速、车速和温度开始刷新。
 
 > [!TIP]
-> 未使用 GNSS 时，仪表断电后需要手机重新授时。Android 用户可在「设置 → 应用」（4.7.3 源码版为「设置 → APP设置」）打开「开机自启 / 自动连接」，再进入「系统级 BLE 唤醒」确认伴生关联有效。
+> 未使用 GNSS 时，仪表断电后需要手机重新授时。Android 用户可在「设置 → 应用」打开「开机自启 / 自动连接」，再进入「系统级 BLE 唤醒」确认伴生关联有效。
 
 ## 日常使用
 
@@ -322,16 +319,6 @@ Set-Location C:\path\to\BRZ-Garage-obd
 |---|---|---|---|
 | `OBD` | 未连接适配器 | 已连接，等待读数或数据已过期 | 正在收到有效读数 |
 | `TIME` | 本次上电尚未授时 | 已授时，手机已断开 | 已授时，手机已连接 |
-
-### 胎压胎温（试验功能）
-
-**公开版 4.7.2-cn.1 没有这个入口。** 试用时请将仪表固件 **4.1.9-beta.4** 与 Android 4.7.3 或鸿蒙 0.6.26 源码版配套使用。
-
-1. 先核对仪表版本。如需升级，请在停车后进入「仪表设置 → 仪表固件更新」，按提示手动升级。
-2. 在「仪表设置 → 仪表页面设置 → 添加页面」选择「胎压胎温」。新布局默认隐藏此页，每套布局限一页，可移动、移除或设为启动页。升级保留已保存的布局和启动页。
-3. 在手机首页打开 3D 车辆预览，等待模型加载完成。手机会按车型、车漆、光泽和外饰生成车头朝上的俯视图，连接仪表后自动同步。仪表断开手机后仍显示上次同步的车图，首次同步前显示对应车型的蓝色默认图。
-
-每个轮位上方显示胎压（kPa），下方显示胎温（°C）。仪表连接适配器后会在后台轮询，无需一直停留在此页。胎压和胎温分别更新，同类查询至少间隔 8 秒。缺失或 45 秒未更新的数值显示 `--`。适配器需支持相应的寻址与流控命令，实际支持情况、换算和轮位仍需实车核对。请以原车仪表和胎压计为准。
 
 ### 常用功能一览
 
@@ -351,17 +338,15 @@ Set-Location C:\path\to\BRZ-Garage-obd
 
 ## 用 App 更新仪表固件
 
-App 使用内置镜像，日常升级无需单独下载 `.bin`。Android 4.7.2-cn.1 和鸿蒙 0.6.25 内置 **4.1.8-beta.1**，Android 4.7.3 和鸿蒙 0.6.26 内置 **4.1.9-beta.4**。
+Android 4.7.2-cn.1 和鸿蒙 0.6.25 已内置仪表固件 **4.1.8-beta.1**，日常升级无需单独下载 `.bin`。
 
 1. 停车，保持仪表稳定供电，先同步行程并导出数据备份。
-2. 公开版打开「设置 → 应用 → 仪表固件更新」。源码版打开「设置 → 仪表设置 → 仪表固件更新」。
+2. 打开「设置 → 应用 → 仪表固件更新」。
 3. 点击「扫描是否需要更新」。扫描只读取设备信息，不会立即更新。核对当前版本和目标版本，版本相同无需重刷。
 4. 按手机系统选择更新方式，完成驻车确认。
    - **Android** 通过兼容性检查后，点「手动进入 OTA 并更新」，按提示连接仪表的 Wi-Fi 热点。
    - **鸿蒙原生版** 点「选择最新固件」和「开启仪表更新热点」，在系统 Wi-Fi 设置中连接仪表热点，再回到 App 点「确认上传所选固件」。
 5. 保持 App 在前台，等待传输、校验和自动重启。重新连接后核对仪表版本。
-
-运行 **4.1.9-beta.4** 的仪表会在开启更新热点前保存行程，上传完成后再次检查。保存失败或超时会停止本次更新。首次从旧固件升级时，仍由旧固件负责保存。
 
 如需回退，使用同一页面的“选择历史版本回滚”；回滚同样必须停车、保持稳定供电并完成风险确认。
 
@@ -392,13 +377,9 @@ App 使用内置镜像，日常升级无需单独下载 `.bin`。Android 4.7.2-c
 
 日常使用仪表只需安装 BRZ Garage。想对照原始读数或回放行程时，可单独使用 OBD Studio。采集前请断开仪表和其他 App 与 ELM327 的连接，再用 OBD Studio 直连适配器。
 
-已发布的 Windows 数据采集工具 [OBD Studio 1.9](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-v1.9.exe)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-v1.9.exe.sha256)） 与 [Android OBD Studio beta.17](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk.sha256)） 支持四车型 A/B 分组轮询、实时点火提前角、录制和回放。见[采集与回放说明](https://github.com/sisi4376/BRZ-Garage/blob/b72c1e96e83149d7be9fb31920b621be562bf6f5/docs/OBD_RECORDER.zh-CN.md)。
+已发布的 Windows 数据采集工具 [OBD Studio 1.9](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-v1.9.exe)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-v1.9.exe.sha256)） 与 [Android OBD Studio beta.17](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk)（[SHA-256](https://github.com/sisi4376/BRZ-Garage/releases/download/v4.7.2-cn.1/BRZ-OBD-Studio-Android-v1.0.0-beta.17.apk.sha256)） 支持四车型 A/B 分组轮询、实时点火提前角、录制和回放。见[采集与回放说明](https://github.com/sisi4376/BRZ-Garage/blob/v4.7.2-cn.1/docs/OBD_RECORDER.zh-CN.md)。
 
-Android OBD Studio beta.17 新增[森林人 SK7 / SKE 全量探测](https://github.com/sisi4376/BRZ-Garage/blob/b0139280c19a4f1631fd81b21a9ca52406893dee/android_app/obd_studio/README.md#森林人全量探测)，可在采集页选择车型。
-
-**Windows 1.9 / Android beta.17** 的“全量 PID + 多模块增强”先发现应答模块，逐项询问 `7E0` 的 `0100–01FF`（含位图未声明的项目），再读取诊断快照并探测 127 条增强候选。探测结束后按模块采集有效项目 **10 分钟**，Android 的 BRZ 一键任务随后按所选车型采集 5 分钟。多模块扩展尚待实车验证。
-
-Android OBD Studio **beta.18 测试版**尚未公开发布。该版在 BRZ 一键采集第一段和手动全量模式中，自动补读 `7A2` 支持位图列出、固定清单未覆盖的项目。查看[补读范围与原始记录](https://github.com/sisi4376/BRZ-Garage/blob/b72c1e96e83149d7be9fb31920b621be562bf6f5/docs/OBD_RECORDER.zh-CN.md#7a2-位图补读)。
+Android OBD Studio beta.17 还可在采集页选择[森林人 SK7 / SKE](https://github.com/sisi4376/BRZ-Garage/blob/v4.7.2-cn.1/android_app/obd_studio/README.md#森林人全量探测)。
 
 ## 当前边界
 
@@ -406,7 +387,7 @@ Android OBD Studio **beta.18 测试版**尚未公开发布。该版在 BRZ 一�
 - **油量与加油识别**　油量取最近三次有效读数的中位数，重连后从第三次读数开始显示。自动加油识别以近 3 分钟的平均油位为基准。升幅达到 3 L 时暂停更新基准，连续三次新读数达到设定的加油阈值即记录。首次确认后 180 秒内，油位继续升高只上调同一笔加油量。转速或车速有一项有效且非零才更新基准，两者均为零时仍可识别加油。
 - ZD8 6MT 是目前唯一完成实车验证的车型；其余三款共用相同的 A/B 轮询。ZC6 用 Toyota Mode 21 读取 FA20 机油温度。两款 6AT 的转速页仅显示转速，挡位推断关闭。这三款仍待实车验证。
 - 挡位、油耗、里程和加减速度是推算结果，只适合驾驶回顾，不能替代原厂仪表或专业诊断设备。
-- 公测固件 4.1.8-beta.1 和当前源码 4.1.9-beta.4 均为单表模式（`STANDALONE`），不支持 MultiGauge 主从联动。
+- 公测固件 4.1.8-beta.1 仅支持单表模式（`STANDALONE`），不支持 MultiGauge 主从联动。
 - 行程合并间隔固定为 15 分钟；旧 NVS 中的其他车型会归一为 ZD8。
 - 1.75、1.75-B 和 1.75-G 共用同一套固件，设备清单统一显示 `Waveshare ESP32-S3-Touch-AMOLED-1.75-B`。App 仅在仪表上报的板型、屏幕、Flash 和双 OTA 分区等信息与固件清单匹配时允许更新。
 - 本项目不是安全关键设备。不要把显示结果作为维修或驾驶安全决策的唯一依据。
@@ -444,6 +425,6 @@ Android OBD Studio **beta.18 测试版**尚未公开发布。该版在 BRZ 一�
 Android App：Copyright (C) 2026 sisi4376
 ```
 
-仪表固件由 sisi4376 于 2026 年在上游项目基础上修改，配套的 [BRZ Garage Android App](https://github.com/sisi4376/BRZ-Garage/tree/b0139280c19a4f1631fd81b21a9ca52406893dee/android_app) 为独立开发的手机端程序。原作者保留上游代码的版权。sisi4376 对自行完成的仪表修改和 Android App 代码分别主张版权。
+仪表固件由 sisi4376 于 2026 年在上游项目基础上修改，配套的 [BRZ Garage Android App](https://github.com/sisi4376/BRZ-Garage/tree/v4.7.2-cn.1/android_app) 为独立开发的手机端程序。原作者保留上游代码的版权。sisi4376 对自行完成的仪表修改和 Android App 代码分别主张版权。
 
 第三方组件和素材继续适用其各自的许可证与版权声明。更完整的组件归属、内置固件说明和非官方声明请参阅 [NOTICE](NOTICE.md)。
