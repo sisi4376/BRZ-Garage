@@ -17,8 +17,8 @@
 
 [完整特征表](protocol/ble/gatt.json) 和 [各报文版本、字节数](protocol/compatibility.json) 对应当前固件。设备使用特征发现和各报文的版本、长度与能力标志决定可用功能。没有统一的全局协议握手。客户端只解析支持的格式，遇到未知版本或长度时停止相应操作。
 
-报文为小端序。[车辆快照和行程记录](protocol/schemas/packets.json) 列出了各字段偏移与类型。校验使用 CRC16-CCITT，初值 `0xFFFF`，多项式 `0x1021`。先读游标与元数据，再分批接收记录，校验并持久化后确认。参见[行程协议](docs/TRIP_BLE_SYNC.md)和[控制命令示例](protocol/fixtures/trip-control.json)。
+报文为小端序。[车辆快照和行程记录](protocol/schemas/packets.json) 列出了各字段偏移与类型。校验使用 CRC16-CCITT，初值 `0xFFFF`，多项式 `0x1021`。先读游标与元数据，再分批接收记录，校验并持久化后确认。参见[行程协议](protocol/TRIP_BLE_SYNC.md)和[控制命令示例](protocol/fixtures/trip-control.json)。
 
-使用蓝牙控制进入 OTA，手机再通过仪表热点访问 [HTTP 更新接口](protocol/wifi-ota/http.json)。[集成说明](docs/APP_INTEGRATION.md)提供交互细节。
+使用蓝牙控制进入 OTA，手机再通过仪表热点访问 [HTTP 更新接口](protocol/wifi-ota/http.json)。[集成说明](protocol/INTEGRATION.md)提供交互细节。
 
 在仓库根目录运行 `python scripts/check_protocol.py` 和 `python tests/test_protocol_contract.py`，可对照[服务端实现](firmware/main/bsp_obd_dsp/racechrono_ble_diy.c)核对版本、UUID、分区和报文布局。

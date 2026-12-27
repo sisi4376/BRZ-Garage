@@ -4,6 +4,6 @@
   "release_defaults": "config/sdkconfig.release",
   "simulator": "simulator",
   "flasher": "tools/flasher",
-  "hardware_models": "hardware/models",
-  "ota_catalog": "firmware/ota/catalog.json"
+  "preview": "simulator/preview",
+  "hardware": "docs/hardware/README.md"
 }

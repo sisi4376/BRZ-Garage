@@ -5,12 +5,12 @@
 
 ## 启动与连接
 
-可直接双击项目根目录的 `Start-OBD-Simulator.cmd`，保留打开的窗口即可。它会显示完整请求日志。
+可直接双击 `tools/elm327/Start-OBD-Simulator.cmd`，保留打开的窗口即可。它会显示完整请求日志。
 
 在项目根目录打开 PowerShell：
 
 ```powershell
-.\tools\obd-studio\start_obd_ble_simulator.ps1
+.\tools\elm327\start_obd_ble_simulator.ps1
 ```
 
 首次运行会将 Python BLE 依赖安装到 `tools/.cache/obd-ble-python`，需要联网。需要 Windows 10/11、Python 3.10+，且蓝牙适配器及驱动支持 BLE Peripheral Role。不会自动修改蓝牙开关或电脑名称。
@@ -49,13 +49,13 @@ Windows 使用系统蓝牙名称广播，不提供自定义 `OBDII` 名称。不
 
 ```powershell
 # 只检查电脑蓝牙能力，不广播
-.\tools\obd-studio\start_obd_ble_simulator.ps1 -Check
+.\tools\elm327\start_obd_ble_simulator.ps1 -Check
 
 # 打印每条命令和响应
-.\tools\obd-studio\start_obd_ble_simulator.ps1 -VerboseLog
+.\tools\elm327\start_obd_ble_simulator.ps1 -VerboseLog
 
 # 广播 10 秒后自动停止，用于本机冒烟检查
-.\tools\obd-studio\start_obd_ble_simulator.ps1 -Duration 10
+.\tools\elm327\start_obd_ble_simulator.ps1 -Duration 10
 
 # 不需要蓝牙的协议测试
 python -m unittest discover -s tests -p test_obd_ble_simulator.py

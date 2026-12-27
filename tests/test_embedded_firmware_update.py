@@ -1,65 +1,11 @@
-import hashlib
-import json
 from pathlib import Path
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSET_ROOT = ROOT / "firmware/ota"
 
 
-class EmbeddedFirmwareUpdateTest(unittest.TestCase):
-    def test_catalog_packages_are_unique_and_every_image_is_valid(self):
-        catalog = json.loads((ASSET_ROOT / "catalog.json").read_text(encoding="utf-8"))
-        packages = catalog["packages"]
-        ids = [item["id"] for item in packages]
-        self.assertEqual(len(ids), len(set(ids)))
-        self.assertIn(catalog["latest"], ids)
-        for item in packages:
-            manifest_path = ASSET_ROOT / item["manifest"].removeprefix("firmware/")
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            entry = manifest["files"]["firmware"]
-            image = manifest_path.parent / entry["path"]
-            payload = image.read_bytes()
-            self.assertEqual(payload[0], 0xE9)
-            self.assertEqual(len(payload), entry["size"])
-            self.assertEqual(hashlib.sha256(payload).hexdigest(), entry["sha256"])
-            self.assertLessEqual(len(payload), 0x300000)
-            self.assertTrue(entry["ota_only"])
-
-    def test_2_6_rollback_package_declares_current_data_compatibility(self):
-        catalog = json.loads((ASSET_ROOT / "catalog.json").read_text(encoding="utf-8"))
-        rollback = next(item for item in catalog["packages"] if item["id"] == "2.6.0-safe")
-        self.assertTrue(rollback["rollback"])
-        manifest_path = ASSET_ROOT / rollback["manifest"].removeprefix("firmware/")
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(manifest["firmware"]["version"], "2.6.0")
-        self.assertEqual(manifest["firmware"]["build_tag"], "rollback-safe-2.6.0-r1")
-        compatibility = manifest["compatibility"]
-        self.assertTrue(compatibility["data_safe"])
-        self.assertGreaterEqual(compatibility["preserve_nvs_schema"], 4)
-        self.assertTrue(compatibility["preserve_trip_details"])
-        self.assertTrue(compatibility["preserve_odometer"])
-        self.assertTrue(compatibility["app_ota_recovery"])
-
-    def test_embedded_firmware_matches_manifest_and_ota_partition(self):
-        manifest = json.loads((ASSET_ROOT / "latest.json").read_text(encoding="utf-8"))
-        entry = manifest["files"]["firmware"]
-        image = (ASSET_ROOT / entry["path"]).read_bytes()
-        self.assertEqual(image[0], 0xE9)
-        self.assertEqual(len(image), entry["size"])
-        self.assertEqual(hashlib.sha256(image).hexdigest(), entry["sha256"])
-        self.assertLessEqual(len(image), 0x300000)
-        self.assertTrue(entry["ota_only"])
-
-    def test_package_is_locked_to_current_amoled_hardware(self):
-        manifest = json.loads((ASSET_ROOT / "latest.json").read_text(encoding="utf-8"))
-        device = manifest["device"]
-        self.assertEqual(device["variant"], "obd_brz_gauge_amoled175")
-        self.assertEqual(device["lcd"], "CO5300")
-        self.assertEqual(device["screen"], {"w": 466, "h": 466, "bpp": 16})
-        self.assertEqual(device["ota_slots"], 2)
-
+class FirmwareUpdateTest(unittest.TestCase):
     def test_partition_layout_keeps_user_data_outside_ota_slots(self):
         table = (ROOT / "firmware/partitions.csv").read_text(encoding="utf-8")
         self.assertIn("nvs,      data, nvs", table)

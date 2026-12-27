@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local no-flash preview server for the BRZ ZD8 gauge.
 
-The server exposes the static UI under ``preview/`` and a tiny JSON API.  In
+The server exposes the static UI under ``simulator/preview/`` and a tiny JSON API.  In
 ``auto`` mode it keeps trying an ELM327 TCP endpoint and falls back to a
 deterministic driving scene while the emulator is unavailable.
 
@@ -26,7 +26,7 @@ from typing import Callable, Optional
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PREVIEW_ROOT = ROOT / "preview"
+PREVIEW_ROOT = ROOT / "simulator" / "preview"
 HEX_PAIR = re.compile(r"[0-9A-Fa-f]{2}")
 
 

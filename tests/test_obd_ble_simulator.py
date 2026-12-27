@@ -5,7 +5,7 @@ import sys
 import unittest
 from unittest.mock import patch, PropertyMock, Mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/obd-studio'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/elm327'))
 from obd_ble_simulator import StaticElm, STATIC_PIDS, support_bitmap, wait_for_advertising
 
 

@@ -73,15 +73,15 @@ static bool write_framebuffer(const char *path)
 
 static void save_framebuffer(void)
 {
-    if (write_framebuffer("preview/lvgl_frame.tmp"))
-        MoveFileExA("preview/lvgl_frame.tmp", "preview/lvgl_frame.bmp",
+    if (write_framebuffer("simulator/preview/lvgl_frame.tmp"))
+        MoveFileExA("simulator/preview/lvgl_frame.tmp", "simulator/preview/lvgl_frame.bmp",
                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
 
 static void save_status(void)
 {
-    const char *temporary = "preview/lvgl_status.tmp";
-    const char *final = "preview/lvgl_status.json";
+    const char *temporary = "simulator/preview/lvgl_status.tmp";
+    const char *final = "simulator/preview/lvgl_status.json";
     FILE *file = fopen(temporary, "wb");
     if (!file) return;
     fprintf(file,
@@ -99,12 +99,12 @@ static void save_status(void)
 
 static void read_page_command(void)
 {
-    FILE *file = fopen("preview/lvgl_command.txt", "rb");
+    FILE *file = fopen("simulator/preview/lvgl_command.txt", "rb");
     if (!file) return;
     char command[2 * GAUGE_LAYOUT_WIRE_SIZE + 16] = {0};
     fgets(command, sizeof(command), file);
     fclose(file);
-    DeleteFileA("preview/lvgl_command.txt");
+    DeleteFileA("simulator/preview/lvgl_command.txt");
     int page = -1;
     int rpm = 0;
     int speed = 0;

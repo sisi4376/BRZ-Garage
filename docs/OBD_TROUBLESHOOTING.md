@@ -170,8 +170,7 @@ RS485_DE_RE_GPIO: -1 (禁用，因为 USB 模块自动处理)
 项目提供了快速 RS485 诊断脚本（仅用于 RS485 刹车温度）：
 
 ```bash
-cd main
-python3 python_quick_rs485_check.py --baud 9600 --tries 5
+python3 tools/diagnostics/rs485_check.py --baud 9600 --tries 5
 ```
 
 此脚本会：
@@ -220,7 +219,7 @@ idf.py -C firmware monitor
 3. 尝试重新连接或更换 OBD 设备
 
 ### Q：速度和转速可以读取，但油温/负荷无法读取？
-**A：** 这些 PID 在您的车型上可能不被支持，或需要不同的查询方式。参考 [车型文档](./README.zh-CN.md)。
+**A：** 这些 PID 在您的车型上可能不被支持，或需要不同的查询方式。参考 [车型文档](README.md)。
 
 ### Q：如何判断 OBD 设备故障？
 **A：** 在手机上安装标准 OBD 应用（如 Torque Pro，需付费），尝试连接同一 OBD 设备。若手机也收不到数据，则为设备故障。

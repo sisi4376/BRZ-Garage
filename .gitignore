@@ -1,80 +1,59 @@
-# Local toolchains, downloaded dependencies and compiler caches
+# ESP-IDF, toolchains and local build outputs
 /.toolchains/
 /.ccache/
-/.lfs/
-/firmware/managed_components/
+/.local/
 /tools/.cache/
-/.local/hvigor-home/
-/.local/npm-cache/
-
-# Local-only visual calibrator. Its saved coordinates are applied to the app
-# source, while the calibrator itself and its machine-local draft stay private.
-/tools/license_plate_calibrator.html
-/tools/license_plate_calibrator_server.py
-/tools/start_license_plate_calibrator.ps1
-/preview/license_plate_calibrator.png
-/.local/license_plate_calibration.json
-
-# Firmware build output and generated release packages
-/firmware/build/
-/firmware/build_*/
-/build/
-/build_fix/
-/build_*/
-/simulator/build/
+/firmware/managed_components/
+/managed_components/
+/sdkconfig
+/sdkconfig.old
+/bootmedia.bin
+/firmware/sdkconfig
+/firmware/sdkconfig.old
+/firmware/build*/
 /firmware/release/
 /firmware/local-*/
 /firmware/bootmedia.bin
-
-# Android/Gradle generated files
-/android_app/.gradle/
-/android_app/.kotlin/
-/android_app/build/
-/android_app/app/build/
-/android_app/obd_studio/build/
-/android_app/local.properties
-/android_app/tmp/
+/firmware/ota/
+/firmware/[0-9]*.[0-9]*.[0-9]*/
+/build*/
+/simulator/build/
+/.publish/
+*.sha256
+*.exe
 *.apk
 *.aab
 *.idsig
-/android_app/*.zip
-
-# HarmonyOS/DevEco generated files and local signing material
-/harmony_ble_bridge/.hvigor/
-/harmony_ble_bridge/.idea/
-/harmony_ble_bridge/oh_modules/
-/harmony_ble_bridge/entry/build/
-/harmony_ble_bridge/entry/oh_modules/
-/harmony_ble_bridge/signing/
 *.hap
 
-# Never commit the private Android update-signing material. Keep the public
-# certificate fingerprint/instructions in signing/README.md.
-/android_app/signing/*
-!/android_app/signing/README.md
-
-# Local analysis workspaces, backups, diagnostics and device-state dumps
+# Local measurements and simulator transport
+/simulator/preview/lvgl_*
+/simulator/preview/*.bmp
+/simulator/preview/*.png
+/elm_trace_*.csv
+/elm_pids_*.csv
+/probe_log_*.csv
+/tools/elm327/*.csv
 /.analysis/
-/.publish/
+/.lfs/
 /tmp_ai_inspect/
+/OBD-Recordings/
+/brz-phone-debug.png
+/android_app/
+/harmony_app/
+/harmony_ble_bridge/
+/preview/
 /backups/
 /logs/
-/OBD-Recordings/
-/BRZ-OBD-Studio.exe
-/BRZ-OBD-Studio-v*.exe
 /tmp/
 /.tmp/
-/brz-phone-debug.png
-/preview/vehicle-3d/sketchfab-login-required.png
-# Local build sidecars. Published checksum manifests are tracked separately.
-/android_app/*.apk.sha256
-/BRZ-OBD-Studio*.apk.sha256
-/BRZ-OBD-Studio*.exe.sha256
 /.tmp-brz-*
 /nvs_*.bin
+flash-before.bin
 *.core
+/firmware/main/SAX0AC BC CC.pdf
 
-# Local credentials and full-device backups must never be published.
+# Local credentials, IDE settings and machine-specific files
 .env
 .env.*
 !.env.example
@@ -83,44 +62,15 @@
 *.keystore
 *.p12
 *.pfx
-flash-before.bin
-
-# ESP-IDF machine-local configuration; sdkconfig.defaults remains tracked
-/firmware/sdkconfig
-/firmware/sdkconfig.old
-
-# IDE and operating-system metadata
-# Local assistant project memory
 /AGENTS.md
 /.vscode/
 /.idea/
 /.qwen/
 *.iml
 .DS_Store
-**/.DS_Store
 Thumbs.db
 Desktop.ini
-
-# Python caches and local virtual environments
 __pycache__/
 *.py[cod]
 /.venv/
 /venv/
-
-# Private hardware reference document
-/firmware/main/SAX0AC BC CC.pdf
-
-# Generated PID probe artifacts (from tools/obd-studio/analyze_proble.py)
-/pid_can_summary.csv
-/tools/obd-studio/probe_log/
-/tools/obd-studio/elm_pids/
-/tools/obd-studio/*.csv
-
-# Generated live-preview transport files; checked-in preview source/assets stay
-/preview/lvgl_frame.bmp
-/preview/lvgl_frame.tmp
-/preview/lvgl_status.json
-/preview/lvgl_status.tmp
-/preview/lvgl_command.txt
-/preview/zd8_plate_projection_*.png
-/preview/zd8_plate_projection_*.svg

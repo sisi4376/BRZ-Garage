@@ -1,6 +1,6 @@
 # ELM327-emulator 开发流程
 
-需要用 **Windows 电脑蓝牙连接实体 ESP32 仪表**、让车速/转速/燃油流量固定为 0，请使用 [BLE 静态 OBD 模拟器](OBD_BLE_SIMULATOR.md)：`.\tools\obd-studio\start_obd_ble_simulator.ps1`。以下内容是 TCP 网页预览链路。
+需要用 **Windows 电脑蓝牙连接实体 ESP32 仪表**、让车速/转速/燃油流量固定为 0，请使用 [BLE 静态 OBD 模拟器](OBD_BLE_SIMULATOR.md)：`.\tools\elm327\start_obd_ble_simulator.ps1`。以下内容是 TCP 网页预览链路。
 
 ## 推荐拓扑
 
@@ -36,7 +36,7 @@ py -m elm -s car -n 35000
 Ircama 的 `car` scenario 不一定覆盖 ZD8 的所有 PID。需要所有仪表都持续变化时，可以使用本仓库的开发模拟器：
 
 ```powershell
-py .\tools\obd-studio\fake_elm327.py --host 127.0.0.1 --port 35000 -v
+py .\tools\elm327\fake_elm327.py --host 127.0.0.1 --port 35000 -v
 ```
 
 它会为标准 PID 和未知 PID 生成动态响应，适合检查页面动画和采集请求日志；它不代表 ZD8 ECU 的真实数值范围。

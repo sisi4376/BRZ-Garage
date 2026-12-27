@@ -10,7 +10,10 @@ import {randomUUID} from 'node:crypto';
 
 const chrome = process.argv.slice(2).find(x=>x!=='--check') || process.env.CHROME ||
   (process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':'chromium');
-const root=path.join(process.env.BRZ_VEHICLE_ASSETS || '../BRZ-Garage-natives/preview/vehicle-3d', '/'), profile=fs.mkdtempSync(path.join(os.tmpdir(),'brz-top-'));
+if (!process.env.BRZ_VEHICLE_ASSETS || !fs.existsSync(process.env.BRZ_VEHICLE_ASSETS)) {
+  throw new Error('Set BRZ_VEHICLE_ASSETS to a local vehicle-3d source directory to regenerate the TPMS artwork.');
+}
+const root=path.join(process.env.BRZ_VEHICLE_ASSETS, '/'), profile=fs.mkdtempSync(path.join(os.tmpdir(),'brz-top-'));
 const token=randomUUID(), images=new Map(), pending=[];
 const bridge=`
 const model=new URLSearchParams(location.search).get('model');

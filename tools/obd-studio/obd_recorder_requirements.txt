@@ -1,2 +1,0 @@
-bleak==3.0.2
--r obd_ble_requirements.txt

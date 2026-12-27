@@ -1,16 +1,27 @@
-"""Execute the firmware's actual slot switch and compare the capture mirrors."""
+"""Check the firmware slot switch against the released 18-step PID cycle."""
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'tools/obd-studio'))
-from obd_gauge_poll import GaugePoll
 from test_obd_poll_health import function
+
+
+def expected_cycle(mode):
+    # With support bitmap BE 3F A8 13, every other request rotates a slow PID.
+    zc6 = mode.startswith('zc6')
+    slow = [
+        ['010C0D10440E0F'], ['010C0D10440E05'],
+        ['010C0D10440E', '2101'] if zc6 else ['010C0D10440E5C'],
+        ['010C0D10440E42'], ['010C0D10440E2F'], ['010C0D10440E5E'],
+        ['010C0D10440E', '0140'],
+        ['010C0D10440E', '2115' if zc6 else '221022'],
+        ['010C0D10440E', '2116'],
+    ]
+    return [group for request in slow for group in (['010C0D10110403'], request)]
 
 
 class FirmwarePollScheduleTest(unittest.TestCase):
@@ -62,15 +73,8 @@ int main(int argc, char **argv) {
                 with self.subTest(mode=mode):
                     result = subprocess.run([str(exe), mode], env=env, capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    poll = GaugePoll(mode)
-                    poll.observe('0100', b'41 00 BE 3F A8 13\r>')
-                    expected = []
-                    for n in range(1000):
-                        now = 1 + n*.001 if n < 80 else 1.08 + (n-80)*.17
-                        expected.append(poll.commands(now))
-                    poll = GaugePoll(mode)
-                    poll.observe('0100', b'41 00 BE 3F A8 13\r>')
-                    expected += [poll.commands(now + (n+1)*.000001) for n in range(6)]
+                    cycle = expected_cycle(mode)
+                    expected = [cycle[n % len(cycle)] for n in range(1000)] + cycle[:6]
                     actual = [line.rstrip('|').split('|') if line else []
                               for line in result.stdout.splitlines()]
                     self.assertEqual(actual, expected)

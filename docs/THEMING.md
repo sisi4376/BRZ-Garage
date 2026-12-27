@@ -131,8 +131,7 @@ Two LVGL details constrain the format choice, both verified in the vendored
 sources under `managed_components/lvgl__lvgl/`:
 
 - **Byte order.** `CONFIG_LV_COLOR_16_SWAP=y`, so RGB565 must be emitted
-  big-endian `(hi, lo)`. `tools/convert_rpm_flash.py` does this; the older
-  `tools/png_to_lvgl.py` writes little-endian and is not a template to copy.
+  big-endian `(hi, lo)`. `tools/generators/convert_rpm_flash.py` does this.
 - **`LV_IMG_CF_ALPHA_8BIT` cannot be used for the needle.** It is 3× smaller and
   tintable from the theme color (`lv_draw_sw_img.c` sets
   `blend_dsc.color = draw_dsc->recolor`), but `lv_draw_img.c` falls back to the
