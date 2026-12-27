@@ -213,7 +213,7 @@ flowchart LR
 
 推荐购买链接（仪表尽量购买相同产品，ELM327 类似产品均可）：
 
-- [Waveshare ESP32-S3-Touch-AMOLED-1.75 系列：1.75-G（推荐）、1.75-B（兼容）、1.75（兼容）](https://e.tb.cn/h.8xLQrmnxrSXpy9i?tk=vgfbTnGLVRA)
+- [Waveshare ESP32-S3-Touch-AMOLED-1.75 系列：1.75-G（推荐）、1.75-B（兼容）、1.75（兼容）](https://e.tb.cn/h.jAIwRP41i95ibFZ?tk=Uhoq6rNuxee)
 - [ELM327](https://e.tb.cn/h.8xL9TOFCOBy4qnl?tk=XBTFTnGKMOw)
 
 ## 第一次安装
