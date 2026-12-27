@@ -7,24 +7,28 @@
   </a>
 </p>
 
-# BRZ Garage
+<h1 align="center">BRZ Garage</h1>
 
-**为 Subaru BRZ ZD8 / ZC6 打造的 ESP32-S3 圆形 OBD 仪表**
+<p align="center">为 <strong>Subaru BRZ ZD8 / ZC6</strong> 打造的 ESP32-S3 圆形 OBD 仪表</p>
 
-[![ESP-IDF](https://img.shields.io/badge/ESP--IDF-5.5%2B-E7352C)](https://docs.espressif.com/projects/esp-idf/)
-[![公测固件](https://img.shields.io/badge/Firmware-4.1.8--beta.1-00C853)](https://github.com/sisi4376/BRZ-Garage/releases/tag/v4.7.2-cn.1)
-[![Android](https://img.shields.io/badge/BRZ_Garage-4.7.2--cn.1-3DDC84)](https://github.com/sisi4376/BRZ-Garage/releases/tag/v4.7.2-cn.1)
-[![Status](https://img.shields.io/badge/Status-Public_Beta-orange)](#beta-公测版说明)
-[![License](https://img.shields.io/badge/License-GPLv3-blue)](LICENSE)
+<p align="center">
+  <a href="https://github.com/sisi4376/BRZ-Garage/releases/tag/v4.7.2-cn.1"><img src="https://img.shields.io/badge/Firmware-4.1.8--beta.1-00C853" height="19" alt="公测固件"></a>
+  <a href="https://github.com/sisi4376/BRZ-Garage/releases/tag/v4.7.2-cn.1"><img src="https://img.shields.io/badge/BRZ_Garage-4.7.2--cn.1-3DDC84" height="19" alt="Android"></a>
+  <a href="https://docs.espressif.com/projects/esp-idf/"><img src="https://img.shields.io/badge/ESP--IDF-5.5%2B-E7352C" height="18" alt="ESP-IDF"></a>
+  <a href="#beta-公测版说明"><img src="https://img.shields.io/badge/Status-Public_Beta-orange" height="18" alt="Status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue" height="18" alt="License"></a>
+</p>
 
-[下载 v4.7.2-cn.1 Beta 公测版](https://github.com/sisi4376/BRZ-Garage/releases/tag/v4.7.2-cn.1) · [查看更新日志](https://github.com/sisi4376/BRZ-Garage/blob/b72c1e96e83149d7be9fb31920b621be562bf6f5/CHANGELOG.md) · [提交问题反馈](https://github.com/sisi4376/BRZ-Garage/issues/new) · [第一次烧录](#准备清单) · [💰支持项目💰](https://afdian.com/a/4822y)
+<p align="center">
+  <strong><a href="https://github.com/sisi4376/BRZ-Garage/releases/tag/v4.7.2-cn.1">下载 v4.7.2-cn.1 Beta 公测版</a></strong><br>
+  <sub><a href="#准备清单">第一次烧录</a> &nbsp;·&nbsp; <a href="https://github.com/sisi4376/BRZ-Garage/blob/b72c1e96e83149d7be9fb31920b621be562bf6f5/CHANGELOG.md">查看更新日志</a> &nbsp;·&nbsp; <a href="https://github.com/sisi4376/BRZ-Garage/issues/new">提交问题反馈</a></sub>
+</p>
 
-> ⭐ 如果这个项目对你有帮助，欢迎在 [GitHub 项目页面](https://github.com/sisi4376/BRZ-Garage) 右上角点一个 **Star**！
->
-> <img src="https://github.com/user-attachments/assets/5ba8124c-7014-402e-accd-fcd56f582a25" alt="GitHub 右上角 Star 按钮示意" width="120"> ➡️ <img width="136" alt="image" src="https://github.com/user-attachments/assets/9cc68dd4-2d80-4158-8eb6-1483d6cda77c" />
-
->
-> 你的支持能让更多 BRZ 车友发现这个项目，也是作者持续更新的动力。
+<p align="center">
+  <sub>⭐ 如果这个项目对你有帮助，<br>欢迎在 <a href="https://github.com/sisi4376/BRZ-Garage">GitHub 项目页面</a> 右上角点一个 <strong>Star</strong>！</sub><br>
+  <img src="https://github.com/user-attachments/assets/5ba8124c-7014-402e-accd-fcd56f582a25" alt="GitHub 右上角 Star 按钮示意" width="104"> ➡️ <img width="118" alt="点亮 Star 后的按钮示意" src="https://github.com/user-attachments/assets/9cc68dd4-2d80-4158-8eb6-1483d6cda77c" /><br>
+  <sub>你的支持能让更多 BRZ 车友发现这个项目，<br>也是作者持续更新的动力。 &nbsp;<a href="https://afdian.com/a/4822y">💰支持项目💰</a></sub>
+</p>
 
 ## Beta 公测版说明
 
@@ -82,10 +86,10 @@ BRZ Garage 是独立的社区开源项目，与 Subaru Corporation、上游项�
 
 想先看看圆屏效果，可以试试 [Windows 原生 LVGL 模拟器](simulator/README.md)。自行搭建仪表时，可查阅[硬件与支架](https://github.com/sisi4376/BRZ-Garage/blob/bcd17ba1dd2252b180b2cc7547d7c1166b155679/hardware/README.md)、[外设接线](docs/hardware/README.md)和[仪表与手机通信协议](PROTOCOL.md)。
 
-<img src="docs/images/Concept_image_2.png" alt="BRZ Garage 早期概念图" width="50%">
-
-（早期概念图由 AI 生成。当前界面见[仪表预览](#仪表界面预览)，车型支持情况请以[兼容性表](#先确认你的设备能用)为准。）
-
+<p align="center">
+  <img src="docs/images/Concept_image_2.png" alt="BRZ Garage 早期概念图" width="50%"><br>
+  <sub>（早期概念图由 AI 生成。当前界面见<a href="#仪表界面预览">仪表预览</a>，车型支持情况请以<a href="#先确认你的设备能用">兼容性表</a>为准。）</sub>
+</p>
 
 <details>
 <summary>架构图（点击查看详情）</summary>
@@ -160,10 +164,14 @@ flowchart LR
 |:---:|:---:|:---:|
 | ![6MT 挡位与转速](docs/images/gauge-gear.png) | ![车速表盘](docs/images/gauge-speed.png) | ![高转速红色提醒](docs/images/gauge-rpm.png) |
 | 当前转速、推算挡位与降挡转速标记 | 数字与圆弧同步显示车速 | 进入红区时，转速数字和圆弧变红 |
-| **关键温度** | **指针表盘** | **趋势图** |
+
+| 关键温度 | 指针表盘 | 趋势图 |
+|:---:|:---:|:---:|
 | ![三槽位温度表盘](docs/images/gauge-temp.png) | ![水温指针表盘](docs/images/gauge-needle.png) | ![转速趋势图](docs/images/gauge-chart.png) |
 | 水温、进气温、机油温 | 同时查看指针和数值 | 回看最近约 30 秒的变化 |
-| **五槽位信息** | **油耗信息** | **历史行程** |
+
+| 五槽位信息 | 油耗信息 | 历史行程 |
+|:---:|:---:|:---:|
 | ![五槽位信息及 GPS 经纬度](docs/images/gauge-info.png) | ![瞬时与平均油耗](docs/images/gauge-fuel.png) | ![历史行程列表](docs/images/gauge-history.png) |
 | 自选读数，底格可显示 GPS 经纬度 | 瞬时、本次与累计平均油耗 | 上下翻页查看时长、里程与平均油耗 |
 
