@@ -64,11 +64,15 @@
 #define REFUEL_CONTROL_WIRE_SIZE 10
 #define REFUEL_DATA_WIRE_SIZE 48
 #define CUSTOM_TRIP_CONTROL_WIRE_SIZE 20
-/* The HarmonyOS app intentionally stays on the default ATT MTU (23). An ATT
- * Read/Read Blob response can therefore carry at most MTU-1 = 22 value bytes.
- * Bluedroid does not fragment an app-generated response for us: passing the
- * whole 48/64-byte value merely truncates it and makes the phone reconnect. */
-#define ATT_SAFE_READ_CHUNK 22
+/* An ATT Read/Read Blob response can carry at most ATT_MTU-1 value bytes.
+ * Bluedroid does not fragment an app-generated response for us: passing more
+ * merely truncates it and makes the phone reconnect. The HarmonyOS app stays
+ * on the default ATT MTU (23) and must keep receiving 22-byte chunks; iOS
+ * negotiates a larger MTU, and returning only 22 bytes makes CoreBluetooth
+ * treat the value as complete without issuing Read Blob. So the chunk size
+ * follows the MTU negotiated on each connection (default 23 when none). */
+#define ATT_DEFAULT_MTU 23
+#define ATT_MTU_CONN_MAX 4
 
 #define RC_CH_MAX 9
 #define RC_PID_RULE_MAX 24
@@ -220,6 +224,8 @@ static uint16_t s_uuid_layout = 0x0011;
 static uint16_t s_handle_layout;
 static uint16_t s_uuid_tpms_art = 0x0013, s_handle_tpms_art;
 static uint16_t s_mtu_owner = 0xffff, s_art_capacity = 20;
+static struct { uint16_t conn_id; uint16_t mtu; } s_att_mtu[ATT_MTU_CONN_MAX];
+static uint8_t s_att_mtu_count;
 static uint8_t s_art_value[TPMS_ART_MTU_PAYLOAD];
 static uint8_t s_layout_wire[GAUGE_LAYOUT_WIRE_SIZE];
 static uint8_t s_layout_stage[GAUGE_LAYOUT_WIRE_SIZE];
@@ -318,6 +324,41 @@ static void configure_phone_bonding(void)
     } else {
         ESP_LOGW(RC_TAG, "BLE bonding configuration failed: %s", esp_err_to_name(err));
     }
+}
+
+static void att_mtu_record(uint16_t conn_id, uint16_t mtu)
+{
+    if (mtu < ATT_DEFAULT_MTU) mtu = ATT_DEFAULT_MTU;
+    for (uint8_t i = 0; i < s_att_mtu_count; i++) {
+        if (s_att_mtu[i].conn_id == conn_id) {
+            s_att_mtu[i].mtu = mtu;
+            return;
+        }
+    }
+    if (s_att_mtu_count < ATT_MTU_CONN_MAX) {
+        s_att_mtu[s_att_mtu_count].conn_id = conn_id;
+        s_att_mtu[s_att_mtu_count].mtu = mtu;
+        s_att_mtu_count++;
+    }
+}
+
+static void att_mtu_clear(uint16_t conn_id)
+{
+    for (uint8_t i = 0; i < s_att_mtu_count; i++) {
+        if (s_att_mtu[i].conn_id == conn_id) {
+            s_att_mtu[i] = s_att_mtu[s_att_mtu_count - 1];
+            s_att_mtu_count--;
+            return;
+        }
+    }
+}
+
+static uint16_t att_mtu_for(uint16_t conn_id)
+{
+    for (uint8_t i = 0; i < s_att_mtu_count; i++) {
+        if (s_att_mtu[i].conn_id == conn_id) return s_att_mtu[i].mtu;
+    }
+    return ATT_DEFAULT_MTU;
 }
 
 static void put_le16(uint8_t *dst, uint16_t value)
@@ -1311,9 +1352,11 @@ static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble
                  param->connect.remote_bda[0], param->connect.remote_bda[1], param->connect.remote_bda[2],
                  param->connect.remote_bda[3], param->connect.remote_bda[4], param->connect.remote_bda[5],
                  param->connect.conn_id);
+        att_mtu_clear(param->connect.conn_id);
         break;
 
     case ESP_GATTS_MTU_EVT:
+        att_mtu_record(param->mtu.conn_id, param->mtu.mtu);
         s_mtu_owner = param->mtu.conn_id;
         s_art_capacity = param->mtu.mtu > 23 ? param->mtu.mtu - 3 : 20;
         if (s_art_capacity > TPMS_ART_MTU_PAYLOAD) s_art_capacity = TPMS_ART_MTU_PAYLOAD;
@@ -1321,6 +1364,7 @@ static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble
 
     case ESP_GATTS_DISCONNECT_EVT:
         tpms_art_disconnect(param->disconnect.conn_id);
+        att_mtu_clear(param->disconnect.conn_id);
         if (param->disconnect.conn_id == s_mtu_owner) s_mtu_owner = 0xffff;
         if (param->disconnect.conn_id == s_layout_owner) s_layout_next = 0;
         if (s_connected && param->disconnect.conn_id == s_conn_id) {
@@ -1685,8 +1729,10 @@ static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble
             }
             uint16_t available = (source_len > param->read.offset) ?
                                  (uint16_t)(source_len - param->read.offset) : 0;
+            uint16_t max_chunk = (uint16_t)(att_mtu_for(param->read.conn_id) - 1);
+            if (max_chunk > sizeof(rsp.attr_value.value)) max_chunk = (uint16_t)sizeof(rsp.attr_value.value);
             uint16_t copy_len = available;
-            if (copy_len > ATT_SAFE_READ_CHUNK) copy_len = ATT_SAFE_READ_CHUNK;
+            if (copy_len > max_chunk) copy_len = max_chunk;
             if (copy_len > 0) {
                 memcpy(rsp.attr_value.value, source + param->read.offset, copy_len);
             }
